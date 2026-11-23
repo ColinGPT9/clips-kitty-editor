@@ -6,6 +6,10 @@ In Clips Kitty you open a clip on the **Editor** page, and this editor opens ins
 
 > Clips Kitty Editor is not in a released version of Clips Kitty yet.
 
+![Clips Kitty Editor inside the Clips Kitty window: the media list, the preview, the details panel and a timeline with captions](readme/editor-in-clips-kitty.png)
+
+*Clips Kitty Editor on the Editor page of Clips Kitty, with a test video open.*
+
 ## Based on Concat
 
 Clips Kitty Editor is a modified build of [Concat](https://github.com/jub0t/Concat), the free, open-source video editor by [jub0t](https://github.com/jub0t). Almost everything in it is Concat's work. Thank you to Concat's author and contributors.
@@ -32,6 +36,16 @@ Without `--embed`, the editor works as Concat does, apart from the name, the ico
 ## How Clips Kitty uses it
 
 Clips Kitty starts the editor with `--embed` when you open the Editor page, opens the clip's project in it, and tells it to save its export back to that clip. When you leave the page or close Clips Kitty, the editor saves your project and closes. The connection between them is described in [PATCHES.md](../PATCHES.md), section 6.
+
+## Screenshots
+
+![Editing one caption: its words, font and style in the panel on the right](readme/caption-editing.png)
+
+*Each caption is its own text item. Select one to change its words, font and style.*
+
+![The Shortcuts settings, where the one-letter shortcuts use Ctrl](readme/ctrl-shortcuts.png)
+
+*Inside Clips Kitty, shortcuts use Ctrl, so typing in a caption never edits the timeline.*
 
 ## Build it
 
