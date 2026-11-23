@@ -244,7 +244,7 @@ impl DropHandler {
 /// give or take a few pixels of its padding, which is where a caret is
 /// placed rather than where a field is left.
 #[cfg(not(target_os = "android"))]
-fn press_misses_focused_input(window: &slint::Window, x: f32, y: f32) -> bool {
+pub(crate) fn press_misses_focused_input(window: &slint::Window, x: f32, y: f32) -> bool {
     use slint::private_unstable_api::re_exports::{LogicalPoint, TextInput, WindowInner};
 
     let focused = WindowInner::from_pub(window).focus_item.borrow().upgrade();

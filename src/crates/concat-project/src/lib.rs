@@ -4379,6 +4379,63 @@ mod tests {
         );
     }
 
+    /// Captions laid end to end share one lane even when the float sum
+    /// overshoots: captions_add sends `duration = end - start`, and
+    /// 0.14 + (1.30 - 0.14) is 1.3000000000000003, a hair past the next
+    /// caption's 1.30 start. The lane walk once read that hair as an
+    /// overlap and minted a lane for one caption alone. A real overlap
+    /// still gets a lane of its own.
+    #[test]
+    fn captions_laid_end_to_end_share_a_lane_despite_float_overshoot() {
+        let mut editor = Editor::new();
+        let media_id = editor
+            .apply(media("/a.mp4", 10.0, true))
+            .expect("adds")
+            .created_id
+            .expect("id");
+        let video_track = editor.project().active().tracks[2].id.clone();
+        editor
+            .apply(Command::AddClip {
+                media_id,
+                track_id: video_track,
+                start: 0.0,
+                ripple: false,
+            })
+            .expect("adds");
+        let mut caption = |start: f64, end: f64, text: &str| {
+            editor
+                .apply(Command::AddTextClip {
+                    track_id: None,
+                    above: true,
+                    start,
+                    style: Some(TextStyle {
+                        content: text.to_owned(),
+                        ..TextStyle::default()
+                    }),
+                    duration: Some(end - start),
+                    offset_y: None,
+                })
+                .expect("adds")
+                .created_id
+                .expect("id")
+        };
+        let first = caption(0.14, 1.30, "Welcome back to");
+        let second = caption(1.30, 1.94, "the Test Channel.");
+        let overlapping = caption(1.00, 1.50, "over both");
+        let timeline = editor.project().active();
+        let lane = |id: &str| timeline.clip(id).expect("exists").track_id.clone();
+        assert_eq!(
+            lane(&first),
+            lane(&second),
+            "captions that only touch must share one lane"
+        );
+        assert_ne!(
+            lane(&overlapping),
+            lane(&first),
+            "a caption that really overlaps must get its own lane"
+        );
+    }
+
     /// An adjustment layer laid at the playhead lands over the footage,
     /// with the colour panel's package as its chain at its defaults: a
     /// layer under the picture would treat nothing (#249).

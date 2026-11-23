@@ -28,7 +28,11 @@
 //!   the editor is shown, has the keyboard and draws in software;
 //! - `host.open_project {path, exportDir, exportName, destination}`:
 //!   another project, opened as File > Open does (the open one is saved
-//!   and closed first).
+//!   and closed first);
+//! - `host.input {events}`: test input, fed straight into the editor's
+//!   scene with no real pointer or keyboard; there only when the process
+//!   started with `CLIPS_KITTY_TEST_INPUT=1`, and otherwise answered as an
+//!   unknown method. See [`test_input`].
 //!
 //! `--export-dir` and `--export-name` (or `host.open_project`) say where
 //! the Export sheet writes and what the file is called to begin with; the
@@ -212,6 +216,12 @@ pub fn set(embed: Embed) -> Result<(), String> {
             .set(embed)
             .map_err(|_| "--embed was given twice".to_owned())?;
         log::info!("embed: inside window {parent:#x}, as its child");
+        if test_input::on() {
+            log::warn!(
+                "embed: test input is on ({}=1): host.input feeds clicks and keys straight into the editor",
+                test_input::ENV
+            );
+        }
         imp::watch_parent(parent);
         Ok(())
     }
@@ -1552,9 +1562,538 @@ mod imp {
                 ))
             }
             "host.open_project" => super::open_project(params),
+            // Off unless the process started with the test switch: then it
+            // falls through to the answer any unknown method gets, word
+            // for word.
+            "host.input" if super::test_input::on() => super::test_input::call(params),
             other => Err(format!(
                 "{other} is not a host method: host.set_bounds, host.set_visible, host.focus, host.blur, host.close, host.info, host.state or host.open_project"
             )),
+        }
+    }
+}
+
+/// `host.input`: clicks, drags, the wheel, keys and typing for tests, fed
+/// into the editor's scene with `slint::Window::dispatch_event`, so the
+/// real pointer never moves, the real keyboard is never touched and the
+/// window need not be in front or have the focus.
+///
+/// It exists only when the editor process started with
+/// `CLIPS_KITTY_TEST_INPUT=1`, read once, at start; without it the method
+/// is answered exactly as an unknown method is. The embed token is still
+/// required, as for every `host.*` method.
+///
+/// Params: `{events: [{kind, x, y, button, dx, dy, key, text}]}`, at most
+/// [`test_input::MAX_EVENTS`] events:
+/// - `move {x, y}`, `down {x, y, button}`, `up {x, y, button}`: `x` and
+///   `y` in physical pixels of the editor's area, turned into Slint's
+///   logical pixels with the window's scale factor; `button` is `left`
+///   (the default), `right` or `middle`;
+/// - `wheel {x, y, dx, dy}`: a scroll at that point, `dx` and `dy` in
+///   physical pixels too;
+/// - `key_down {key}`, `key_up {key}`: a named key (`Enter`, `Escape`,
+///   `Delete`, `Left`, `F2`, `Ctrl` ...) or one character, or a chord such
+///   as `Ctrl+Shift+S`. A chord's `key_down` presses the modifiers first
+///   and then the key; its `key_up` lets them go in reverse;
+/// - `text {text}`: each character pressed and released in turn.
+///
+/// Answers `{ok: true, dispatched: n}`, `n` being the scene events sent.
+/// What it cannot do: keyboard layouts and IME (winit's own translation
+/// is skipped), the OS file dialogs, Ctrl+F6 and Tab between the host and
+/// the editor, and resizing by an edge.
+pub(crate) mod test_input {
+    use std::sync::OnceLock;
+
+    use serde_json::Value;
+    #[cfg(any(windows, test))]
+    use serde_json::json;
+
+    /// The switch, in the editor process's environment.
+    pub const ENV: &str = "CLIPS_KITTY_TEST_INPUT";
+    /// Events in one call, at most.
+    pub const MAX_EVENTS: usize = 256;
+    /// Characters in one `text` event, at most.
+    pub const MAX_TEXT: usize = 1000;
+    /// Scene events one call may expand to, at most (text and chords
+    /// expand).
+    pub const MAX_STEPS: usize = 4096;
+    /// Furthest a point or a scroll may be, in pixels.
+    const MAX_PIXELS: f64 = 100_000.0;
+
+    static ON: OnceLock<bool> = OnceLock::new();
+
+    /// Whether the switch was given. Read once and kept: the first call,
+    /// at start, decides for the whole run.
+    pub fn on() -> bool {
+        *ON.get_or_init(|| wanted(std::env::var(ENV).ok().as_deref()))
+    }
+
+    /// Only an exact `1` turns it on.
+    pub fn wanted(value: Option<&str>) -> bool {
+        value.map(str::trim) == Some("1")
+    }
+
+    /// A mouse button.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum Button {
+        Left,
+        Right,
+        Middle,
+    }
+
+    /// One scene event, before the scale factor is known: points and
+    /// scrolls in physical pixels, keys as Slint's key text.
+    #[derive(Clone, Debug, PartialEq)]
+    pub enum Step {
+        Moved { x: f64, y: f64 },
+        Pressed { x: f64, y: f64, button: Button },
+        Released { x: f64, y: f64, button: Button },
+        Scrolled { x: f64, y: f64, dx: f64, dy: f64 },
+        KeyPressed(String),
+        KeyReleased(String),
+    }
+
+    fn pixels(event: &Value, key: &str, index: usize, default: Option<f64>) -> Result<f64, String> {
+        match event.get(key) {
+            None | Some(Value::Null) => {
+                default.ok_or_else(|| format!("event {index} needs {key}, a number of pixels"))
+            }
+            Some(value) => value
+                .as_f64()
+                .filter(|value| value.is_finite() && value.abs() <= MAX_PIXELS)
+                .ok_or_else(|| format!("event {index}: {key} is a number of pixels")),
+        }
+    }
+
+    fn button(event: &Value, index: usize) -> Result<Button, String> {
+        match event.get("button") {
+            None | Some(Value::Null) => Ok(Button::Left),
+            Some(value) => match value.as_str().map(str::to_ascii_lowercase).as_deref() {
+                Some("left") => Ok(Button::Left),
+                Some("right") => Ok(Button::Right),
+                Some("middle") => Ok(Button::Middle),
+                _ => Err(format!("event {index}: button is left, right or middle")),
+            },
+        }
+    }
+
+    /// Slint's text for a named key, or for a single character.
+    pub fn key_text(name: &str) -> Option<String> {
+        let mut chars = name.chars();
+        if let (Some(only), None) = (chars.next(), chars.next()) {
+            return (!only.is_control()).then(|| only.to_string());
+        }
+        let lower = name.to_ascii_lowercase();
+        let code = match lower.as_str() {
+            "backspace" => '\u{0008}',
+            "tab" => '\u{0009}',
+            "enter" | "return" => '\u{000a}',
+            "escape" | "esc" => '\u{001b}',
+            "delete" | "del" => '\u{007f}',
+            "shift" => '\u{0010}',
+            "ctrl" | "control" => '\u{0011}',
+            "alt" => '\u{0012}',
+            "meta" | "win" | "super" => '\u{0017}',
+            "space" => ' ',
+            "up" | "arrowup" => '\u{F700}',
+            "down" | "arrowdown" => '\u{F701}',
+            "left" | "arrowleft" => '\u{F702}',
+            "right" | "arrowright" => '\u{F703}',
+            "insert" => '\u{F727}',
+            "home" => '\u{F729}',
+            "end" => '\u{F72B}',
+            "pageup" => '\u{F72C}',
+            "pagedown" => '\u{F72D}',
+            "menu" | "contextmenu" => '\u{F735}',
+            function => {
+                let number: u32 = function.strip_prefix('f')?.parse().ok()?;
+                if !(1..=24).contains(&number) {
+                    return None;
+                }
+                char::from_u32(0xF704 + number - 1)?
+            }
+        };
+        Some(code.to_string())
+    }
+
+    /// Whether Slint's key text is a modifier it keeps track of.
+    fn is_modifier(code: &str) -> bool {
+        matches!(code, "\u{0010}" | "\u{0011}" | "\u{0012}" | "\u{0017}")
+    }
+
+    /// A key or a chord, `Ctrl+Shift+S`, as its keys in pressing order:
+    /// the modifiers, then the key. A lone `+` is the plus key.
+    pub fn chord(text: &str) -> Option<Vec<String>> {
+        let text = text.trim();
+        if text.is_empty() {
+            return None;
+        }
+        if text == "+" {
+            return Some(vec!["+".to_owned()]);
+        }
+        let (mods, last) = match text.strip_suffix("++") {
+            Some(rest) => (rest, "+"),
+            None => match text.rsplit_once('+') {
+                Some((mods, last)) => (mods, last),
+                None => ("", text),
+            },
+        };
+        let mut keys = Vec::new();
+        if !mods.is_empty() {
+            for name in mods.split('+') {
+                let code = key_text(name.trim())?;
+                if !is_modifier(&code) {
+                    return None;
+                }
+                keys.push(code);
+            }
+        }
+        keys.push(key_text(last.trim())?);
+        Some(keys)
+    }
+
+    /// The call's params as scene events, checked. Nothing is sent when
+    /// any event is wrong.
+    pub fn parse(params: &Value) -> Result<Vec<Step>, String> {
+        let events = params
+            .get("events")
+            .and_then(Value::as_array)
+            .ok_or_else(|| "events is a list of input events".to_owned())?;
+        if events.is_empty() {
+            return Err("events is empty".to_owned());
+        }
+        if events.len() > MAX_EVENTS {
+            return Err(format!(
+                "{} events in one call; at most {MAX_EVENTS}",
+                events.len()
+            ));
+        }
+        let mut steps = Vec::new();
+        for (index, event) in events.iter().enumerate() {
+            if !event.is_object() {
+                return Err(format!("event {index} is not an object"));
+            }
+            let kind = event
+                .get("kind")
+                .and_then(Value::as_str)
+                .ok_or_else(|| format!("event {index} needs a kind"))?;
+            match kind {
+                "move" => steps.push(Step::Moved {
+                    x: pixels(event, "x", index, None)?,
+                    y: pixels(event, "y", index, None)?,
+                }),
+                "down" | "up" => {
+                    let x = pixels(event, "x", index, None)?;
+                    let y = pixels(event, "y", index, None)?;
+                    let button = button(event, index)?;
+                    steps.push(if kind == "down" {
+                        Step::Pressed { x, y, button }
+                    } else {
+                        Step::Released { x, y, button }
+                    });
+                }
+                "wheel" => {
+                    let dx = pixels(event, "dx", index, Some(0.0))?;
+                    let dy = pixels(event, "dy", index, Some(0.0))?;
+                    if dx == 0.0 && dy == 0.0 {
+                        return Err(format!("event {index}: a wheel needs dx or dy"));
+                    }
+                    steps.push(Step::Scrolled {
+                        x: pixels(event, "x", index, None)?,
+                        y: pixels(event, "y", index, None)?,
+                        dx,
+                        dy,
+                    });
+                }
+                "key_down" | "key_up" => {
+                    let name = event
+                        .get("key")
+                        .and_then(Value::as_str)
+                        .ok_or_else(|| format!("event {index} needs a key"))?;
+                    let keys = chord(name).ok_or_else(|| {
+                        format!("event {index}: {name:?} is not a key or a chord")
+                    })?;
+                    if kind == "key_down" {
+                        steps.extend(keys.into_iter().map(Step::KeyPressed));
+                    } else {
+                        steps.extend(keys.into_iter().rev().map(Step::KeyReleased));
+                    }
+                }
+                "text" => {
+                    let text = event
+                        .get("text")
+                        .and_then(Value::as_str)
+                        .filter(|text| !text.is_empty())
+                        .ok_or_else(|| format!("event {index} needs a text"))?;
+                    if text.chars().count() > MAX_TEXT {
+                        return Err(format!(
+                            "event {index}: the text is over {MAX_TEXT} characters"
+                        ));
+                    }
+                    for character in text.chars() {
+                        let code = match character {
+                            '\n' => '\u{000a}',
+                            '\t' => '\u{0009}',
+                            other if other.is_control() => {
+                                return Err(format!(
+                                    "event {index}: the text has a control character"
+                                ));
+                            }
+                            other => other,
+                        };
+                        steps.push(Step::KeyPressed(code.to_string()));
+                        steps.push(Step::KeyReleased(code.to_string()));
+                    }
+                }
+                other => {
+                    return Err(format!(
+                        "event {index}: {other:?} is not a kind: move, down, up, wheel, key_down, key_up or text"
+                    ));
+                }
+            }
+            if steps.len() > MAX_STEPS {
+                return Err(format!(
+                    "the events come to over {MAX_STEPS} scene events; send fewer at once"
+                ));
+            }
+        }
+        Ok(steps)
+    }
+
+    /// Runs the call: the events are checked, then sent on the event
+    /// loop's thread in order. Answers once they are all sent.
+    #[cfg(windows)]
+    pub fn call(params: &Value) -> Result<Value, String> {
+        let steps = parse(params)?;
+        let (answer, answered) = std::sync::mpsc::channel::<Result<usize, String>>();
+        let posted = slint::invoke_from_event_loop(move || {
+            let mut sent = None;
+            crate::host::Shell::with(|_, app| sent = Some(dispatch(&app, &steps)));
+            let _ = answer.send(sent.ok_or_else(|| "the editor is not ready yet".to_owned()));
+        });
+        if posted.is_err() {
+            return Err("the editor's event loop is not running".to_owned());
+        }
+        match answered.recv_timeout(std::time::Duration::from_secs(20)) {
+            Ok(Ok(dispatched)) => Ok(json!({ "ok": true, "dispatched": dispatched })),
+            Ok(Err(why)) => Err(why),
+            Err(_) => Err("the editor did not answer in time".to_owned()),
+        }
+    }
+
+    /// The steps into the window's scene, as winit's own events would be.
+    #[cfg(windows)]
+    fn dispatch(app: &crate::ui::App, steps: &[Step]) -> usize {
+        use slint::ComponentHandle;
+        use slint::platform::{PointerEventButton, WindowEvent};
+
+        let window = app.window();
+        let scale = f64::from(window.scale_factor()).max(0.1);
+        let at =
+            |x: f64, y: f64| slint::LogicalPosition::new((x / scale) as f32, (y / scale) as f32);
+        let of = |button: Button| match button {
+            Button::Left => PointerEventButton::Left,
+            Button::Right => PointerEventButton::Right,
+            Button::Middle => PointerEventButton::Middle,
+        };
+        let mut sent = 0;
+        for step in steps {
+            let event = match step {
+                Step::Moved { x, y } => WindowEvent::PointerMoved {
+                    position: at(*x, *y),
+                },
+                Step::Pressed { x, y, button } => {
+                    let position = at(*x, *y);
+                    // A real press away from the field being typed into
+                    // takes the focus back (platform.rs); so does this one.
+                    if crate::platform::press_misses_focused_input(window, position.x, position.y) {
+                        app.invoke_blur();
+                    }
+                    WindowEvent::PointerPressed {
+                        position,
+                        button: of(*button),
+                    }
+                }
+                Step::Released { x, y, button } => WindowEvent::PointerReleased {
+                    position: at(*x, *y),
+                    button: of(*button),
+                },
+                Step::Scrolled { x, y, dx, dy } => WindowEvent::PointerScrolled {
+                    position: at(*x, *y),
+                    delta_x: (dx / scale) as f32,
+                    delta_y: (dy / scale) as f32,
+                },
+                Step::KeyPressed(text) => WindowEvent::KeyPressed {
+                    text: text.as_str().into(),
+                },
+                Step::KeyReleased(text) => WindowEvent::KeyReleased {
+                    text: text.as_str().into(),
+                },
+            };
+            window.dispatch_event(event);
+            sent += 1;
+        }
+        sent
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn only_an_exact_one_turns_test_input_on() {
+            assert!(wanted(Some("1")));
+            assert!(wanted(Some(" 1 ")));
+            assert!(!wanted(None));
+            assert!(!wanted(Some("")));
+            assert!(!wanted(Some("0")));
+            assert!(!wanted(Some("true")));
+            assert!(!wanted(Some("11")));
+        }
+
+        /// Without the switch, `host.input` gets the very answer an
+        /// unknown method gets. The test process never has it set.
+        #[cfg(windows)]
+        #[test]
+        fn without_the_switch_host_input_is_an_unknown_method() {
+            assert!(
+                std::env::var(ENV).is_err(),
+                "the test run must not set {ENV}"
+            );
+            assert!(!on());
+            let params = json!({ "events": [{ "kind": "move", "x": 1, "y": 1 }] });
+            let input = super::super::imp::call("host.input", &params).expect_err("refused");
+            let unknown = super::super::imp::call("host.nothing", &params).expect_err("refused");
+            assert_eq!(
+                input.replace("host.input", "host.nothing"),
+                unknown,
+                "the same answer as any unknown method"
+            );
+        }
+
+        #[test]
+        fn pointer_events_keep_their_pixels_and_buttons() {
+            let steps = parse(&json!({ "events": [
+                { "kind": "move", "x": 10, "y": 20.5 },
+                { "kind": "down", "x": 10, "y": 20 },
+                { "kind": "up", "x": 30, "y": 20, "button": "Right" },
+                { "kind": "wheel", "x": 5, "y": 6, "dy": -120 },
+            ]}))
+            .expect("parses");
+            assert_eq!(
+                steps,
+                vec![
+                    Step::Moved { x: 10.0, y: 20.5 },
+                    Step::Pressed {
+                        x: 10.0,
+                        y: 20.0,
+                        button: Button::Left
+                    },
+                    Step::Released {
+                        x: 30.0,
+                        y: 20.0,
+                        button: Button::Right
+                    },
+                    Step::Scrolled {
+                        x: 5.0,
+                        y: 6.0,
+                        dx: 0.0,
+                        dy: -120.0
+                    },
+                ]
+            );
+        }
+
+        #[test]
+        fn a_chord_presses_modifiers_first_and_lets_go_in_reverse() {
+            let steps = parse(&json!({ "events": [
+                { "kind": "key_down", "key": "Ctrl+Shift+S" },
+                { "kind": "key_up", "key": "Ctrl+Shift+S" },
+            ]}))
+            .expect("parses");
+            let ctrl = "\u{0011}".to_owned();
+            let shift = "\u{0010}".to_owned();
+            let s = "S".to_owned();
+            assert_eq!(
+                steps,
+                vec![
+                    Step::KeyPressed(ctrl.clone()),
+                    Step::KeyPressed(shift.clone()),
+                    Step::KeyPressed(s.clone()),
+                    Step::KeyReleased(s),
+                    Step::KeyReleased(shift),
+                    Step::KeyReleased(ctrl),
+                ]
+            );
+        }
+
+        #[test]
+        fn named_keys_have_slints_codes() {
+            assert_eq!(key_text("Enter").as_deref(), Some("\u{000a}"));
+            assert_eq!(key_text("escape").as_deref(), Some("\u{001b}"));
+            assert_eq!(key_text("Delete").as_deref(), Some("\u{007f}"));
+            assert_eq!(key_text("Space").as_deref(), Some(" "));
+            assert_eq!(key_text("Left").as_deref(), Some("\u{F702}"));
+            assert_eq!(key_text("Home").as_deref(), Some("\u{F729}"));
+            assert_eq!(key_text("F1").as_deref(), Some("\u{F704}"));
+            assert_eq!(key_text("F12").as_deref(), Some("\u{F70F}"));
+            assert_eq!(key_text("F24").as_deref(), Some("\u{F71B}"));
+            assert_eq!(key_text("F25"), None);
+            assert_eq!(key_text("q").as_deref(), Some("q"));
+            assert_eq!(key_text("nonsense"), None);
+            assert_eq!(
+                chord("Ctrl++"),
+                Some(vec!["\u{0011}".to_owned(), "+".to_owned()])
+            );
+            assert_eq!(chord("+"), Some(vec!["+".to_owned()]));
+            assert_eq!(chord("S+Ctrl"), None, "only modifiers go before the key");
+            assert_eq!(chord(""), None);
+        }
+
+        #[test]
+        fn text_is_a_press_and_a_release_per_character() {
+            let steps = parse(&json!({ "events": [{ "kind": "text", "text": "h\u{e9}\n" }] }))
+                .expect("parses");
+            assert_eq!(
+                steps,
+                vec![
+                    Step::KeyPressed("h".to_owned()),
+                    Step::KeyReleased("h".to_owned()),
+                    Step::KeyPressed("\u{e9}".to_owned()),
+                    Step::KeyReleased("\u{e9}".to_owned()),
+                    Step::KeyPressed("\u{000a}".to_owned()),
+                    Step::KeyReleased("\u{000a}".to_owned()),
+                ]
+            );
+        }
+
+        #[test]
+        fn wrong_events_are_refused_and_nothing_is_sent() {
+            let refused = |params: Value| parse(&params).expect_err("refused");
+            refused(json!({}));
+            refused(json!({ "events": [] }));
+            refused(json!({ "events": "click" }));
+            refused(json!({ "events": [{ "kind": "move", "x": 1 }] }));
+            refused(json!({ "events": [{ "kind": "move", "x": "1", "y": 1 }] }));
+            refused(json!({ "events": [{ "kind": "move", "x": 1e9, "y": 1 }] }));
+            refused(json!({ "events": [{ "kind": "down", "x": 1, "y": 1, "button": "side" }] }));
+            refused(json!({ "events": [{ "kind": "wheel", "x": 1, "y": 1 }] }));
+            refused(json!({ "events": [{ "kind": "key_down" }] }));
+            refused(json!({ "events": [{ "kind": "key_down", "key": "Hyper+Q" }] }));
+            refused(json!({ "events": [{ "kind": "text", "text": "" }] }));
+            refused(json!({ "events": [{ "kind": "text", "text": "a\u{0007}" }] }));
+            refused(json!({ "events": [{ "kind": "click", "x": 1, "y": 1 }] }));
+            refused(json!({ "events": [7] }));
+            let long = "a".repeat(MAX_TEXT + 1);
+            refused(json!({ "events": [{ "kind": "text", "text": long }] }));
+            let many: Vec<Value> = (0..=MAX_EVENTS)
+                .map(|_| json!({ "kind": "move", "x": 1, "y": 1 }))
+                .collect();
+            refused(json!({ "events": many }));
+            let lots: Vec<Value> = (0..5)
+                .map(|_| json!({ "kind": "text", "text": "a".repeat(MAX_TEXT) }))
+                .collect();
+            refused(json!({ "events": lots }));
         }
     }
 }

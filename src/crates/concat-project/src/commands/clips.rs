@@ -1048,7 +1048,11 @@ fn first_free_track_above(timeline: &Timeline, start: f64, duration: f64) -> Opt
     let end = start + duration;
     let occupied = |track_id: &str| {
         timeline.clips.iter().any(|clip| {
-            clip.track_id == track_id && clip.start < end && start < clip.start + clip.duration
+            // The shared touch tolerance: a caption laid as `end - start`
+            // can overshoot the next one's start by a float hair, and must
+            // not count as covering it (clips laid end to end share a lane).
+            clip.track_id == track_id
+                && crate::placement::covers(start, end, clip.start, clip.start + clip.duration)
         })
     };
     let floor = timeline

@@ -32,6 +32,11 @@ pub const BASED_ON_URL: &str = "https://github.com/jub0t/Concat";
 /// Where this build's own source is, as the licence asks.
 pub const SOURCE_URL: &str = "https://github.com/ColinGPT9/clips-kitty-editor";
 
+/// Where a problem is reported: Clips Kitty's own issues, which are open.
+/// This build's repository has its issues switched off, so a report sent
+/// there would land on a page that does not open.
+pub const REPORT_URL: &str = "https://github.com/ColinGPT9/clips-studio/issues";
+
 /// The licence of both.
 pub const LICENCE: &str = "AGPL-3.0-or-later";
 

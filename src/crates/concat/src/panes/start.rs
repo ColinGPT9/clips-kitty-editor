@@ -109,10 +109,12 @@ pub fn link(name: &str) -> Option<String> {
     Some(match name {
         "guides" => format!("{SITE}/guides/"),
         "first-edit" => format!("{SITE}/guides/first-edit/"),
-        "report" => format!("{}/issues", concat_host::brand::SOURCE_URL),
-        // This build's own source, and its own issues for a report: a
-        // fault in a modified build is not the upstream project's to hear
-        // about first. See concat-host's brand.rs.
+        // Clips Kitty's own issues: a fault in a modified build is not
+        // the upstream project's to hear about first, and this build's
+        // repository has its issues switched off. See concat-host's
+        // brand.rs.
+        "report" => concat_host::brand::REPORT_URL.to_owned(),
+        // This build's own source.
         "github" => concat_host::brand::SOURCE_URL.to_owned(),
         // Settings > About's credit: the editor this build is made from.
         "based-on" => concat_host::brand::BASED_ON_URL.to_owned(),
@@ -124,7 +126,6 @@ pub fn link(name: &str) -> Option<String> {
             "{}/blob/kitty/embed/PATCHES.md",
             concat_host::brand::SOURCE_URL
         ),
-        "discord" => format!("{}/issues", concat_host::brand::SOURCE_URL),
         _ => return None,
     })
 }
@@ -724,7 +725,6 @@ mod tests {
             "first-edit",
             "report",
             "github",
-            "discord",
             "news",
             "release-notes",
         ] {
@@ -738,6 +738,12 @@ mod tests {
                 .unwrap()
                 .starts_with(concat_host::brand::SOURCE_URL)
         );
+        assert_eq!(
+            link("report").as_deref(),
+            Some(concat_host::brand::REPORT_URL)
+        );
+        // No Discord card: Clips Kitty has no Discord of its own.
+        assert_eq!(link("discord"), None);
         assert_eq!(link("nowhere"), None);
     }
 

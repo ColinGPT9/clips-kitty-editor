@@ -99,7 +99,7 @@ every caller of the network module.
 | Found | What it did | In this build |
 |---|---|---|
 | `concat-host/src/updates.rs` (`api.github.com/repos/jub0t/Concat/releases`), reached only from Settings > Version | lists Concat's releases, downloads and installs one | **Off.** The Version page is not in Settings (it would install Concat over this editor), and `check_updates` returns at once (`brand::UPDATES` is false). The code stays for merges. |
-| Launch screen links: guides, "report a problem", Discord, "what's new", release notes (`panes/start.rs`) | open a web page when clicked | "Report a problem", Discord, GitHub, "what's new" and release notes now open this build's own repository (issues, this file). The two guide links still open Concat's guides, which describe the editor's features. Embedded, the launch screen is not shown at all. |
+| Launch screen links: guides, "report a problem", Discord, "what's new", release notes (`panes/start.rs`) | open a web page when clicked | "Report a problem" opens Clips Kitty's own issues (`brand::REPORT_URL`, github.com/ColinGPT9/clips-studio/issues): this build's repository has its issues switched off, so a link there would not open. GitHub, "what's new" and release notes open this build's own repository (its front page, this file). The Discord card is gone from the launch screen (`ui/start.slint`, `Learn`): Clips Kitty has no Discord of its own, and the card used to open the switched-off issues page. Its locale line stays, unused, so the locales stay upstream's. The two guide links still open Concat's guides, which describe the editor's features. Embedded, the launch screen is not shown at all. |
 | Model downloads (`concat-host/src/models.rs`): `github.com/jub0t/Concat/releases/download/models-v1/...`, `huggingface.co`, `hf-mirror.com`, and the model authors' own release pages | fetch a speech, cut-out, enhance or voice model when a person presses Download for that feature | **Kept, unchanged.** They are downloads a person starts, of files this editor needs to do what was asked. Settings names the first source without claiming it and without naming another product: "Project mirror (GitHub)", with github.com as its detail (it is the upstream project's GitHub release). The sound library's offline line says "Could not reach the sound library". Both are this build's own lines (`brand::OVERRIDES`, read first by `i18n::t`), in English for every language, so the locales stay upstream's. |
 | Sound library (`raw.githubusercontent.com/concatapp/assets`, and that repository's releases) | fetches the list of free sounds when a person opens the Audio page's shelf and presses Load; a sound when one is picked | **Kept, unchanged**, for the same reason. |
 | Telemetry, analytics, crash upload, a "what's new" fetch, an update check at start | | **None found.** Nothing is sent anywhere without a press; the crash handler writes a local log only. |
@@ -156,6 +156,55 @@ with small hooks in `launch.rs`, `main.rs`, `lib.rs`, `platform.rs`,
 | `host.info` | the window, its parent, its place, its style bits, `software`, `focused` |
 | `host.state` | what the host polls (below) |
 | `host.open_project {path, exportDir, exportName, destination}` | another project, opened as File > Open does: the open project is saved and closed first. Answers `{}` once it is on screen. Refused with a sentence starting `busy:` while an export runs. A folder that is not a project, or that another process holds, is refused before the open project is touched, so it stays open; if the new project fails later than that, the one that was open is opened again |
+| `host.input {events}` | **tests only**: clicks, drags, the wheel, keys and typing fed straight into the editor's scene (below). There only when the process started with `CLIPS_KITTY_TEST_INPUT=1`; otherwise answered word for word as an unknown method |
+
+#### `host.input`, for tests
+
+Why: tests drove the editor with the real mouse and keyboard
+(`SetCursorPos`, `mouse_event`, `keybd_event`), which took the pointer from
+the person using the PC. This method lets a test click and type with no real
+input at all: the pointer never moves, nothing is pressed on the keyboard,
+and the window need not be in front or have the focus.
+
+- **Gate.** The environment variable `CLIPS_KITTY_TEST_INPUT=1` (exactly `1`)
+  in the editor process, read once at start (`embed::test_input::on`, latched
+  in `embed::set`; a warning line in the log says it is on). Without it,
+  `host.input` gets the same error as any unknown `host.*` method. The embed
+  token is required as for every `host.*` method. Clips Kitty never sets the
+  variable; only the test launcher does.
+- **Params.** `{events: [{kind, x, y, button, dx, dy, key, text}]}`, at most
+  256 events, at most 1000 characters per `text`, and at most 4096 scene
+  events once text and chords are expanded. Everything is checked before
+  anything is sent; one bad event refuses the whole call.
+  - `move {x, y}`, `down {x, y, button}`, `up {x, y, button}`: `x`, `y` in
+    physical pixels of the editor's area, divided by the window's scale
+    factor into Slint's logical pixels. `button`: `left` (default), `right`,
+    `middle`.
+  - `wheel {x, y, dx, dy}`: a scroll at that point, `dx`/`dy` in physical
+    pixels (one of them not 0).
+  - `key_down {key}`, `key_up {key}`: a named key (`Enter`, `Escape`, `Tab`,
+    `Backspace`, `Delete`, `Space`, `Up`/`Down`/`Left`/`Right`, `Home`, `End`,
+    `PageUp`, `PageDown`, `Insert`, `Menu`, `F1`-`F24`, `Ctrl`, `Shift`,
+    `Alt`, `Meta`), one character, or a chord such as `Ctrl+Shift+S`. A
+    chord's `key_down` presses the modifiers in order and then the key; its
+    `key_up` releases them in reverse. Slint keeps the modifier state itself
+    from these presses, so chords need no OS keyboard state.
+  - `text {text}`: a key press and release per character (`\n` is Enter,
+    `\t` is Tab; other control characters are refused).
+- **How.** On the event loop's thread, each event becomes
+  `slint::Window::dispatch_event` (`PointerMoved`, `PointerPressed`,
+  `PointerReleased`, `PointerScrolled`, `KeyPressed`, `KeyReleased`). A press
+  away from the text field being typed into takes the focus back first, as a
+  real press does (`platform::press_misses_focused_input`). Answers
+  `{ok: true, dispatched: n}` once all are sent.
+- **Not covered** (they need real input): winit's own key translation
+  (keyboard layouts, IME, the `VK_PACKET` loss below), Ctrl+F6 and Tab
+  between the host and the editor, the OS file dialogs, resizing by an edge,
+  hover that depends on the real pointer staying over the window, and any
+  popup Slint opens as a window of its own.
+- **Tests.** `embed::test_input::tests`: the gate (only `1` turns it on; off,
+  the answer equals an unknown method's), pointer parsing, chord order, key
+  codes, text expansion, and every refusal including the caps.
 
 `host.state` (every key always present; `project` is null on the empty screen):
 
@@ -363,6 +412,19 @@ Plain bug fixes, standalone as well as embedded; each could go upstream as it is
   that cannot be read, says no size ("Export finished").
 - **Another project opening closes the Export sheet** and forgets a finished
   or failed export (a render still running is left as it is).
+- **Captions laid end to end share one lane.** A caption added with no lane
+  named goes to the first free lane above the highest busy one
+  (`first_free_track_above`, `concat-project/src/commands/clips.rs`). "Busy"
+  was a strict overlap test with no tolerance, so the float sum of a
+  caption's start and length could overshoot the next caption's start by a
+  hair (0.14 + (1.30 - 0.14) = 1.3000000000000003) and push that one caption
+  onto a lane of its own. It now uses the shared touch tolerance of
+  `placement.rs` (`covers`, `TOUCH = 1e-6`, made `pub(crate)`), as every
+  other placement already did. Upstream code (upstream commit 27c064f9a).
+  Test: `captions_laid_end_to_end_share_a_lane_despite_float_overshoot` in
+  `concat-project/src/lib.rs` (0.14-1.30 and 1.30-1.94 share a lane; a real
+  overlap still gets its own). Projects made before keep their lanes until
+  they are made again.
 
 Not fixed here: characters typed as `VK_PACKET` (a key-down and key-up with
 `KEYEVENTF_UNICODE`, as some automation, remote-control and on-screen
