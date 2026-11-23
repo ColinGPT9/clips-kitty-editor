@@ -197,6 +197,12 @@ and the window need not be in front or have the focus.
   away from the text field being typed into takes the focus back first, as a
   real press does (`platform::press_misses_focused_input`). Answers
   `{ok: true, dispatched: n}` once all are sent.
+- **A call that times out sends nothing later.** When the event loop has not
+  picked the call up within 20 s (the UI thread busy with a load or an
+  export), the call is marked abandoned and answered with an error; the
+  queued work then finds the mark and sends no event, so a test's clicks
+  never land later in a state the test has moved past. A call the loop has
+  already started is waited for instead, since it is being sent.
 - **Not covered** (they need real input): winit's own key translation
   (keyboard layouts, IME, the `VK_PACKET` loss below), Ctrl+F6 and Tab
   between the host and the editor, the OS file dialogs, resizing by an edge,

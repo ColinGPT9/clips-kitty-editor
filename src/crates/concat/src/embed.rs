@@ -1862,11 +1862,31 @@ pub(crate) mod test_input {
 
     /// Runs the call: the events are checked, then sent on the event
     /// loop's thread in order. Answers once they are all sent.
+    ///
+    /// A call that times out before the event loop has picked it up is
+    /// given up for good: the queued closure then finds it abandoned and
+    /// sends nothing, so a busy UI thread never fires a test's clicks
+    /// later, into a state the test has moved past. One the loop has
+    /// already started is waited for, since it is being sent.
     #[cfg(windows)]
     pub fn call(params: &Value) -> Result<Value, String> {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicU8, Ordering};
+        const WAITING: u8 = 0;
+        const STARTED: u8 = 1;
+        const ABANDONED: u8 = 2;
+
         let steps = parse(params)?;
+        let state = Arc::new(AtomicU8::new(WAITING));
+        let claim = Arc::clone(&state);
         let (answer, answered) = std::sync::mpsc::channel::<Result<usize, String>>();
         let posted = slint::invoke_from_event_loop(move || {
+            if claim
+                .compare_exchange(WAITING, STARTED, Ordering::SeqCst, Ordering::SeqCst)
+                .is_err()
+            {
+                return;
+            }
             let mut sent = None;
             crate::host::Shell::with(|_, app| sent = Some(dispatch(&app, &steps)));
             let _ = answer.send(sent.ok_or_else(|| "the editor is not ready yet".to_owned()));
@@ -1874,11 +1894,25 @@ pub(crate) mod test_input {
         if posted.is_err() {
             return Err("the editor's event loop is not running".to_owned());
         }
-        match answered.recv_timeout(std::time::Duration::from_secs(20)) {
-            Ok(Ok(dispatched)) => Ok(json!({ "ok": true, "dispatched": dispatched })),
-            Ok(Err(why)) => Err(why),
-            Err(_) => Err("the editor did not answer in time".to_owned()),
-        }
+        let outcome = match answered.recv_timeout(std::time::Duration::from_secs(20)) {
+            Ok(outcome) => outcome,
+            Err(_) => {
+                if state
+                    .compare_exchange(WAITING, ABANDONED, Ordering::SeqCst, Ordering::SeqCst)
+                    .is_ok()
+                {
+                    return Err(
+                        "the editor did not answer in time; nothing of this call was sent"
+                            .to_owned(),
+                    );
+                }
+                // Already being sent on the UI thread: its answer follows.
+                answered
+                    .recv()
+                    .map_err(|_| "the editor did not answer".to_owned())?
+            }
+        };
+        outcome.map(|dispatched| json!({ "ok": true, "dispatched": dispatched }))
     }
 
     /// The steps into the window's scene, as winit's own events would be.
