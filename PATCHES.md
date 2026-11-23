@@ -328,12 +328,15 @@ shared DLLs, ONNX Runtime, whisper's CPU modules, the Visual C++ runtime,
 LICENSE, THIRD_PARTY_NOTICES.md, PATCHES.md). `scripts/ci/smoke-windows.ps1`
 tries whichever program name the bundle has.
 
-`.github/workflows/upstream-check.yml` (Mondays, and by hand): keeps the
-fork's `main` equal to Concat's `main` with GitHub's fork sync, and when
-Concat has a release tag that `kitty/embed` lacks, merges it into a new
-branch `update/concat-<tag>`; a clean merge is pushed, built and offered as
-the pull request "Update to Concat <tag>", a conflicted one is only listed in
-the run's summary. See "Updating from Concat" below.
+`.github/workflows/upstream-check.yml` (Mondays, and by hand; it runs from
+`kitty/embed`, the fork's default branch): with a read-only token, finds
+Concat's newest release tag and, when `kitty/embed` lacks it, merges it in the
+runner only. A conflict is listed in the run's summary; a clean merge is built
+by `build-windows.yml` (`concat_tag`), whose artifact can be tried inside
+Clips Kitty. Either way the run ends red so GitHub sends its notice. It pushes
+nothing and opens nothing: the kept merge is made on the owner's PC, below.
+`main` is left as a copy of Concat's main. `build-windows.yml` has a
+read-only token.
 
 ## 9. Fixes that apply without `--embed` too
 
@@ -374,8 +377,8 @@ physical keyboard never sends `VK_PACKET`; the fix belongs in winit.
 How the fork takes Concat's fixes: merge the release tag into `kitty/embed`
 (a merge commit, never a rebase), resolve with this file as the map, build
 on Actions, and try it inside Clips Kitty (open a clip, type in a caption,
-split, delete, export). `upstream-check.yml` (section 8) does the merge
-weekly when it is clean.
+split, delete, export). `upstream-check.yml` (section 8) tries the merge and
+the build weekly and says when one is waiting.
 
 ### First trial: v0.2.12 (2026-11-20)
 
