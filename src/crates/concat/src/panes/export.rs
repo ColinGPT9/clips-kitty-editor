@@ -96,6 +96,10 @@ pub struct ExportPane {
     /// Where the render that is running will leave its file: what an
     /// embedding host is told of an export that failed or was cancelled.
     pub pending: String,
+    /// The timeline the running render was started from (its id): what an
+    /// embedding host is told with the export's end, so a switch of tab
+    /// during the render does not change it.
+    pub pending_timeline: String,
     /// When the render started, for a real ETA.
     started_at: Option<std::time::Instant>,
 }
@@ -127,6 +131,7 @@ impl Default for ExportPane {
             written: String::new(),
             written_bytes: None,
             pending: String::new(),
+            pending_timeline: String::new(),
             started_at: None,
         }
     }
@@ -241,6 +246,7 @@ impl ExportPane {
                         &written,
                         self.size(studio),
                         "",
+                        &self.pending_timeline,
                     );
                 }
                 // A phone moves the file to where its gallery shows it, and
@@ -274,6 +280,7 @@ impl ExportPane {
                         &self.pending,
                         self.size(studio),
                         if cancelled { "" } else { error.as_str() },
+                        &self.pending_timeline,
                     );
                 }
                 if self.phase == ExportPhase::Idle {
@@ -599,6 +606,7 @@ impl ExportPane {
         self.written.clear();
         self.written_bytes = None;
         self.pending = output.clone();
+        self.pending_timeline = studio.project().active().id.clone();
         self.started_at = Some(std::time::Instant::now());
 
         spawn_long(

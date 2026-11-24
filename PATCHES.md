@@ -221,7 +221,7 @@ and the window need not be in front or have the focus.
  "project": {"path": "<dir>", "name": "My clip", "dirty": false},
  "export": {"running": false, "fraction": 0.0, "stage": ""},
  "exports": [{"seq": 1, "state": "done", "project": "<dir>", "output": "<file>",
-              "width": 1080, "height": 1920, "error": ""}]}
+              "width": 1080, "height": 1920, "error": "", "timeline": "TL1"}]}
 ```
 
 - `project.path` and an export's `project` are spelled exactly as the host
@@ -232,6 +232,10 @@ and the window need not be in front or have the focus.
 - `graphics.software` is true when the window or the preview draws in
   software for any reason: a software adapter (WARP), `CONCAT_GPU=software`,
   or previews fallen back to the CPU after the device was lost.
+- An export's `timeline` is the id of the timeline it was started from
+  (captured when the render starts, so switching tabs during it changes
+  nothing): Clips Kitty saves a language tab's export to the export folder
+  instead of making it the clip's video.
 - `exports` holds the last 20 exports of the Export sheet that ended since the
   process started, oldest first; `seq` starts at 1 and only grows. `state` is
   `done`, `failed` or `cancelled`. **A `done` entry is added only after the

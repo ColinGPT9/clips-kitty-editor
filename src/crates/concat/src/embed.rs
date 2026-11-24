@@ -440,6 +440,9 @@ struct Ended {
     width: u32,
     height: u32,
     error: String,
+    /// The timeline the export was started from (its id), so a host can
+    /// tell a language tab's export from the main one's.
+    timeline: String,
 }
 
 /// Everything `host.state` says that is not the window's own to read.
@@ -697,13 +700,15 @@ fn as_given(given: Option<&str>, path: &str) -> String {
 
 /// An export of the window's ended: `state` is `done` (the file is
 /// complete under its final name), `failed` or `cancelled` (no file under
-/// that name was finished). Called by the Export sheet (panes/export.rs).
+/// that name was finished). `timeline` is the id of the timeline the
+/// export was started from. Called by the Export sheet (panes/export.rs).
 pub fn export_ended(
     state: &'static str,
     project: &str,
     output: &str,
     (width, height): (u32, u32),
     error: &str,
+    timeline: &str,
 ) {
     let mut told = told();
     told.seq += 1;
@@ -716,6 +721,7 @@ pub fn export_ended(
         width,
         height,
         error: error.to_owned(),
+        timeline: timeline.to_owned(),
     };
     log::info!(
         "embed: export {} ended, {state}: {}",
@@ -767,6 +773,7 @@ fn state(
             "width": ended.width,
             "height": ended.height,
             "error": ended.error,
+            "timeline": ended.timeline,
         })).collect::<Vec<_>>(),
     })
 }
@@ -2206,6 +2213,7 @@ mod tests {
             "out/My clip.mp4",
             (1080, 1920),
             "",
+            "TL1",
         );
         export_ended(
             "cancelled",
@@ -2213,6 +2221,7 @@ mod tests {
             "out/My clip.mp4",
             (1080, 1920),
             "",
+            "tl9",
         );
         export_ended(
             "failed",
@@ -2220,6 +2229,7 @@ mod tests {
             "out/x.mp4",
             (1920, 1080),
             "the disk is full",
+            "TL1",
         );
         let after = state(true, false, graphics());
         let exports = after["exports"].as_array().expect("a list");
@@ -2232,8 +2242,10 @@ mod tests {
         assert_eq!(exports[1]["state"], "cancelled");
         assert_eq!(exports[2]["seq"], 3);
         assert_eq!(exports[2]["error"], "the disk is full");
+        assert_eq!(exports[0]["timeline"], "TL1");
+        assert_eq!(exports[1]["timeline"], "tl9");
         for key in [
-            "seq", "state", "project", "output", "width", "height", "error",
+            "seq", "state", "project", "output", "width", "height", "error", "timeline",
         ] {
             assert!(exports[0].get(key).is_some(), "{key} is missing");
         }
@@ -2244,6 +2256,7 @@ mod tests {
                 "out/again.mp4",
                 (1080, 1920),
                 "",
+                "TL1",
             );
         }
         let later = state(true, false, graphics());
