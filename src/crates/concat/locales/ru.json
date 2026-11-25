@@ -865,6 +865,7 @@
   "studio.importMedia": "Импорт медиа…",
   "studio.importedLutsFindThem": "Импортировано таблиц LUT: {0}; они в разделе «Коррекция › Таблицы LUT»",
   "studio.intensity": "Интенсивность",
+  "studio.kittyAutomatic": "Automatic framing",
   "studio.loadedCustomPackagesFrom": "Загружено пользовательских пакетов: {0} из {1}",
   "studio.lockTrack": "Заблокировать дорожку",
   "studio.lut": "LUT",

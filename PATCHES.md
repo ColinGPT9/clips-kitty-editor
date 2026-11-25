@@ -489,6 +489,89 @@ look diff), `links_tests.rs` (ours), and small hooks: `commands/mod.rs`
 `follow_main` (skips held lanes), `commands/properties.rs` `MatchClip`
 (keeps the target's links).
 
+## 11. Reframe (OpenShorts-style)
+
+Clips Kitty opens a tall clip cut from a wide video as the wide source in
+the tall frame (Fill), cut at each camera shot and placed where its
+automatic framing put it, so the sides the crop leaves out are still there.
+This build lets a person see those sides and slide a shot left or right,
+the way OpenShorts' reframe editor does
+(https://github.com/mutonby/openshorts, MIT; its notice is below and in
+THIRD_PARTY_NOTICES.md). Only clips the app tags are touched: every other
+clip behaves exactly as upstream's.
+
+- **The tag.** One clip key kept in `Clip::extra` (no model change, so every
+  build keeps it and upstream ignores it): `kittyReframe`
+  `{v: 1, by, axes, shot, auto}`. `by` is `offset` (a Fill picture: the slide
+  moves `offsetX`/`offsetY`) or `crop` (a two-box split or a gaming section:
+  the slide shifts the crop window and the box stays where it is). `axes` is
+  `x`, `y` or `xy`. `shot` groups the pieces of one camera shot; a razor or a
+  paste copies it, so both halves stay in the shot. `auto` is the automatic
+  placement (`scale`, `offsetX`, `offsetY`, `keys` as `{t: source seconds,
+  v: offsetX}`, or `crop`). Missing, malformed or another `v` is no tag.
+- **The slide.** A press on a tagged picture that is the only one selected
+  starts a reframe slide instead of a move. The whole shot (every clip with
+  the same `shot`, on lanes that are not locked) slides with the pointer on
+  the tag's axes only, with no snapping. An offset slide stops where the
+  picture's edge meets the frame's (half of what overhangs, so +-1.0802 for
+  16:9 in 9:16; upstream's +-1.0 stays for every other picture). A crop slide
+  moves the window the other way, keeps how much is cut, and stops at the
+  source's edges. A slid shot gets one position for its whole length: its
+  keys on that axis are dropped, as OpenShorts locks a scene to one crop
+  (`reframe_v2.py`). On release the shot's placements, the keys it lost and
+  its crops are one batch, so one undo puts it all back.
+- **The faded outside.** While one tagged picture is selected, the cut is
+  paused and the picture overhangs the frame, its whole source frame at the
+  playhead (no crop, placement, keys, masks or effects) is drawn in the well
+  around the stage where the frame would put it, under black at 65%
+  (OpenShorts' `bg-black/65`). The stage's own frame is drawn over it, the
+  view's zoom (Ctrl+wheel) shows more of it, and it follows a slide. It is
+  drawn by a monitor of its own over the window's reader pool (a plan of its
+  own, so the monitor's plan stays), at most 960 pixels wide, and is hidden
+  during playback. A picture that is turned shows none.
+- **Automatic framing.** A row on a tagged clip's right-click menu, after
+  Fit and Fill, puts every clip of the shot back to `auto`: the offset path
+  laid on each piece by its start in the source and its speed (straight
+  lines, a key at each end), or the automatic crop. One batch, one undo. The
+  row is greyed while nothing in the shot differs from `auto`. Its words,
+  "Automatic framing", are in English in every locale for now.
+
+Files: `concat/src/studio/reframe.rs` (ours: the tag, the shot, the slide's
+arithmetic, the outside's place, Automatic framing and the release batch),
+`studio/ghost.rs` (ours: the outside's picture and publishing it),
+`studio/reframe_tests.rs` (ours), and small hooks: `studio.rs` (the
+`Gesture::Reframe` variant and the outside's state), `studio/stage.rs`
+(press, drag and release), `studio/gestures.rs` (the variant in two
+matches), `studio/keyframes.rs` (the menu row; `refresh_art` asks for the
+outside), `studio/keyboard.rs` (the row's action), `studio/publish.rs`,
+`panes/monitor.rs` (a paused frame asks for the outside), `ui/editor.slint`,
+`ui/workspace/seat.slint` and `ui/workspace/preview-pane.slint` (the faded
+picture under the stage), and the locales (`studio.kittyAutomatic`).
+
+OpenShorts' notice, for the behaviour this section follows:
+
+    MIT License
+
+    Copyright (c) 2024 OpenShorts
+
+    Permission is hereby granted, free of charge, to any person obtaining a copy
+    of this software and associated documentation files (the "Software"), to deal
+    in the Software without restriction, including without limitation the rights
+    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+    copies of the Software, and to permit persons to whom the Software is
+    furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in all
+    copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+    SOFTWARE.
+
 ## Updating from Concat
 
 How the fork takes Concat's fixes: merge the release tag into `kitty/embed`

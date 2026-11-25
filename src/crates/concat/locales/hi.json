@@ -865,6 +865,7 @@
   "studio.importMedia": "मीडिया इंपोर्ट करें…",
   "studio.importedLutsFindThem": "{0} LUT इंपोर्ट हुए; ये एडजस्टमेंट › LUTs में मिलेंगे",
   "studio.intensity": "प्रबलता",
+  "studio.kittyAutomatic": "Automatic framing",
   "studio.loadedCustomPackagesFrom": "{1} से {0} कस्टम पैकेज लोड हुए",
   "studio.lockTrack": "ट्रैक लॉक करें",
   "studio.lut": "LUT",

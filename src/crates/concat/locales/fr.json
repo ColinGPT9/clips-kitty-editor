@@ -865,6 +865,7 @@
   "studio.importMedia": "Importer des médias…",
   "studio.importedLutsFindThem": "{0} LUT importée(s) ; vous les trouverez sous Ajustements › LUT",
   "studio.intensity": "Intensité",
+  "studio.kittyAutomatic": "Automatic framing",
   "studio.loadedCustomPackagesFrom": "{0} paquet(s) personnalisé(s) chargé(s) depuis {1}",
   "studio.lockTrack": "Verrouiller la piste",
   "studio.lut": "LUT",

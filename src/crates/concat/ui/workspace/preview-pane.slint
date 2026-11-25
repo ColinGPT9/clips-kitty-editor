@@ -775,6 +775,14 @@ export component PreviewPane inherits Rectangle {
     in property <bool> picking;
     /// The snap lines while one of them is being moved.
     in property <[StageGuideData]> stage-guides;
+    /// Clips Kitty: the selected reframed picture's whole source, drawn
+    /// faded under the stage; see `Editor.ghost`.
+    in property <image> ghost;
+    in property <bool> has-ghost;
+    in property <float> ghost-cx;
+    in property <float> ghost-cy;
+    in property <float> ghost-w;
+    in property <float> ghost-h;
 
     callback play-toggled();
     /// Absolute, in seconds.
@@ -1014,6 +1022,34 @@ export component PreviewPane inherits Rectangle {
                     }
                 }
                 double-clicked => { viewport.fit(); }
+
+            // Clips Kitty: what a reframed picture's crop leaves out, in the
+            // well where the frame would put it, under black at 65% (as
+            // OpenShorts dims it). Under the stage, which draws the frame
+            // itself on top; the viewport clips what runs past the pane.
+            if root.has-ghost && root.has-picture: Rectangle {
+                x: stage.x + (root.ghost-cx - root.ghost-w / 2) * stage.width;
+                y: stage.y + (root.ghost-cy - root.ghost-h / 2) * stage.height;
+                width: root.ghost-w * stage.width;
+                height: root.ghost-h * stage.height;
+
+                Image {
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    height: parent.height;
+                    source: root.ghost;
+                    image-fit: fill;
+                }
+
+                Rectangle {
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    height: parent.height;
+                    background: #000000a6;
+                }
+            }
 
             stage := Rectangle {
                 x: (parent.width - self.width) / 2 + viewport.shown-x;

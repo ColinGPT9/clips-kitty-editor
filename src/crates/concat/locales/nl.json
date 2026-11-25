@@ -865,6 +865,7 @@
   "studio.importMedia": "Media importeren…",
   "studio.importedLutsFindThem": "LUT's geïmporteerd: {0}; je vindt ze onder Aanpassingen › LUT's",
   "studio.intensity": "Intensiteit",
+  "studio.kittyAutomatic": "Automatic framing",
   "studio.loadedCustomPackagesFrom": "Eigen pakketten geladen: {0}, uit {1}",
   "studio.lockTrack": "Spoor vergrendelen",
   "studio.lut": "LUT",

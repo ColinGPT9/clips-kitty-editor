@@ -379,6 +379,7 @@ impl Studio {
         editor.set_playing(self.playing);
         self.publish_frame(app);
         sync(&models.stage, self.stage_items());
+        self.publish_ghost(app);
         sync(&models.guides, self.stage_guides.clone());
         let (path, width, erase) = self.stroke_overlay();
         editor.set_stroke_path(path.into());

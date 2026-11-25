@@ -865,6 +865,7 @@
   "studio.importMedia": "Medya içe aktar…",
   "studio.importedLutsFindThem": "{0} LUT içe aktarıldı; Ayarlamalar › LUT'lar altında bulabilirsiniz",
   "studio.intensity": "Yoğunluk",
+  "studio.kittyAutomatic": "Automatic framing",
   "studio.loadedCustomPackagesFrom": "{1} konumundan {0} özel paket yüklendi",
   "studio.lockTrack": "Parçayı kilitle",
   "studio.lut": "LUT",

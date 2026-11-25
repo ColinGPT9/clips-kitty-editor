@@ -57,6 +57,7 @@ mod chains;
 mod copy_tests;
 mod edit;
 mod gestures;
+mod ghost;
 mod inspector;
 mod keyboard;
 mod keyframes;
@@ -67,6 +68,9 @@ mod monitor;
 mod placing;
 mod project_files;
 mod publish;
+mod reframe;
+#[cfg(test)]
+mod reframe_tests;
 mod speech;
 #[cfg(test)]
 mod speed_curve_tests;
@@ -579,6 +583,25 @@ pub enum Gesture {
         grip: MaskGrip,
         frame: MaskFrame,
         from: (f64, f64),
+    },
+    /// A drag on a reframed picture (Clips Kitty; see `reframe`): the
+    /// whole camera shot slides on its own axes, held to the source's
+    /// edges, and comes out as one position for the shot.
+    Reframe {
+        /// The picture grabbed.
+        primary: String,
+        /// Every clip of its shot that is not on a locked lane.
+        members: Vec<String>,
+        /// The press, in fractions of the frame.
+        from: (f64, f64),
+        by: reframe::By,
+        axes: reframe::Axes,
+        /// The grabbed picture's offset at the playhead when the press
+        /// landed, and its crop.
+        offset: (f64, f64),
+        crop: Option<model::Crop>,
+        /// Its footprint's width and height then, in frames.
+        extent: (f64, f64),
     },
     /// A brush on the stage: the stroke so far, in source fractions for
     /// the command it becomes and in stage fractions for the line drawn
@@ -1353,6 +1376,29 @@ pub struct Studio {
     /// Cutouts and smart strokes the app died working on, by their masks'
     /// folder: not started again by themselves, and said once a session.
     tripped_strokes: HashSet<std::path::PathBuf>,
+    /// The faded outside of a reframed picture (Clips Kitty; see
+    /// `monitor.rs`): its whole source frame, and the frame asked for now.
+    pub ghost: Option<Ghost>,
+    ghost_pending: Option<GhostKey>,
+    /// Draws that frame: the monitor's reader pool, a plan of its own.
+    ghost_monitor: Option<concat_host::preview::Monitor>,
+}
+
+/// Which source frame a ghost is, at what size.
+#[derive(Clone, Debug, PartialEq)]
+pub struct GhostKey {
+    pub path: String,
+    pub frame: i64,
+    pub width: u32,
+    pub height: u32,
+    pub flip: (bool, bool),
+}
+
+/// A reframed picture's whole source frame, for the faded outside.
+pub struct Ghost {
+    pub clip: String,
+    pub key: GhostKey,
+    pub image: slint::Image,
 }
 
 // ── conversions between the document and the window ─────────────────────
@@ -3220,6 +3266,9 @@ impl Studio {
             region_job: None,
             pending_stroke: None,
             tripped_strokes: HashSet::new(),
+            ghost: None,
+            ghost_pending: None,
+            ghost_monitor: None,
             host,
         };
         studio.handle(crate::panes::Msg::Settings(

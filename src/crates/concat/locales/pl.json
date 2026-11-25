@@ -865,6 +865,7 @@
   "studio.importMedia": "Importuj multimedia…",
   "studio.importedLutsFindThem": "Zaimportowane tablice LUT: {0}; znajdziesz je w sekcji Korekty › Tablice LUT",
   "studio.intensity": "Intensywność",
+  "studio.kittyAutomatic": "Automatic framing",
   "studio.loadedCustomPackagesFrom": "Wczytane własne pakiety: {0}, z {1}",
   "studio.lockTrack": "Zablokuj ścieżkę",
   "studio.lut": "LUT",

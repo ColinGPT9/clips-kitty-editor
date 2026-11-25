@@ -865,6 +865,7 @@
   "studio.importMedia": "Nhập phương tiện…",
   "studio.importedLutsFindThem": "Đã nhập {0} LUT; tìm chúng trong Điều chỉnh màu › Danh sách LUT",
   "studio.intensity": "Cường độ",
+  "studio.kittyAutomatic": "Automatic framing",
   "studio.loadedCustomPackagesFrom": "Đã tải {0} gói tùy chỉnh từ {1}",
   "studio.lockTrack": "Khóa track",
   "studio.lut": "LUT",
