@@ -428,6 +428,10 @@ pub struct Seen {
     pub fraction: f32,
     /// What it is doing, as the sheet says it.
     pub stage: String,
+    /// Clips Kitty's Phone preview: whether its data read, the app shown,
+    /// the safe zones, and what is under the app (studio/stage.rs
+    /// `phone_state`). Null before the window first publishes.
+    pub phone: serde_json::Value,
 }
 
 /// One export of the window's that ended.
@@ -775,6 +779,7 @@ fn state(
             "error": ended.error,
             "timeline": ended.timeline,
         })).collect::<Vec<_>>(),
+        "phone": told.seen.phone.clone(),
     })
 }
 
@@ -2184,6 +2189,7 @@ mod tests {
             exporting: true,
             fraction: 0.5,
             stage: "Rendering video".to_owned(),
+            phone: serde_json::json!({ "data": true, "platform": "tiktok" }),
         });
         let busy = state(true, true, graphics());
         assert_eq!(busy["project"]["path"], "Projects/My clip");
@@ -2193,6 +2199,7 @@ mod tests {
         assert_eq!(busy["export"]["fraction"], 0.5);
         assert_eq!(busy["visible"], true);
         assert_eq!(busy["focused"], true);
+        assert_eq!(busy["phone"]["platform"], "tiktok");
 
         // A save in flight keeps the project dirty after the edit's flag
         // has gone.

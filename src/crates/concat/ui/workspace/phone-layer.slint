@@ -1,0 +1,252 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Clips Kitty contributors
+
+import { I18n } from "../i18n.slint";
+import { Theme } from "../theme/theme.slint";
+import { Glyph } from "../icons.slint";
+import { Select } from "../primitives/select.slint";
+import { Tip } from "../primitives/tooltip.slint";
+import { PhoneLookData, PhoneShapeData, StageItemData } from "../timeline/model.slint";
+
+// Clips Kitty's Phone preview: TikTok's, Instagram Reels' or YouTube
+// Shorts' interface over the stage, so a caption, a title or a webcam is
+// not put where the app's buttons and words will cover it.
+//
+// The marks and their look come from the file Clips Kitty places for the
+// editor (src/phone.rs), the same data the app's own preview draws, so
+// the two never disagree. Only Rectangle, Path and Text here: none of them
+// takes a press, and the layer sits under the stage's overlay besides, so
+// every press, drag and wheel lands where it did without it. It is drawn
+// on the stage and nowhere else; the engine's frames, and so exports and
+// saved frames, never have it.
+
+/// The chosen app's interface, over the whole stage.
+export component PhoneLayer inherits Rectangle {
+    in property <[PhoneShapeData]> shapes;
+    in property <PhoneLookData> look;
+    /// A multiplier on the look's own strength, for a fainter preview
+    /// without a change to the data.
+    in property <float> strength: 1.0;
+
+    property <color> top-from: root.look.top-from;
+    property <color> top-to: root.look.top-to;
+    property <color> bottom-from: root.look.bottom-from;
+    property <color> bottom-to: root.look.bottom-to;
+
+    background: transparent;
+
+    // The shade under the top bar and the one under the words, so white
+    // marks read over a white picture, as they do in the apps.
+    Rectangle {
+        x: 0;
+        y: root.look.top-y * root.height;
+        width: root.width;
+        height: root.look.top-h * root.height;
+        background: @linear-gradient(180deg, root.top-from 0%, root.top-to 100%);
+    }
+    Rectangle {
+        x: 0;
+        y: root.look.bottom-y * root.height;
+        width: root.width;
+        height: root.look.bottom-h * root.height;
+        background: @linear-gradient(180deg, root.bottom-from 0%, root.bottom-to 100%);
+    }
+
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        opacity: root.look.opacity * root.strength;
+
+        for shape in root.shapes: Rectangle {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: root.height;
+
+            // A filled icon.
+            if shape.kind == 0 && !shape.stroke: Path {
+                x: shape.x * root.width;
+                y: shape.y * root.height;
+                width: shape.w * root.width;
+                height: shape.h * root.height;
+                viewbox-x: 0;
+                viewbox-y: 0;
+                viewbox-width: 24;
+                viewbox-height: 24;
+                commands: shape.commands;
+                fill: shape.ink;
+            }
+            // A line icon, stroked as the app strokes it (two units of 24).
+            // A Path fits its drawing inside its box less the stroke's
+            // width, so the box is grown by that much to keep the drawing
+            // the icon's size and in its place.
+            if shape.kind == 0 && shape.stroke: Path {
+                property <length> line: shape.w * root.width * root.look.icon-stroke / 24;
+                x: shape.x * root.width - self.line / 2;
+                y: shape.y * root.height - self.line / 2;
+                width: shape.w * root.width + self.line;
+                height: shape.h * root.height + self.line;
+                viewbox-x: 0;
+                viewbox-y: 0;
+                viewbox-width: 24;
+                viewbox-height: 24;
+                commands: shape.commands;
+                fill: transparent;
+                stroke: shape.ink;
+                stroke-width: self.line;
+                stroke-line-cap: round;
+                stroke-line-join: round;
+            }
+            // A chip or the pill.
+            if shape.kind >= 2: Rectangle {
+                x: shape.x * root.width;
+                y: shape.y * root.height;
+                width: shape.w * root.width;
+                height: shape.h * root.height;
+                border-radius: shape.radius * self.width;
+                background: shape.ink;
+                border-width: shape.border * root.width;
+                border-color: root.look.edge;
+            }
+            // Words: a dark copy a little lower first, for the shadow the
+            // app gives them.
+            if shape.kind == 1: Text {
+                x: shape.centred ? shape.x * root.width - root.width : shape.x * root.width;
+                y: (shape.y + root.look.shadow-dy) * root.height;
+                width: shape.centred ? 2 * root.width : root.width - shape.x * root.width;
+                height: shape.h * root.height;
+                text: shape.text;
+                font-family: Theme.font;
+                font-size: Math.max(1px, shape.size * root.height);
+                font-weight: shape.weight;
+                color: #000000;
+                opacity: root.look.shadow-opacity * (shape.dim ? root.look.dim : 1.0);
+                horizontal-alignment: shape.centred ? TextHorizontalAlignment.center : TextHorizontalAlignment.left;
+                vertical-alignment: center;
+                wrap: no-wrap;
+            }
+            if shape.kind == 1: Text {
+                x: shape.centred ? shape.x * root.width - root.width : shape.x * root.width;
+                y: shape.y * root.height;
+                width: shape.centred ? 2 * root.width : root.width - shape.x * root.width;
+                height: shape.h * root.height;
+                text: shape.text;
+                font-family: Theme.font;
+                font-size: Math.max(1px, shape.size * root.height);
+                font-weight: shape.weight;
+                color: shape.ink;
+                opacity: shape.dim ? root.look.dim : 1.0;
+                horizontal-alignment: shape.centred ? TextHorizontalAlignment.center : TextHorizontalAlignment.left;
+                vertical-alignment: center;
+                wrap: no-wrap;
+            }
+        }
+    }
+}
+
+/// The picker in the preview's tray: off, or one of the apps. Greyed, with
+/// its reason in the tooltip, while there is nothing to show it on.
+export component PhonePicker inherits Rectangle {
+    in property <[string]> options;
+    in property <int> current;
+    /// The file was read and the output is 9:16.
+    in property <bool> allowed;
+    /// What it does and what is under the app; or, greyed, why.
+    in property <string> tip;
+    /// Something on the stage is under the app's interface.
+    in property <bool> warn;
+
+    callback picked(index: int);
+
+    width: select.natural-width;
+    height: Theme.h;
+    background: transparent;
+
+    accessible-role: combobox;
+    accessible-label: I18n.t("phonePreview.label");
+    accessible-description: root.tip;
+    accessible-value: root.current >= 0 && root.current < root.options.length ? root.options[root.current] : "";
+    accessible-enabled: root.allowed;
+
+    select := Select {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        snug: true;
+        enabled: root.allowed;
+        current: root.current;
+        options: root.options;
+        glyph: root.warn ? Glyph.alert : Glyph.eye;
+        tip: root.tip;
+        changed(index) => { root.picked(index); }
+    }
+
+    // A greyed Select stops reporting the pointer, and its tooltip with
+    // it; this cover answers for it, and takes nothing a greyed control
+    // would have taken anyway.
+    if !root.allowed: cover := TouchArea {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        Tip {
+            text: root.tip;
+            active: cover.has-hover;
+        }
+    }
+}
+
+/// An amber ring round a picture that runs under the chosen app's
+/// interface, with what it is under in a tooltip while the pointer is on
+/// it. A ring and a tooltip only: nothing is moved.
+export component UnderOutline inherits Rectangle {
+    in property <StageItemData> item;
+    /// Where the pointer is on the stage, and whether it is on it at all.
+    in property <bool> hovering;
+    in property <length> pointer-x;
+    in property <length> pointer-y;
+
+    // Fractions to pixels, as StageItem does; two pixels out on each side,
+    // so the ring stays clear of a selected picture's accent outline.
+    property <length> cx: root.item.cx * root.width;
+    property <length> cy: root.item.cy * root.height;
+    property <length> bw: Math.max(2px, root.item.w * root.width) + 4px;
+    property <length> bh: Math.max(2px, root.item.h * root.height) + 4px;
+    property <angle> turn: root.item.rotation * 1deg;
+    property <float> c: Math.abs(Math.cos(root.turn));
+    property <float> s: Math.abs(Math.sin(root.turn));
+    // The turned box's upright bounds, for the tooltip's box.
+    property <length> half-w: (root.bw * root.c + root.bh * root.s) / 2;
+    property <length> half-h: (root.bw * root.s + root.bh * root.c) / 2;
+    property <bool> inside: root.hovering
+        && root.pointer-x >= root.cx - root.half-w && root.pointer-x <= root.cx + root.half-w
+        && root.pointer-y >= root.cy - root.half-h && root.pointer-y <= root.cy + root.half-h;
+
+    background: transparent;
+
+    Rectangle {
+        x: root.cx - self.width / 2;
+        y: root.cy - self.height / 2;
+        width: root.bw;
+        height: root.bh;
+        transform-rotation: root.turn;
+        background: transparent;
+        border-width: 2px;
+        border-color: Theme.warn;
+    }
+
+    Rectangle {
+        x: root.cx - root.half-w;
+        y: root.cy - root.half-h;
+        width: 2 * root.half-w;
+        height: 2 * root.half-h;
+        background: transparent;
+        Tip {
+            text: root.item.under;
+            active: root.inside;
+        }
+    }
+}

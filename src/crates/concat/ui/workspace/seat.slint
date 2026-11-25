@@ -200,6 +200,16 @@ export component Seat inherits Rectangle {
             see-through: Editor.see-through && !SourcePreview.open;
             stage-items: SourcePreview.open ? [] : Editor.stage-items;
             stage-guides: Editor.stage-guides;
+            phone-options: Editor.phone-options;
+            phone-index: Editor.phone-index;
+            phone-allowed: Editor.phone-allowed;
+            phone-tip: Editor.phone-tip;
+            phone-warn: Editor.phone-warn;
+            // A library file on the monitor is not the clip: no app over it.
+            phone-shown: Editor.phone-shown && !SourcePreview.open;
+            phone-shapes: Editor.phone-shapes;
+            phone-look: Editor.phone-look;
+            phone-picked(index) => { Editor.phone-picked(index); }
             stroke-path: Editor.stroke-path;
             stroke-width: Editor.stroke-width;
             stroke-erase: Editor.stroke-erase;

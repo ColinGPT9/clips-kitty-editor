@@ -489,6 +489,74 @@ look diff), `links_tests.rs` (ours), and small hooks: `commands/mod.rs`
 `follow_main` (skips held lanes), `commands/properties.rs` `MatchClip`
 (keeps the target's links).
 
+## 11. Phone preview
+
+Clips Kitty's own Phone preview: in the preview's tray, a picker (Phone
+preview off, TikTok, Instagram Reels, YouTube Shorts) draws that app's
+interface faintly over the stage: its top bar, its column of buttons and
+its caption and username area, the way the Clips Kitty app's own layout
+editor draws them. It is for checking that a caption, a title or a gaming
+section's webcam is not under them.
+
+- **Only on the stage.** The drawing is Slint elements inside the stage
+  (`ui/workspace/phone-layer.slint`, `PhoneLayer`), over the engine's frame
+  and under the stage overlay's snap lines and grips. The engine, the
+  export, saved frames and thumbnails never see it (a test reads the
+  sources to keep it so). It holds no TouchArea: every press, drag and
+  wheel reaches the stage as before.
+- **9:16 only.** For any other output the picker is greyed, with the reason
+  in its tooltip; the choice is kept and comes back on a 9:16 output.
+- **Snap lines.** With an app shown, its safe zone's four edges join the
+  frame's own lines for a stage move and a stage scale (the magnet on, as
+  before), and the usual dashed guide shows at the line.
+- **The amber ring.** A caption (a title with `kittyLookLink` "captions"),
+  any other title, and a gaming section by its `kittyRole` (`cam`, `cam2`,
+  `ui`) that overlaps the shown app's top bar, buttons or caption area by
+  more than a pixel gets an amber ring (`Theme.warn`), with a tooltip that
+  names the part ("Under TikTok's buttons"). A section's side that runs
+  to the frame's edge does not count for that edge's part (a full-width
+  webcam across the top is meant to). The gameplay, a background and
+  anything without a role are never flagged. Nothing is moved; the picker
+  shows a warning sign and its tooltip and accessible description list
+  what is under the app.
+- **Remembered.** The pick is the editor's own setting `phonePreview` in
+  `settings.json` ("off", "tiktok", "reels", "shorts"), written only by a
+  pick. Until the first pick, a project's `kittyPhonePreview` key (set by
+  Clips Kitty from the clip's caption style; it round-trips through
+  `Project::extra`) chooses the app. A pick never touches the project or
+  its undo.
+- **The data: one source, the app's.** Clips Kitty writes
+  `clips-kitty-platforms.json` beside the editor's `settings.json` before
+  it starts the editor (its `ui/src/main/editorPlatforms.ts`, from the same
+  tables its own preview and caption placement use). The editor reads it
+  at start and again on every project open (`src/phone.rs`). Format
+  `clips-kitty-platforms`, version 1 (a major: anything else is "no data");
+  unknown fields are ignored, an app whose safe zone does not hold together
+  is dropped, a shape it does not know is skipped. Without the file the
+  picker is greyed and says the previews come from Clips Kitty. No new
+  command-line flag (an older editor would refuse it).
+- **The fixture.** `src/crates/concat/src/phone_fixture.json` is a byte copy
+  of the app's `tests/fixtures/editor_platforms.json` (its golden of that
+  file), read by `phone_tests.rs` only, never at run time. When the app's
+  golden changes, copy it again. It is kept byte for byte (`-text` in
+  `.gitattributes`).
+- **`host.state`** gains `phone`: `data`, `allowed`, `platform` ("off" for
+  none), `picked`, `hint`, `offered`, `safe` (each app's zone in the file's
+  pixels) and `under` (each flagged clip with its item and parts).
+  `hostApi` is unchanged: the field is additive.
+
+Files: `src/phone.rs` and `src/phone_tests.rs` (ours), `ui/workspace/phone-layer.slint`
+(ours), and small hooks: `studio/stage.rs` (`frame_lines`, the rings in
+`stage_items`, `publish_phone`, `phone_picked`, `phone_state`),
+`studio/publish.rs`, `studio/project_files.rs` (re-read on open), `studio.rs`
+(the state and the two models), `lib.rs` (the pick and the models),
+`prefs.rs` (`phonePreview`), `embed.rs` (`host.state.phone`),
+`ui/timeline/model.slint` (`PhoneShapeData`, `PhoneLookData`,
+`StageItemData.under`), `ui/workspace/preview-pane.slint` (the picker, the
+layer, the rings), `ui/workspace/seat.slint`, `ui/editor.slint`,
+`ui/app.slint`, `ui/primitives/select.slint` (an optional `tip`), and the
+`phonePreview.*` lines in every locale.
+
 ## Updating from Concat
 
 How the fork takes Concat's fixes: merge the release tag into `kitty/embed`

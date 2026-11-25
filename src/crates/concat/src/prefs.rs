@@ -114,6 +114,13 @@ pub struct Preferences {
     /// The text preset captions are set in, by id; `None`, "default" and
     /// an id no longer on the list are the plain look.
     pub caption_style: Option<String>,
+    /// Clips Kitty's Phone preview: the app picked in the preview's tray
+    /// ("tiktok", "reels", "shorts", or "off"). `None` until one is picked,
+    /// when a project's own hint chooses; see [`crate::phone::resolve`].
+    /// Written only by a pick, and left out of the file until then; a
+    /// value the data no longer offers reads as off and is kept as it is.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub phone_preview: Option<String>,
     /// The chosen speech model id.
     pub tts_model: Option<String>,
     /// The chosen voice id.
@@ -1275,6 +1282,33 @@ mod tests {
             .filter(|entry| entry.file_name().to_string_lossy().ends_with(".part"))
             .count();
         assert_eq!(leftovers, 0);
+        let _ = std::fs::remove_dir_all(dirs.config.parent().expect("a root"));
+    }
+
+    /// Clips Kitty's Phone preview: nothing is written until a pick, a pick
+    /// reads back, and a value this build does not offer is kept as it is
+    /// through a save of something else.
+    #[test]
+    fn the_phone_preview_is_written_only_once_picked() {
+        let dirs = scratch("settings-phone");
+        let mut prefs = Preferences::load(&dirs);
+        prefs.dark = Some(true);
+        prefs.save(&dirs);
+        assert!(on_disk(&dirs).get("phonePreview").is_none());
+
+        prefs.phone_preview = Some("reels".to_owned());
+        prefs.save(&dirs);
+        assert_eq!(on_disk(&dirs)["phonePreview"], "reels");
+        let back = Preferences::load(&dirs);
+        assert_eq!(back.phone_preview.as_deref(), Some("reels"));
+
+        std::fs::write(dirs.config.join(FILE), br#"{"phonePreview": "later"}"#).expect("written");
+        let mut later = Preferences::load(&dirs);
+        assert_eq!(later.phone_preview.as_deref(), Some("later"));
+        later.dark = Some(false);
+        later.save(&dirs);
+        assert_eq!(on_disk(&dirs)["phonePreview"], "later");
+        assert_eq!(on_disk(&dirs)["dark"], false);
         let _ = std::fs::remove_dir_all(dirs.config.parent().expect("a root"));
     }
 }
