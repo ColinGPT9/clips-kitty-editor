@@ -205,24 +205,25 @@ component KittyWord inherits Rectangle {
 // One language: its box, its own name, a tag when it has a tab, and while
 // dubbing its voice.
 component KittyLangLine inherits Rectangle {
-    in property <KittyLangRow> row;
+    in property <KittyLangRow> item;
     in property <bool> enabled: true;
 
     callback toggled(on: bool);
     callback voice-changed(index: int);
 
-    property <bool> locked: root.row.has-tab || root.row.being-added;
+    property <bool> locked: root.item.has-tab || root.item.being-added;
     property <bool> can: root.enabled && !root.locked;
     property <bool> ring;
 
     accessible-role: checkbox;
-    accessible-checked: root.row.checked;
+    accessible-checkable: true;
+    accessible-checked: root.item.checked;
     accessible-enabled: root.can;
-    accessible-label: root.row.has-tab ? root.row.native + ", " + I18n.t("kitty.languages.hasTab")
-        : root.row.being-added ? root.row.native + ", " + I18n.t("kitty.languages.beingAdded")
-        : root.row.native;
-    accessible-description: root.row.english;
-    accessible-action-default => { if (root.can) { root.toggled(!root.row.checked); } }
+    accessible-label: root.item.has-tab ? root.item.native + ", " + I18n.t("kitty.languages.hasTab")
+        : root.item.being-added ? root.item.native + ", " + I18n.t("kitty.languages.beingAdded")
+        : root.item.native;
+    accessible-description: root.item.english;
+    accessible-action-default => { if (root.can) { root.toggled(!root.item.checked); } }
 
     scope := FocusScope {
         enabled: root.can;
@@ -230,7 +231,7 @@ component KittyLangLine inherits Rectangle {
         focus-lost(reason) => { root.ring = false; }
         key-pressed(event) => {
             if (event.text == " ") {
-                root.toggled(!root.row.checked);
+                root.toggled(!root.item.checked);
                 return EventResult.accept;
             }
             return EventResult.reject;
@@ -249,7 +250,7 @@ component KittyLangLine inherits Rectangle {
                 VerticalLayout {
                     alignment: center;
                     Check {
-                        checked: root.row.checked;
+                        checked: root.item.checked;
                         enabled: root.can;
                         toggled(on) => { root.toggled(on); }
                     }
@@ -257,7 +258,7 @@ component KittyLangLine inherits Rectangle {
 
                 Text {
                     horizontal-stretch: 1;
-                    text: root.row.native;
+                    text: root.item.native;
                     color: root.locked ? Theme.fg-muted : Theme.fg;
                     font-size: Theme.fs;
                     vertical-alignment: center;
@@ -275,7 +276,7 @@ component KittyLangLine inherits Rectangle {
                             padding-left: 6px;
                             padding-right: 6px;
                             Text {
-                                text: root.row.has-tab ? I18n.t("kitty.languages.hasTab") : I18n.t("kitty.languages.beingAdded");
+                                text: root.item.has-tab ? I18n.t("kitty.languages.hasTab") : I18n.t("kitty.languages.beingAdded");
                                 color: Theme.fg;
                                 font-size: Theme.fs-xs;
                                 vertical-alignment: center;
@@ -292,24 +293,24 @@ component KittyLangLine inherits Rectangle {
                 mouse-cursor: root.can ? MouseCursor.pointer : MouseCursor.default;
                 clicked => {
                     if (root.can) {
-                        root.toggled(!root.row.checked);
+                        root.toggled(!root.item.checked);
                     }
                 }
             }
 
             Tip {
-                text: root.row.has-tab ? I18n.t("kitty.languages.hasTabTip") : root.row.english;
+                text: root.item.has-tab ? I18n.t("kitty.languages.hasTabTip") : root.item.english;
                 active: name-touch.has-hover;
             }
         }
 
-        if root.row.finding: Text {
+        if root.item.finding: Text {
             text: I18n.t("kitty.languages.findingVoices");
             color: Theme.fg-muted;
             font-size: Theme.fs-sm;
         }
 
-        if root.row.dub-row && !root.row.finding: HorizontalLayout {
+        if root.item.dub-row && !root.item.finding: HorizontalLayout {
             padding-left: 24px;
             spacing: 8px;
 
@@ -322,15 +323,15 @@ component KittyLangLine inherits Rectangle {
 
             Select {
                 horizontal-stretch: 1;
-                options: root.row.voices;
-                disabled: root.row.voices-off;
-                current: root.row.voice;
+                options: root.item.voices;
+                disabled: root.item.voices-off;
+                current: root.item.voice;
                 enabled: root.enabled;
                 changed(index) => { root.voice-changed(index); }
             }
         }
 
-        if root.row.no-voice: Rectangle {
+        if root.item.no-voice: Rectangle {
             min-height: 18px;
 
             HorizontalLayout {
@@ -351,10 +352,10 @@ component KittyLangLine inherits Rectangle {
             }
         }
 
-        if root.row.message != "" && root.row.dub-row: HorizontalLayout {
+        if root.item.message != "" && root.item.dub-row: HorizontalLayout {
             padding-left: 24px;
             Text {
-                text: root.row.message;
+                text: root.item.message;
                 color: Theme.warn;
                 font-size: Theme.fs-sm;
                 wrap: word-wrap;
@@ -383,6 +384,7 @@ component KittySwitch inherits Rectangle {
 
     min-height: 28px;
     accessible-role: checkbox;
+    accessible-checkable: true;
     accessible-checked: root.checked;
     accessible-label: root.label;
     accessible-description: root.tip;
@@ -577,7 +579,7 @@ export component KittyLanguagesForm inherits VerticalLayout {
         }
 
         for row in root.data.rows: KittyLangLine {
-            row: row;
+            item: row;
             enabled: root.idle;
             toggled(on) => { root.toggled(row.code, on); }
             voice-changed(index) => { root.voice-changed(row.code, index); }
