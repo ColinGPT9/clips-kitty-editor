@@ -488,6 +488,18 @@ pub(super) fn apply(
             matched.speed_curve = clip.speed_curve.clone();
             matched.detached_from = clip.detached_from.clone();
             matched.transition_in = clip.transition_in.clone();
+            // Clips Kitty: a copy is made like its source, not linked to it;
+            // the clip keeps its own links (or none).
+            for key in [crate::links::TIME_LINK, crate::links::LOOK_LINK] {
+                match clip.extra.get(key) {
+                    Some(value) => {
+                        matched.extra.insert(key.to_owned(), value.clone());
+                    }
+                    None => {
+                        matched.extra.remove(key);
+                    }
+                }
+            }
             // A title's words and a shape's figure are what it is, and only
             // a clip of the same kind can wear them.
             if matched.text.is_some() != clip.text.is_some() {

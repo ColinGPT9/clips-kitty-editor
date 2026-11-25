@@ -1356,8 +1356,13 @@ pub fn apply(
     if command.has_non_finite() {
         return Err(CommandError::NotANumber);
     }
+    // Clips Kitty: linked clips take the edit together (see PATCHES.md).
+    if let Some(linked) = crate::links::linked(project, &command) {
+        return crate::links::apply_linked(project, mint, linked);
+    }
     match command {
         Command::Batch { commands } => {
+            let _named = crate::links::name_batch(&commands);
             // All or nothing: apply to a staged copy and commit only a fully
             // successful run, so one bad command cannot leave a half-applied
             // batch behind (and the editor records it as one undo step).

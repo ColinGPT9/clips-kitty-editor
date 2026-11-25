@@ -444,6 +444,51 @@ drops a `WM_CHAR` that arrives after its key's key-up
 window shares the host's input queue, which makes that order likely. A
 physical keyboard never sends `VK_PACKET`; the fix belongs in winit.
 
+## 10. Linked clips
+
+A gaming clip is one picture cut into sections (gameplay, webcam, game UI),
+each section its own lane, all copies of the main lane's pieces. Clips Kitty
+links them so an edit on one reaches the others, and links all of a clip's
+captions so they share one look, the way a phone editor's captions do.
+
+- **The links.** Two optional string keys on a clip, kept in `Clip::extra`
+  (no model change, so every build keeps them and upstream ignores them):
+  `kittyTimeLink` (clips with the same value on the same timeline take
+  timing edits together) and `kittyLookLink` (titles with the same value
+  share their look). Missing, empty or non-string is no link; a project
+  without links behaves exactly as before. The app writes them; the editor
+  never adds one, except a split's (below).
+- **Linked in time.** Delete and ripple delete, speed and speed curves
+  (ripple or not), trimming either edge (ripple or not), a split and a move
+  reach every clip of the link. A split's tails share a new link (the main
+  lane tail's id), the heads keep the old one, so later edits on either side
+  still pair up. A move moves the partners by the same time on their own
+  lanes. Picture edits (crop, position, scale, masks, effects, volume, mute)
+  stay per clip. Each lane is shifted once: a lane that holds a member moves
+  by its own command, and the main lane's linkage (`follow_main`) leaves it
+  alone; every other lane (captions, music) follows the main lane once, as
+  before. A freeze frame's and a detached sound's new clips are not members.
+- **Linked look.** A text style change on one title (the stage's side
+  handle, Width, size, font, colour and every other style field) reaches
+  every title of its look link: the changed fields are laid over each
+  partner's own style, and the words (`content`) and per-word looks
+  (`runs`) stay per title. A position, scale, rotation or stretch change
+  (`setClipTransform`) sets the same values on all of them. A words-only
+  edit, per-word styles and keys stay per title. During a stage drag only
+  the dragged caption moves; the others follow on release.
+- **One undo step.** The command is replaced by one all-or-nothing batch of
+  itself and its partners' commands, so one undo takes it all back. Inside
+  a batch that already names a partner (a column selected whole), that
+  partner is edited once, not twice.
+- **Copies are not linked.** Paste and Duplicate (`MatchClip`) keep the
+  target's own links, so a pasted piece does not join its source's column.
+
+Files: `concat-project/src/links.rs` (ours: keys, expansion, split relink,
+look diff), `links_tests.rs` (ours), and small hooks: `commands/mod.rs`
+`apply` (the expansion, and the batch's naming), `commands/clips.rs`
+`follow_main` (skips held lanes), `commands/properties.rs` `MatchClip`
+(keeps the target's links).
+
 ## Updating from Concat
 
 How the fork takes Concat's fixes: merge the release tag into `kitty/embed`
