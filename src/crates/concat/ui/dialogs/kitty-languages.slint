@@ -93,11 +93,11 @@ component KittyAction inherits Rectangle {
 
     property <bool> ring;
 
-    min-height: button.min-height;
-    max-height: button.max-height;
-    min-width: button.min-width;
+    min-height: face.min-height;
+    max-height: face.max-height;
+    min-width: face.min-width;
     horizontal-stretch: root.block ? 1 : 0;
-    accessible-role: button;
+    accessible-role: AccessibleRole.button;
     accessible-label: root.label;
     accessible-enabled: root.enabled;
     accessible-description: root.enabled ? "" : root.tip;
@@ -121,7 +121,7 @@ component KittyAction inherits Rectangle {
     // the pointer through, and this one tells the tooltip.
     under := TouchArea { }
 
-    button := Button {
+    face := Button {
         width: root.width;
         height: root.height;
         label: root.label;
@@ -163,7 +163,7 @@ component KittyWord inherits Rectangle {
     border-width: root.ring ? 2px : 0px;
     border-color: Theme.accent;
     opacity: root.enabled ? 1.0 : 0.45;
-    accessible-role: button;
+    accessible-role: AccessibleRole.button;
     accessible-label: root.word;
     accessible-description: root.tip;
     accessible-enabled: root.enabled;
@@ -215,7 +215,7 @@ component KittyLangLine inherits Rectangle {
     property <bool> can: root.enabled && !root.locked;
     property <bool> ring;
 
-    accessible-role: checkbox;
+    accessible-role: AccessibleRole.checkbox;
     accessible-checkable: true;
     accessible-checked: root.item.checked;
     accessible-enabled: root.can;
@@ -383,7 +383,7 @@ component KittySwitch inherits Rectangle {
     property <bool> ring;
 
     min-height: 28px;
-    accessible-role: checkbox;
+    accessible-role: AccessibleRole.checkbox;
     accessible-checkable: true;
     accessible-checked: root.checked;
     accessible-label: root.label;
@@ -545,7 +545,7 @@ export component KittyLanguagesForm inherits VerticalLayout {
             text: I18n.t("kitty.languages.asking");
             color: Theme.fg-muted;
             font-size: Theme.fs-sm;
-            accessible-role: text;
+            accessible-role: AccessibleRole.text;
             accessible-label: self.text;
         }
 
@@ -556,7 +556,7 @@ export component KittyLanguagesForm inherits VerticalLayout {
                 color: Theme.warn;
                 font-size: Theme.fs-sm;
                 wrap: word-wrap;
-                accessible-role: text;
+                accessible-role: AccessibleRole.text;
                 accessible-label: self.text;
             }
             HorizontalLayout {
@@ -708,7 +708,7 @@ export component KittyLanguagesForm inherits VerticalLayout {
                         color: Theme.danger;
                         font-size: Theme.fs-sm;
                         wrap: word-wrap;
-                        accessible-role: text;
+                        accessible-role: AccessibleRole.text;
                         accessible-label: self.text;
                     }
                 }
@@ -732,7 +732,7 @@ export component KittyLanguagesForm inherits VerticalLayout {
                 color: Theme.fg;
                 font-size: Theme.fs;
                 wrap: word-wrap;
-                accessible-role: text;
+                accessible-role: AccessibleRole.text;
                 accessible-label: self.text;
             }
 
@@ -751,7 +751,7 @@ export component KittyLanguagesForm inherits VerticalLayout {
             color: Theme.fg;
             font-size: Theme.fs;
             wrap: word-wrap;
-            accessible-role: text;
+            accessible-role: AccessibleRole.text;
             accessible-label: self.text;
         }
 
