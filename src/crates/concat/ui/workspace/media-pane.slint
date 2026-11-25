@@ -17,6 +17,7 @@ import { ContextMenu, MenuItemData } from "../primitives/context-menu.slint";
 import { SourcePreview } from "source-preview.slint";
 import { Sounds, SoundList, VoiceList } from "audio-page.slint";
 import { CaptionsForm, CaptionsSheetData } from "../dialogs/captions.slint";
+import { KittyLanguagesForm, KittyLangsData } from "../dialogs/kitty-languages.slint";
 
 export { SourcePreview }
 
@@ -1758,6 +1759,34 @@ export component MediaPane inherits Rectangle {
         if (root.showing-captions) { root.captions-shown(true); }
     }
     callback captions-shown(shown: bool);
+    /// Clips Kitty: Other languages, under Captions; see
+    /// Editor.kitty-langs. The row shows only while the host offers it.
+    in property <bool> kitty-langs-offered;
+    in property <KittyLangsData> kitty-langs;
+    /// See Editor.kitty-langs-jump-token: turn to Text & Captions > Other
+    /// languages.
+    in property <int> kitty-langs-jump-token;
+    changed kitty-langs-jump-token => {
+        root.tab = 1;
+        root.captions-open = true;
+        root.text-category = 3;
+    }
+    // The offer went while the page was up: back to Auto captions.
+    changed kitty-langs-offered => {
+        if (!root.kitty-langs-offered && root.text-category == 3) {
+            root.text-category = 2;
+        }
+    }
+    property <bool> showing-kitty-langs: root.tab == 1 && root.text-category == 3 && root.kitty-langs-offered;
+    changed showing-kitty-langs => { root.kitty-langs-shown(self.showing-kitty-langs); }
+    callback kitty-langs-shown(shown: bool);
+    callback kitty-langs-toggled(code: string, on: bool);
+    callback kitty-langs-dub-toggled(on: bool);
+    callback kitty-langs-voice-changed(code: string, index: int);
+    callback kitty-langs-glossary(term: string, rule: string);
+    callback kitty-langs-model(action: string);
+    callback kitty-langs-make();
+    callback kitty-langs-try-again();
     callback captions-voice-toggled(on: bool);
     callback captions-source-changed(index: int);
     callback captions-text-edited(text: string);
@@ -1865,7 +1894,8 @@ export component MediaPane inherits Rectangle {
     property <bool> generated-open: true;
     property <bool> text-open: true;
     property <bool> captions-open: true;
-    /// 0 = Styles, 1 = Languages, 2 = Captions
+    /// 0 = Styles, 1 = Languages, 2 = Captions, 3 = Other languages
+    /// (Clips Kitty)
     property <int> text-category;
     property <bool> stickers-open: true;
     property <bool> transitions-open: true;
@@ -2272,6 +2302,14 @@ export component MediaPane inherits Rectangle {
                             current: root.text-category == 2;
                             clicked => { root.text-category = 2; }
                         }
+                        // Clips Kitty: the captions in other languages, a
+                        // tab each, while the host offers it.
+                        if root.captions-open && root.kitty-langs-offered: CategoryRow {
+                            height: 24px;
+                            label: I18n.t("kitty.languages.row");
+                            current: root.text-category == 3;
+                            clicked => { root.text-category = 3; }
+                        }
                     }
 
                     // Stickers: the one shelf there is, Shapes, so its row
@@ -2671,7 +2709,21 @@ export component MediaPane inherits Rectangle {
                         export-srt => { root.captions-export-srt(); }
                     }
                 }
-                if root.tab == 1 && root.text-category != 2: HorizontalLayout {
+                if root.tab == 1 && root.text-category == 3: HorizontalLayout {
+                    padding-top: 4px;
+                    KittyLanguagesForm {
+                        horizontal-stretch: 1;
+                        data: root.kitty-langs;
+                        toggled(code, on) => { root.kitty-langs-toggled(code, on); }
+                        dub-toggled(on) => { root.kitty-langs-dub-toggled(on); }
+                        voice-changed(code, index) => { root.kitty-langs-voice-changed(code, index); }
+                        glossary(term, rule) => { root.kitty-langs-glossary(term, rule); }
+                        model(action) => { root.kitty-langs-model(action); }
+                        make => { root.kitty-langs-make(); }
+                        try-again => { root.kitty-langs-try-again(); }
+                    }
+                }
+                if root.tab == 1 && root.text-category < 2: HorizontalLayout {
                     padding: 8px;
 
                     PresetGrid {

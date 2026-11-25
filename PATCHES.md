@@ -156,6 +156,7 @@ with small hooks in `launch.rs`, `main.rs`, `lib.rs`, `platform.rs`,
 | `host.info` | the window, its parent, its place, its style bits, `software`, `focused` |
 | `host.state` | what the host polls (below) |
 | `host.open_project {path, exportDir, exportName, destination}` | another project, opened as File > Open does: the open project is saved and closed first. Answers `{}` once it is on screen. Refused with a sentence starting `busy:` while an export runs. A folder that is not a project, or that another process holds, is refused before the open project is touched, so it stays open; if the new project fails later than that, the one that was open is opened again |
+| `host.languages {project, kind, ...}` | the host's answers to the Other languages page's asks (section 11). Refused with `not the open project`, `unknown kind` or `bad message: <field>` |
 | `host.input {events}` | **tests only**: clicks, drags, the wheel, keys and typing fed straight into the editor's scene (below). There only when the process started with `CLIPS_KITTY_TEST_INPUT=1`; otherwise answered word for word as an unknown method |
 
 #### `host.input`, for tests
@@ -215,14 +216,19 @@ and the window need not be in front or have the focus.
 `host.state` (every key always present; `project` is null on the empty screen):
 
 ```json
-{"hostApi": 2, "version": "0.2.12", "pid": 1234,
+{"hostApi": 3, "version": "0.2.12", "pid": 1234,
  "visible": true, "focused": false,
  "graphics": {"software": false, "adapter": "<name>", "backend": "Direct3D 12"},
  "project": {"path": "<dir>", "name": "My clip", "dirty": false},
  "export": {"running": false, "fraction": 0.0, "stage": ""},
  "exports": [{"seq": 1, "state": "done", "project": "<dir>", "output": "<file>",
-              "width": 1080, "height": 1920, "error": "", "timeline": "TL1"}]}
+              "width": 1080, "height": 1920, "error": "", "timeline": "TL1"}],
+ "features": ["languages"],
+ "asks": [{"seq": 7, "project": "<dir>", "kind": "languages.options", "params": {}}]}
 ```
+
+- `hostApi` is 3 since `features`, `asks` and `host.languages` (section 11);
+  2 before.
 
 - `project.path` and an export's `project` are spelled exactly as the host
   gave the folder (`--project`, `host.open_project`), so the host can compare
@@ -488,6 +494,107 @@ look diff), `links_tests.rs` (ours), and small hooks: `commands/mod.rs`
 `apply` (the expansion, and the batch's naming), `commands/clips.rs`
 `follow_main` (skips held lanes), `commands/properties.rs` `MatchClip`
 (keeps the target's links).
+
+## 11. Other languages (subtitles and dubbing in the editor)
+
+Clips Kitty makes a tab per language in a clip's project: the captions
+translated in the project's own look, and, if asked, the voice dubbed on a
+lane of its own. The choice used to sit in a window of the app's, above the
+editor; it is now a page of the editor's own Library, so nothing covers the
+editor. The work stays in the app: the editor only asks.
+
+- **Where.** The Library's Text & Captions tab, under the Captions heading:
+  a row "Other languages" below "Auto captions" (`text-category` 3). It is
+  there only while the host offers it for the open project; when the offer
+  goes while the page is up, the Library goes back to Auto captions. The
+  preset grid shows only for Styles and Languages now (`text-category < 2`).
+- **The page** (`ui/dialogs/kitty-languages.slint`, `KittyLanguagesForm`): a
+  hint; the not-ready line with Try again; "Dub the voice" (only when the
+  host can dub); one row per language with a tick box and the language's own
+  name (English in the tooltip), "Has a tab" or "Being added" on languages
+  that cannot be ticked, and while dubbing a Voice list under each new pick
+  (voices that are not ready are shown greyed), "Finding voices…", "No
+  voice: captions only", or the voice app's warning; "Words to keep as they
+  are" (kept words, an Add field with Keep it and Enter, the words let be);
+  the translation model line (hidden for a cloud AI); the error line; the
+  progress (a real bar when the app gives a fraction, else a creep that never
+  reaches the end); "Added: …"; and Make language tabs. Every control takes
+  the keyboard (Tab, Space, Enter) and has an accessible role and label. The
+  Voice list sits on its own line under the language rather than at the row's
+  right end: the Library column is narrow.
+- **The state** is in Rust (`src/kitty_langs.rs`), a reducer with the clock
+  passed in, kept for the life of the process; leaving the page and coming
+  back shows the same thing. Nothing is written to disk: not the prefs, not
+  the project. Another project (`host.open_project`) resets it.
+- **The bridge.** The editor cannot call the host, so its asks are listed in
+  `host.state`, as ended exports are:
+  - `asks`: `[{seq, project, kind, params}]`, the last 20, `seq` rising by
+    one per ask for the life of the process; `project` spelled as the host
+    gave it. Kinds and params:
+    - `languages.options {}`: when the page comes into view, on Try again,
+      and after `done` (answer `options`, 15 s);
+    - `languages.voices {language}`: once per language while dubbing (answer
+      `voices`, 15 s);
+    - `languages.glossary {term (100 characters at most), rule: protect |
+      ignore | auto}` (answer `glossary`, 15 s);
+    - `languages.model {action: use, model} | {action: clipping} | {action:
+      install, model}` (answer `model`, 15 s; no limit for an install);
+    - `languages.remember {languages, voices}`: 500 ms after the last change
+      of the picks or voices, no answer;
+    - `languages.make {languages, dub, voices}`: only the ticked languages
+      without a tab; `voices` only when dubbing, only for languages with a
+      voice, only when one is set (answer `accepted` in 30 s, then
+      `progress`, then `done` or `failed`).
+  - `host.languages {project, kind, ...}`: the host's answers, one message a
+    call, answered `{}`. Kinds: `offer {available}`, `options {re, languages:
+    [{code, name, native, canDub}], dubbing, have, pending, picked, voices,
+    glossary: {protected, ignored} | null, model: {state: using |
+    qwenInstalled | suggest | cloud, model}, ready: {ok, text}, busy: {text,
+    fraction} | null}`, `voices {re, language, voices: [{id, label, ready}],
+    default, message}`, `glossary {re, protected, ignored}`, `model {re,
+    model}`, `accepted {re, languages}`, `progress {text, fraction, phase}`,
+    `done {added, text}`, `failed {re?, text, retry}`. Refused: a `project`
+    that is not the open project's folder (`not the open project`), an
+    unknown kind, a wrong type, a string over 2000 characters, more than 64
+    languages or more than 300 voices (`bad message: <field>`).
+  - An ask with no answer in its time shows "Clips Kitty did not answer. Try
+    again."; an answer that comes later is ignored. A `failed` with `re`
+    answers that ask; one without ends a make.
+  - `done` turns the Library to the page (`kitty-langs-jump-token`), says
+    "Added: …" with the languages' own names, and asks for the options again.
+    The app closes and reopens the editor to add the tabs, and replays the
+    offer and the last progress or `done` to the new process.
+  - `HOST_API` is 3, and `host.state` says `"features": ["languages"]`.
+- **Words.** The page's lines are this fork's own, keys `kitty.languages.*`,
+  in `locales-kitty/<code>.json`, one file per shipped language (the same 26
+  codes as `i18n::BUILT_IN`), compiled in by `src/kitty_i18n.rs`.
+  `locales-kitty/en.json` is the inventory; **the other 25 files are
+  AI-made translations**. Upstream's `locales/` files are not touched. The
+  hook is a few lines in `i18n::t` (marked "Clips Kitty"): a key that starts
+  `kitty.` is answered from the fork's set, in the interface's language, then
+  English, then the key. `scripts/locales.py` skips `kitty.` keys in
+  upstream's inventory and checks them against `locales-kitty` instead. The
+  words the app sends (its status lines, errors, language and voice names)
+  are in the app's language; the page's own are in the editor's. Both
+  follow the PC's language unless someone changes one of them.
+- **Tests.** `src/kitty_langs_tests.rs`: the asks' numbering and the 20 kept,
+  every message kind parsed and every refusal, the rows from the options,
+  Make's params, the timeouts and a late answer, `done`, `failed`, a
+  project switch, the remember's debounce, the glossary and model asks, and
+  source checks of the Library and the page (only `kitty.` lines, no literal
+  words). `kitty_i18n` tests: every file parses and names its language, has
+  the English keys and placeholders, no em dash, no upstream name; the keys'
+  shape; `t` in English and Spanish. `embed` tests: `hostApi` 3, `features`
+  and `asks` always present.
+
+Files: `src/kitty_langs.rs`, `src/kitty_langs_tests.rs`, `src/kitty_i18n.rs`,
+`locales-kitty/*.json`, `ui/dialogs/kitty-languages.slint` (all ours), and
+small hooks: `src/i18n.rs` (`t`), `src/embed.rs` (`HOST_API`, `state`,
+`host.languages`, the reset on `open_project`, `open_folder`,
+`is_open_folder`), `src/lib.rs` (the modules, `kitty_langs::wire`),
+`ui/editor.slint`, `ui/workspace/seat.slint`, `ui/workspace/media-pane.slint`,
+`ui/app.slint` (the structs), `scripts/locales.py`,
+`.github/workflows/build-windows.yml` (the two test lines).
 
 ## Updating from Concat
 

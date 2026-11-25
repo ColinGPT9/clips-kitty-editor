@@ -252,6 +252,13 @@ pub fn t(key: &str) -> String {
     if let Some(line) = concat_host::brand::line_for(key) {
         return line.to_owned();
     }
+    // Clips Kitty: the fork's own lines, from its own locale set
+    // (kitty_i18n.rs; PATCHES.md, section 11), so upstream's files stay
+    // word for word.
+    if key.starts_with("kitty.") {
+        let line = crate::kitty_i18n::line(&current(), key).unwrap_or_else(|| key.to_owned());
+        return concat_host::brand::branded(&line);
+    }
     translated(key)
         .or_else(|| english().by_key.get(key).cloned())
         .map(|text| concat_host::brand::branded(&text))

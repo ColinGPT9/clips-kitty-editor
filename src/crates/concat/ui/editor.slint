@@ -11,6 +11,7 @@ import {
 } from "inspector/grading.slint";
 import { MediaFilter, MediaItemData, TextPresetData } from "workspace/media-pane.slint";
 import { CaptionsSheetData } from "dialogs/captions.slint";
+import { KittyLangsData } from "dialogs/kitty-languages.slint";
 import { DockDivider, DockSide, SeatBox } from "dock.slint";
 import { PaneKind } from "workspace/pane-switcher.slint";
 import { MenuItemData } from "primitives/context-menu.slint";
@@ -470,6 +471,23 @@ export global Editor {
     callback captions-cancel();
     callback captions-import-srt();
     callback captions-export-srt();
+    /// Clips Kitty: Other languages, the Library's Text & Captions page
+    /// under Captions that asks the host for a tab per language
+    /// (src/kitty_langs.rs). Offered only while the host says so for the
+    /// open project.
+    in-out property <bool> kitty-langs-offered;
+    in-out property <KittyLangsData> kitty-langs;
+    /// Bumped when the library should turn to Text & Captions > Other
+    /// languages: after the host added the tabs.
+    in-out property <int> kitty-langs-jump-token;
+    callback kitty-langs-shown(shown: bool);
+    callback kitty-langs-toggled(code: string, on: bool);
+    callback kitty-langs-dub-toggled(on: bool);
+    callback kitty-langs-voice-changed(code: string, index: int);
+    callback kitty-langs-glossary(term: string, rule: string);
+    callback kitty-langs-model(action: string);
+    callback kitty-langs-make();
+    callback kitty-langs-try-again();
     in-out property <bool> speech-open;
     in-out property <bool> voiceover-open;
     /// The microphone while the voiceover panel is open, as positions

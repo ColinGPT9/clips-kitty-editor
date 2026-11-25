@@ -45,6 +45,11 @@ mod i18n;
 #[cfg(target_os = "ios")]
 mod ios;
 mod keymap;
+// Clips Kitty: the Other languages page (PATCHES.md, section 11).
+mod kitty_i18n;
+mod kitty_langs;
+#[cfg(test)]
+mod kitty_langs_tests;
 mod meters;
 mod motion_tiles;
 mod platform;
@@ -2553,6 +2558,9 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     editor.on_captions_export_srt(on_window!(|state| {
         state.handle(Msg::Captions(CaptionsMsg::ExportSrt));
     }));
+    // Clips Kitty: Other languages, beside Captions; its state is its
+    // own (kitty_langs.rs), not the studio's.
+    kitty_langs::wire(&app);
     app.on_speech_closed(on_window!(|state| {
         state.handle(Msg::Speech(SpeechMsg::Close));
     }));
