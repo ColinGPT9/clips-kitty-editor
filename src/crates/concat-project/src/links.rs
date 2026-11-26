@@ -200,6 +200,9 @@ pub(crate) struct Linked {
     follow: Option<Follow>,
     /// The captions that follow it, held from the main lane's linkage.
     captions: HashSet<String>,
+    /// Selected captions a linked delete takes out itself, after the
+    /// others are placed, so their lane is not closed twice.
+    doomed: HashSet<String>,
 }
 
 /// What a split needs to give the tails a link of their own.
@@ -267,6 +270,7 @@ fn per_member(
         unlink_new: None,
         follow: None,
         captions: HashSet::new(),
+        doomed: HashSet::new(),
     })
 }
 
@@ -281,9 +285,12 @@ pub(crate) fn linked(project: &Project, command: &Command) -> Option<Linked> {
         Command::RemoveClips { clip_ids, ripple } => {
             let (ids, held) = union(timeline, clip_ids, Op::Remove)?;
             // The captions over what goes go with it: the spans of the
-            // columns whose main piece this delete takes. A caption lane
-            // the delete also cuts closes itself, as before.
-            let doomed: HashSet<&String> = ids.iter().collect();
+            // columns whose main piece this delete takes. Captions selected
+            // with the column are not handed to the delete: its ripple
+            // would close their lane, and the main lane's linkage would
+            // then move it again. Their lane follows the column like any
+            // other, and they go after it is placed.
+            let going: HashSet<&String> = ids.iter().collect();
             let mut spans = Vec::new();
             let mut seen = HashSet::new();
             for id in clip_ids {
@@ -292,33 +299,57 @@ pub(crate) fn linked(project: &Project, command: &Command) -> Option<Linked> {
                     continue;
                 }
                 if let Some(main) = reference(timeline, &members)
-                    && doomed.contains(&main.id)
+                    && going.contains(&main.id)
                     && seen.insert(main.id.clone())
                 {
                     spans.push((main.start, main.start + main.duration));
                 }
             }
+            let picked: HashSet<String> = ids
+                .iter()
+                .filter(|id| {
+                    timeline.clip(id).is_some_and(|clip| {
+                        clip.kind == ClipKind::Text
+                            && look_link(clip).is_some()
+                            && !held.contains(&clip.track_id)
+                    })
+                })
+                .cloned()
+                .collect();
+            let rest: Vec<String> = ids
+                .iter()
+                .filter(|id| !picked.contains(*id))
+                .cloned()
+                .collect();
             let mut skip = held.clone();
-            skip.extend(lanes(timeline, &ids));
+            skip.extend(lanes(timeline, &rest));
             let captions = followers(timeline, &skip);
             let follow = (!spans.is_empty() && !captions.is_empty()).then_some(Follow::Cut {
                 spans,
                 ripple: *ripple,
             });
+            let (clip_ids, captions, doomed) = if follow.is_some() {
+                let doomed: HashSet<String> = picked
+                    .into_iter()
+                    .filter(|id| captions.contains(id))
+                    .collect();
+                let clip_ids: Vec<String> =
+                    ids.into_iter().filter(|id| !doomed.contains(id)).collect();
+                (clip_ids, captions, doomed)
+            } else {
+                (ids, HashSet::new(), HashSet::new())
+            };
             Some(Linked {
                 commands: vec![Command::RemoveClips {
-                    clip_ids: ids,
+                    clip_ids,
                     ripple: *ripple,
                 }],
                 held,
                 split: None,
                 unlink_new: None,
-                captions: if follow.is_some() {
-                    captions
-                } else {
-                    HashSet::new()
-                },
+                captions,
                 follow,
+                doomed,
             })
         }
         Command::SetClipSpeed {
@@ -393,6 +424,7 @@ pub(crate) fn linked(project: &Project, command: &Command) -> Option<Linked> {
                 unlink_new: None,
                 follow: None,
                 captions: HashSet::new(),
+                doomed: HashSet::new(),
             })
         }
         Command::MoveClips { moves } => {
@@ -446,6 +478,7 @@ pub(crate) fn linked(project: &Project, command: &Command) -> Option<Linked> {
                 unlink_new: None,
                 follow,
                 captions,
+                doomed: HashSet::new(),
             })
         }
         Command::UpdateClip { clip_id, patch } => {
@@ -503,6 +536,7 @@ pub(crate) fn linked(project: &Project, command: &Command) -> Option<Linked> {
                 unlink_new: Some(timeline.clips.iter().map(|clip| clip.id.clone()).collect()),
                 follow: None,
                 captions: HashSet::new(),
+                doomed: HashSet::new(),
             })
         }
         _ => None,
@@ -522,6 +556,7 @@ fn look(original: Command, partners: Vec<Command>) -> Option<Linked> {
         unlink_new: None,
         follow: None,
         captions: HashSet::new(),
+        doomed: HashSet::new(),
     })
 }
 
@@ -1112,6 +1147,12 @@ pub(crate) fn apply_linked(
     )?;
     if let Some(follow) = &linked.follow {
         follow_captions(project.active_mut(), follow, &linked.captions);
+    }
+    if !linked.doomed.is_empty() {
+        project
+            .active_mut()
+            .clips
+            .retain(|clip| !linked.doomed.contains(&clip.id));
     }
     if let Some(split) = linked.split {
         relink_tails(project.active_mut(), &split);

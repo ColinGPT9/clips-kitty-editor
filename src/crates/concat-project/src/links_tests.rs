@@ -828,6 +828,69 @@ fn a_ripple_delete_closes_the_captions_up_with_the_column() {
 }
 
 #[test]
+fn a_ripple_delete_with_captions_selected_moves_their_lane_once() {
+    // The column and one caption partly over it, deleted with ripple.
+    let spans = [(0.5, 1.5), (1.5, 2.5), (2.6, 3.4), (3.5, 4.5), (4.6, 5.4)];
+    let mut editor = captioned(&spans);
+    let before = editor.project().clone();
+    editor
+        .apply(Command::RemoveClips {
+            clip_ids: vec![piece(0, 1), caption(3)],
+            ripple: true,
+        })
+        .unwrap();
+    let main = aligned(&editor);
+    assert!(same(&main, &[(0.0, 2.0), (2.0, 2.0)]), "{main:?}");
+    at(&editor, &caption(0), (0.5, 1.5));
+    at(&editor, &caption(1), (1.5, 2.0));
+    assert!(!has(&editor, &caption(2)), "wholly inside: it goes");
+    assert!(!has(&editor, &caption(3)), "selected: it goes");
+    at(&editor, &caption(4), (2.6, 3.4));
+    at(&editor, HOOK_ID, (0.0, 6.0));
+    let words = lane(&editor, CAPTIONS);
+    for pair in words.windows(2) {
+        assert!(pair[0].0 + pair[0].1 <= pair[1].0 + 1e-6, "{words:?}");
+    }
+    assert!(editor.undo());
+    assert_eq!(editor.project().active().clips, before.active().clips);
+
+    // A whole-column razor at 2 and 4 s, then the whole column with its
+    // caption pieces, deleted with ripple: the tails stay and nothing
+    // after it moves twice.
+    let spans = [
+        (0.5, 1.5),
+        (1.5, 2.0),
+        (2.0, 2.5),
+        (2.6, 3.4),
+        (3.5, 4.0),
+        (4.0, 4.5),
+        (4.6, 5.4),
+    ];
+    let mut editor = captioned(&spans);
+    let before = editor.project().clone();
+    let mut clip_ids: Vec<String> = (0..4).map(|lane| piece(lane, 1)).collect();
+    clip_ids.extend((2..5).map(caption));
+    editor
+        .apply(Command::RemoveClips {
+            clip_ids,
+            ripple: true,
+        })
+        .unwrap();
+    let main = aligned(&editor);
+    assert!(same(&main, &[(0.0, 2.0), (2.0, 2.0)]), "{main:?}");
+    at(&editor, &caption(0), (0.5, 1.5));
+    at(&editor, &caption(1), (1.5, 2.0));
+    for gone in 2..5 {
+        assert!(!has(&editor, &caption(gone)), "c{} goes", 200 + gone);
+    }
+    at(&editor, &caption(5), (2.0, 2.5));
+    at(&editor, &caption(6), (2.6, 3.4));
+    at(&editor, HOOK_ID, (0.0, 6.0));
+    assert!(editor.undo());
+    assert_eq!(editor.project().active().clips, before.active().clips);
+}
+
+#[test]
 fn a_faster_column_retimes_its_captions_by_the_same_factor() {
     let spans = [(0.5, 1.5), (1.5, 2.5), (2.6, 3.4), (3.5, 4.5), (4.6, 5.4)];
     let mut editor = captioned(&spans);

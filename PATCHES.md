@@ -501,10 +501,14 @@ captions so they share one look, the way a phone editor's captions do.
     caption left where the piece now lands is cleared like a delete.
   Captions outside the edited range move only by a ripple. They are held
   from the main lane's linkage during the edit, so none moves twice. A
-  caption lane the edit itself cuts (a caption selected with the piece)
-  closes itself, as before. With linkage off, or on clips without a time
-  link, captions behave exactly as before. A split never cuts captions (a
-  whole-column razor already includes them).
+  caption selected with the piece (or a whole-column razor's caption
+  pieces) is not handed to the delete: its lane follows the column like
+  the others, and the selected captions go after it is placed, in the
+  same undo step. Handing them over would close their lane by the
+  delete's ripple and then again by the main lane's linkage. With linkage
+  off, or on clips without a time link, captions behave exactly as before.
+  A split never cuts captions (a whole-column razor already includes
+  them).
 
 Files: `concat-project/src/links.rs` (ours: keys, expansion, split relink,
 look diff), `links_tests.rs` (ours), and small hooks: `commands/mod.rs`
