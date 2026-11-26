@@ -13,8 +13,9 @@ use serde_json::{Value, json};
 
 use crate::kitty_langs::{
     ANSWER_WAIT, ASKS_KEPT, Langs, MAKE_WAIT, Making, Message, ModelState, REMEMBER_AFTER,
-    asks_json, parse, receive,
+    asks_json, parse, receive, tab_language_in,
 };
+use crate::language_names::{FSI, PDI};
 
 const PROJECT: &str = "D:\\Projects\\My clip";
 
@@ -43,6 +44,20 @@ fn options(re: u64) -> Value {
         "ready": { "ok": true, "text": "" },
         "busy": null,
     })
+}
+
+/// `text` without the isolation marks a label carries.
+fn bare(text: &str) -> String {
+    text.chars().filter(|c| *c != FSI && *c != PDI).collect()
+}
+
+/// The interface in English for the length of a test: labels are made in
+/// the interface's language, which is the process's.
+fn english() -> std::sync::MutexGuard<'static, ()> {
+    let lock = crate::i18n::language_lock();
+    let root = std::env::temp_dir().join(format!("concat-kitty-names-{}", std::process::id()));
+    crate::i18n::select("en", &concat_host::AppDirs::under(&root));
+    lock
 }
 
 /// The last ask, which must be of `kind`.
@@ -193,6 +208,7 @@ fn a_wrong_message_is_refused_and_says_why() {
 
 #[test]
 fn the_options_make_the_rows() {
+    let _english = english();
     let now = Instant::now();
     let langs = ready_page(now);
     let page = &langs.page;
@@ -215,19 +231,30 @@ fn the_options_make_the_rows() {
     let german = data.rows.row_data(2).unwrap();
     assert!(german.has_tab && german.checked);
     let spanish = data.rows.row_data(0).unwrap();
-    assert_eq!(spanish.native.as_str(), "Español");
-    assert_eq!(spanish.english.as_str(), "Spanish");
+    // An older host sends no shown names: the editor's own table names
+    // it, in the interface's language, then by its own name.
+    assert_eq!(bare(&spanish.label), "Spanish (Español)");
+    assert_eq!(
+        spanish.label.as_str(),
+        "\u{2068}Spanish\u{2069} (\u{2068}Español\u{2069})"
+    );
     assert!(spanish.checked && !spanish.has_tab);
     assert!(data.has_new && data.ready && !data.busy);
 }
 
 #[test]
 fn make_asks_only_for_new_languages_and_their_set_voices() {
+    let _english = english();
     let now = Instant::now();
     let mut langs = ready_page(now);
-    // Without dubbing: no voices at all.
+    let names = json!({ "es": "Spanish (Español)", "sw": "Swahili (Kiswahili)" });
+    // Without dubbing: no voices at all. Each new tab's name is its label
+    // as the page showed it, without the marks.
     let params = langs.page.make_params();
-    assert_eq!(params, json!({ "languages": ["es", "sw"], "dub": false }));
+    assert_eq!(
+        params,
+        json!({ "languages": ["es", "sw"], "dub": false, "names": names })
+    );
 
     // Dubbing: the voices of each new pick that can be dubbed are asked
     // for, once.
@@ -262,13 +289,14 @@ fn make_asks_only_for_new_languages_and_their_set_voices() {
     assert_eq!(langs.page.voice["es"], "em_santa");
     assert_eq!(
         langs.page.make_params(),
-        json!({ "languages": ["es", "sw"], "dub": true, "voices": { "es": "em_santa" } })
+        json!({ "languages": ["es", "sw"], "dub": true, "voices": { "es": "em_santa" },
+            "names": names })
     );
     // "Default voice": no voice is sent for it.
     langs.voice_changed("es", 0, now);
     assert_eq!(
         langs.page.make_params(),
-        json!({ "languages": ["es", "sw"], "dub": true, "voices": {} })
+        json!({ "languages": ["es", "sw"], "dub": true, "voices": {}, "names": names })
     );
 
     langs.make(Some(PROJECT), now);
@@ -309,6 +337,7 @@ fn an_ask_with_no_answer_gives_up_and_a_late_answer_is_ignored() {
 
 #[test]
 fn done_turns_the_library_to_the_page_and_names_what_was_added() {
+    let _english = english();
     let now = Instant::now();
     let mut langs = ready_page(now);
     langs.make(Some(PROJECT), now);
@@ -344,9 +373,15 @@ fn done_turns_the_library_to_the_page_and_names_what_was_added() {
         vec!["es".to_owned(), "sw".to_owned()]
     );
     assert_eq!(
-        crate::kitty_langs::data(&langs.page).added.as_str(),
-        "Español, Kiswahili"
+        bare(&crate::kitty_langs::data(&langs.page).added),
+        "Spanish (Español), Swahili (Kiswahili)"
     );
+    // Said once as a notice as well.
+    assert_eq!(
+        langs.take_announce(),
+        Some(vec!["es".to_owned(), "sw".to_owned()])
+    );
+    assert_eq!(langs.take_announce(), None);
     assert_eq!(langs.page.making, Making::Idle);
     assert!(langs.page.locked("es"), "the new tabs show as Has a tab");
     assert!(langs.page.picked.is_empty());
@@ -378,6 +413,7 @@ fn done_turns_the_library_to_the_page_and_names_what_was_added() {
 #[test]
 fn done_before_the_options_is_named_once_they_come() {
     // A reopened editor gets the kept done before it has the options.
+    let _english = english();
     let now = Instant::now();
     let mut fresh = Langs::default();
     send(
@@ -396,14 +432,17 @@ fn done_before_the_options_is_named_once_they_come() {
         json!({ "project": PROJECT, "kind": "done", "added": ["es"], "text": "" }),
         now,
     );
-    // No names yet: the code stands in.
-    assert_eq!(crate::kitty_langs::data(&fresh.page).added.as_str(), "es");
+    // No options yet: the editor's own table names it.
+    assert_eq!(
+        bare(&crate::kitty_langs::data(&fresh.page).added),
+        "Spanish (Español)"
+    );
     let (re, _) = last(&fresh, "languages.options");
     assert!(send(&mut fresh, options(re), now));
     assert_eq!(fresh.page.added_codes, vec!["es".to_owned()]);
     assert_eq!(
-        crate::kitty_langs::data(&fresh.page).added.as_str(),
-        "Español"
+        bare(&crate::kitty_langs::data(&fresh.page).added),
+        "Spanish (Español)"
     );
 }
 
@@ -586,7 +625,12 @@ fn the_library_shows_the_page_only_where_it_belongs() {
         pane.contains("if root.captions-open && root.kitty-langs-offered: CategoryRow"),
         "the row shows only while the host offers it"
     );
-    assert!(pane.contains("label: I18n.t(\"kitty.languages.row\")"));
+    // A label of its own, short and unlike upstream's "Languages" just
+    // above it (it was cut to "Other langua...").
+    assert!(pane.contains("label: I18n.t(\"kitty.languages.sidebar\")"));
+    // Make sits in a foot pinned under the page's scroll, never cut off.
+    assert!(pane.contains("kitty-foot-page := KittyLanguagesFooter {"));
+    assert!(pane.contains("height: Math.max(0px, parent.height - kitty-foot.height);"));
     assert!(pane.contains("root.tab == 1 && root.text-category == 3 && root.kitty-langs-offered"));
     let seat = ui("workspace/seat.slint");
     for line in [
@@ -622,4 +666,151 @@ fn every_word_on_the_page_is_a_kitty_line() {
         }
     }
     assert!(!page.contains('\u{2014}'), "no em dash");
+}
+
+// ── the names (PATCHES.md, section 12) ──
+
+/// The options of a host that names the languages: in `names_in`.
+fn named_options(re: u64, names_in: &str) -> Value {
+    let mut message = options(re);
+    message["namesIn"] = json!(names_in);
+    message["languages"] = json!([
+        { "code": "es", "name": "Spanish", "native": "Español", "shown": "Espagnol", "canDub": true },
+        { "code": "fr", "name": "French", "native": "Français", "shown": "Français", "canDub": true },
+        { "code": "de", "name": "German", "native": "Deutsch", "shown": "Allemand", "canDub": true },
+        { "code": "qq", "name": "Testish", "native": "Testisch", "canDub": false },
+    ]);
+    message
+}
+
+#[test]
+fn the_options_ask_names_the_interface_language() {
+    let _english = english();
+    let now = Instant::now();
+    let langs = ready_page(now);
+    let options_ask = langs
+        .asks()
+        .find(|ask| ask.kind == "languages.options")
+        .expect("an options ask");
+    assert_eq!(options_ask.params, json!({ "locale": "en" }));
+}
+
+#[test]
+fn a_row_is_named_by_the_host_in_the_editors_language_else_by_the_table() {
+    let _english = english();
+    let now = Instant::now();
+    let mut langs = Langs::default();
+    send(
+        &mut langs,
+        json!({ "project": PROJECT, "kind": "offer", "available": true }),
+        now,
+    );
+    langs.shown(true, Some(PROJECT), now);
+    let (re, _) = last(&langs, "languages.options");
+    // Named in French while the editor is in English: the table's names.
+    send(&mut langs, named_options(re, "fr"), now);
+    assert_eq!(langs.page.plain_label("en", "es"), "Spanish (Español)");
+    // In the editor's language: the host's, its own name after.
+    assert_eq!(langs.page.plain_label("fr", "es"), "Espagnol (Español)");
+    // Once when the two are the same.
+    assert_eq!(langs.page.plain_label("fr", "fr"), "Français");
+    // A code the table does not know, and no shown name: the host's
+    // English name, then its own; never the own name alone.
+    assert_eq!(langs.page.plain_label("en", "qq"), "Testish (Testisch)");
+    assert_eq!(langs.page.plain_label("fr", "qq"), "Testish (Testisch)");
+    let label = langs.page.label("fr", "es");
+    assert_eq!(label, "\u{2068}Espagnol\u{2069} (\u{2068}Español\u{2069})");
+    // The row shows the label in the interface's language (English here).
+    let data = crate::kitty_langs::data(&langs.page);
+    use slint::Model;
+    let first = data.rows.row_data(0).unwrap();
+    assert_eq!(bare(&first.label), "Spanish (Español)");
+}
+
+#[test]
+fn dub_the_voice_is_remembered_with_the_picks() {
+    let _english = english();
+    let now = Instant::now();
+    let mut langs = Langs::default();
+    send(
+        &mut langs,
+        json!({ "project": PROJECT, "kind": "offer", "available": true }),
+        now,
+    );
+    langs.shown(true, Some(PROJECT), now);
+    let (re, _) = last(&langs, "languages.options");
+    let mut message = options(re);
+    message["dub"] = json!(true);
+    send(&mut langs, message, now);
+    assert!(
+        langs.page.dub,
+        "the remembered choice is on at the next open"
+    );
+
+    let before = langs
+        .asks()
+        .filter(|ask| ask.kind == "languages.remember")
+        .count();
+    langs.dub_toggled(false, Some(PROJECT), now);
+    langs.tick(Some(PROJECT), now + REMEMBER_AFTER);
+    let (_, params) = last(&langs, "languages.remember");
+    assert_eq!(params["dub"], json!(false));
+    assert_eq!(
+        langs
+            .asks()
+            .filter(|ask| ask.kind == "languages.remember")
+            .count(),
+        before + 1
+    );
+
+    // An older host says nothing about it: the switch stays as it is.
+    langs.try_again(Some(PROJECT), now);
+    let (re, _) = last(&langs, "languages.options");
+    send(&mut langs, options(re), now);
+    assert!(!langs.page.dub);
+    // A change not yet handed over beats what the host remembered.
+    langs.try_again(Some(PROJECT), now);
+    let (re, _) = last(&langs, "languages.options");
+    langs.dub_toggled(true, Some(PROJECT), now);
+    let mut message = options(re);
+    message["dub"] = json!(false);
+    send(&mut langs, message, now);
+    assert!(langs.page.dub);
+}
+
+#[test]
+fn a_language_tab_is_known_by_the_hosts_list_else_by_its_name() {
+    let _english = english();
+    let now = Instant::now();
+    let mut langs = ready_page(now);
+    // ready_page's options say German has a tab. No list from the host:
+    // a tab named as the page names German, or by its English name.
+    assert_eq!(
+        tab_language_in(&langs.page, "tl5", "German (Deutsch)").as_deref(),
+        Some("de")
+    );
+    assert_eq!(
+        tab_language_in(&langs.page, "tl5", "German").as_deref(),
+        Some("de")
+    );
+    assert_eq!(tab_language_in(&langs.page, "TL1", "Timeline 1"), None);
+    // A language without a tab is not one.
+    assert_eq!(tab_language_in(&langs.page, "tl6", "Spanish"), None);
+    // The host's list, when it sends one, is the answer.
+    assert!(send(
+        &mut langs,
+        json!({ "project": PROJECT, "kind": "offer", "available": true,
+            "tabs": { "tl7": "de" } }),
+        now,
+    ));
+    assert_eq!(
+        tab_language_in(&langs.page, "tl7", "My cut").as_deref(),
+        Some("de")
+    );
+    assert_eq!(tab_language_in(&langs.page, "tl5", "German"), None);
+    // A bad list is refused.
+    assert!(
+        parse(&json!({ "project": PROJECT, "kind": "offer", "available": true, "tabs": ["de"] }))
+            .is_err()
+    );
 }

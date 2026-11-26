@@ -504,21 +504,27 @@ editor; it is now a page of the editor's own Library, so nothing covers the
 editor. The work stays in the app: the editor only asks.
 
 - **Where.** The Library's Text & Captions tab, under the Captions heading:
-  a row "Other languages" below "Auto captions" (`text-category` 3). It is
+  a row "Translate" below "Auto captions" (`text-category` 3; its own key
+  `kitty.languages.sidebar`: "Other languages" was cut to "Other langua...",
+  right under upstream's own "Languages" for text looks). It is
   there only while the host offers it for the open project; when the offer
   goes while the page is up, the Library goes back to Auto captions. The
   preset grid shows only for Styles and Languages now (`text-category < 2`).
 - **The page** (`ui/dialogs/kitty-languages.slint`, `KittyLanguagesForm`): a
   hint; the not-ready line with Try again; "Dub the voice" (only when the
-  host can dub); one row per language with a tick box and the language's own
-  name (English in the tooltip), "Has a tab" or "Being added" on languages
+  host can dub); one row per language with a tick box and the language's
+  label, its name in the editor's language then its own (section 12), "Has
+  a tab" or "Being added" on languages
   that cannot be ticked, and while dubbing a Voice list under each new pick
   (voices that are not ready are shown greyed), "Finding voices…", "No
   voice: captions only", or the voice app's warning; "Words to keep as they
   are" (kept words, an Add field with Keep it and Enter, the words let be);
   the translation model line (hidden for a cloud AI); the error line; the
   progress (a real bar when the app gives a fraction, else a creep that never
-  reaches the end); "Added: …"; and Make language tabs. Every control takes
+  reaches the end); "Added: …"; and Make language tabs. The last four are
+  the page's foot (`KittyLanguagesFooter`), pinned by the media pane under
+  the page's scroll (at most half the pane's height), so Make is never cut
+  off at the bottom however long the list is. Every control takes
   the keyboard (Tab, Space, Enter) and has an accessible role and label. The
   Voice list sits on its own line under the language rather than at the row's
   right end: the Library column is narrow.
@@ -531,26 +537,33 @@ editor. The work stays in the app: the editor only asks.
   - `asks`: `[{seq, project, kind, params}]`, the last 20, `seq` rising by
     one per ask for the life of the process; `project` spelled as the host
     gave it. Kinds and params:
-    - `languages.options {}`: when the page comes into view, on Try again,
-      and after `done` (answer `options`, 15 s);
+    - `languages.options {locale}`: when the page comes into view, on Try
+      again, and after `done` (answer `options`, 15 s). `locale` is the
+      editor's interface language, for the names (section 12);
     - `languages.voices {language}`: once per language while dubbing (answer
       `voices`, 15 s);
     - `languages.glossary {term (100 characters at most), rule: protect |
       ignore | auto}` (answer `glossary`, 15 s);
     - `languages.model {action: use, model} | {action: clipping} | {action:
       install, model}` (answer `model`, 15 s; no limit for an install);
-    - `languages.remember {languages, voices}`: 500 ms after the last change
-      of the picks or voices, no answer;
-    - `languages.make {languages, dub, voices}`: only the ticked languages
-      without a tab; `voices` only when dubbing, only for languages with a
-      voice, only when one is set (answer `accepted` in 30 s, then
-      `progress`, then `done` or `failed`).
+    - `languages.remember {languages, voices, dub}`: 500 ms after the last
+      change of the picks, the voices or "Dub the voice", no answer;
+    - `languages.make {languages, dub, voices, names}`: only the ticked
+      languages without a tab; `voices` only when dubbing, only for
+      languages with a voice, only when one is set; `names` each new
+      language's label as the page showed it, without the isolation marks,
+      for its tab's name (answer `accepted` in 30 s, then `progress`, then
+      `done` or `failed`).
   - `host.languages {project, kind, ...}`: the host's answers, one message a
-    call, answered `{}`. Kinds: `offer {available}`, `options {re, languages:
-    [{code, name, native, canDub}], dubbing, have, pending, picked, voices,
-    glossary: {protected, ignored} | null, model: {state: using |
-    qwenInstalled | suggest | cloud, model}, ready: {ok, text}, busy: {text,
-    fraction} | null}`, `voices {re, language, voices: [{id, label, ready}],
+    call, answered `{}`. Kinds: `offer {available, tabs?}`, `options {re,
+    languages: [{code, name, native, shown?, canDub}], namesIn?, dubbing,
+    dub?, have, pending, picked, voices, tabs?, glossary: {protected,
+    ignored} | null, model: {state: using | qwenInstalled | suggest | cloud,
+    model}, ready: {ok, text}, busy: {text, fraction} | null}`. `shown` is a
+    language's name in `namesIn`; `dub` the remembered "Dub the voice" (kept
+    unless a change of the person's is still to be handed over); `tabs` the
+    project's language tabs, `{timelineId: code}` (64 at most). All four are
+    optional: an older app sends none. `voices {re, language, voices: [{id, label, ready}],
     default, message}`, `glossary {re, protected, ignored}`, `model {re,
     model}`, `accepted {re, languages}`, `progress {text, fraction, phase}`,
     `done {added, text}`, `failed {re?, text, retry}`. Refused: a `project`
@@ -561,12 +574,22 @@ editor. The work stays in the app: the editor only asks.
     again."; an answer that comes later is ignored. A `failed` with `re`
     answers that ask; one without ends a make.
   - `done` turns the Library to the page (`kitty-langs-jump-token`), says
-    "Added: …" with the languages' own names, and asks for the options again.
+    "Added: …" with the languages' labels on the page and in a notice (the
+    reopened editor can come up on another page), and asks for the options
+    again.
     The app closes and reopens the editor to add the tabs, and replays the
     offer and the last progress or `done` to the new process.
     The page keeps the added codes and names them when it is drawn, so a
-    `done` that comes before the options still reads "Added: Español" once
-    they arrive.
+    `done` that comes before the options still reads "Added: Spanish
+    (Español)" (from the editor's own table, section 12).
+  - **Export on a language tab.** The Export sheet's line where the folder
+    row was is the host's own (`--export-note`, "Replaces this clip in the
+    Library"), except on a language tab: its file is not the clip, the host
+    saves it in the export folder as a video of its own named with its
+    language, so the line says that (`kitty.languages.exportNote`,
+    `panes/export.rs` `destination`). A tab is a language tab when the
+    host's `tabs` names it; from an app that sends no `tabs`, when its name
+    is the label or the English name of a language that has a tab.
   - `HOST_API` is 3, and `host.state` says `"features": ["languages"]`.
 - **Words.** The page's lines are this fork's own, keys `kitty.languages.*`,
   in `locales-kitty/<code>.json`, one file per shipped language (the same 26
@@ -595,9 +618,77 @@ Files: `src/kitty_langs.rs`, `src/kitty_langs_tests.rs`, `src/kitty_i18n.rs`,
 small hooks: `src/i18n.rs` (`t`), `src/embed.rs` (`HOST_API`, `state`,
 `host.languages`, the reset on `open_project`, `open_folder`,
 `is_open_folder`), `src/lib.rs` (the modules, `kitty_langs::wire`),
-`ui/editor.slint`, `ui/workspace/seat.slint`, `ui/workspace/media-pane.slint`,
-`ui/app.slint` (the structs), `scripts/locales.py`,
-`.github/workflows/build-windows.yml` (the two test lines).
+`src/panes/export.rs` (`destination`), `ui/editor.slint`,
+`ui/workspace/seat.slint`, `ui/workspace/media-pane.slint` (the row, the
+page, the pinned foot), `ui/app.slint` (the structs), `scripts/locales.py`,
+`.github/workflows/build-windows.yml` (the test lines).
+
+## 12. Language names: the shown name, then the own name
+
+Wherever the editor lists or picks a language, it shows the language's
+name in the language the interface is set to, then its own name in
+brackets: "Chinese (中文)" in English, "Chino (中文)" in Spanish, "英语
+(English)" in Chinese; once when the two are the same ("English" in
+English). Never the own name alone, which a person cannot read when it is
+not their language, and never English alone. Above all in Settings >
+Language: whoever switched to a language they cannot read finds their way
+back by the name in brackets.
+
+- **The names are CLDR's**, never typed or translated by hand.
+  `scripts/language-names.mjs` (Node, no packages) reads them through
+  `Intl.DisplayNames` and writes `src/crates/concat/language-names.json`:
+  every language the editor lists (the 26 interface locales and the
+  transcriber's 100 languages), its name in each interface locale
+  (`shown`), its own name (`own`), and per locale the order of the shown
+  names (`order`, `Intl.Collator`). First letters are capitalised as CLDR's
+  list context does ("chino" -> "Chino"). Where CLDR needs it a code is named
+  as another: `zh-TW` as `zh-Hant` (Traditional Chinese), `pt-BR` as `pt`,
+  whisper's `jw` as `jv`. For the three languages CLDR has no data of their
+  own for (`ba`, `ht`, `la`) the own name is the one upstream already wrote
+  in `transcribe.rs`. Never hand-edit the JSON: rerun the script.
+  `node scripts/language-names.mjs --check` fails when the file is not the
+  script's output; CI runs it on Node 22.11.0 (ICU 75.1, CLDR 45), the Node
+  the file records, because another Node may carry other names. Moving Node
+  is rerunning the script on it and committing the file.
+- **`src/language_names.rs`** reads the table once: `shown(ui, code)`,
+  `own(code)`, `label(ui, code)`, `label_with_own`, `label_of(shown, own)`,
+  `order(ui, codes)`. A locale the table does not hold falls back to its
+  base language, then English; a code it does not know reads as itself.
+- **Right to left.** Each part of a label is wrapped in U+2068 FIRST STRONG
+  ISOLATE and U+2069 POP DIRECTIONAL ISOLATE, so an Arabic or Urdu name sits
+  right inside an English line and the other way round. The marks are added
+  only to what is drawn; sorting, comparing and the names sent to the host
+  are plain.
+- **Settings > Language** (`i18n::languages`): each locale's `label`, in the
+  order of the labels, the machine's own locales after. Republished on each
+  publish from `Models::languages`; a change of language relabels and
+  reorders the list at once, and the chosen row is found again by its code.
+- **Captions > Language** (`panes/captions.rs`): "Auto-detect", then the
+  transcriber's languages by label in the interface's order; a row maps to
+  its code through the same order (`language_codes`), so it never picks the
+  wrong language after the interface changes. `transcribe.rs` is unchanged.
+- **Other languages** (section 11): a row's label uses the host's `shown`
+  name when its `namesIn` is the editor's locale, else the table's, else the
+  host's English name with its own. `languages.options` sends the editor's
+  `locale`; `languages.make` sends each new tab's label as `names`.
+- **Tests.** `language_names` tests: the table covers every shipped locale
+  and every listed language; labels ("Simplified Chinese (简体中文)",
+  "Chino simplificado (简体中文)", "英语 (English)", "English"); the marks;
+  never the own name alone, in any locale; the order; the fallbacks.
+  `i18n` test: Settings' labels and order in four languages. `captions`
+  test: a row reads back as its code in four interface languages.
+  `kitty_langs_tests`: the ask's `locale`, the host's names against the
+  table, make's `names`, "Dub the voice" remembered, language tabs known.
+
+Files: `scripts/language-names.mjs`, `src/crates/concat/language-names.json`,
+`src/language_names.rs` (all ours); `src/i18n.rs` (`Language::label`,
+`languages`), `src/lib.rs` (the module; Settings' list as a live model),
+`src/studio.rs` and `src/studio/keyframes.rs` (`Models::languages`),
+`src/panes/settings.rs` (relabel on a change), `src/panes/captions.rs`,
+`src/kitty_langs.rs`, `ui/dialogs/kitty-languages.slint` (`label`),
+`ui/dialogs/settings.slint` and `ui/dialogs/captions.slint` (comments),
+`.github/workflows/ci.yml` (the check), `.github/workflows/build-windows.yml`
+(two test lines).
 
 ## Updating from Concat
 

@@ -64,10 +64,14 @@ pub(crate) struct Ask {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Language {
     pub code: String,
-    /// Its English name, for the tooltip.
+    /// Its English name: the last resort for naming it.
     pub name: String,
-    /// Its own name, as the row shows it.
+    /// Its own name, shown in brackets after the shown name.
     pub native: String,
+    /// Its name in the language of `Options::names_in` (the editor's, when
+    /// the host could): the first part of its label. Empty from an older
+    /// host. See `Page::label`.
+    pub shown: String,
     /// The host has a voice for it.
     pub can_dub: bool,
 }
@@ -118,6 +122,13 @@ pub(crate) struct Options {
     pub ready: (bool, String),
     /// A make for this project already under way: its text and fraction.
     pub busy: Option<(String, Option<f32>)>,
+    /// The locale the `shown` names are in. Empty from an older host.
+    pub names_in: String,
+    /// "Dub the voice" as the host remembered it; `None` from an older host.
+    pub dub: Option<bool>,
+    /// The project's language tabs, by timeline id; `None` when the host
+    /// did not say.
+    pub tabs: Option<HashMap<String, String>>,
 }
 
 /// One message from the host, through `host.languages`.
@@ -125,6 +136,8 @@ pub(crate) struct Options {
 pub(crate) enum Message {
     Offer {
         available: bool,
+        /// The project's language tabs, by timeline id, when the host says.
+        tabs: Option<HashMap<String, String>>,
     },
     Options {
         re: u64,
@@ -247,6 +260,15 @@ fn voice_map_in(value: &Value, field: &str) -> Result<HashMap<String, String>, S
         .collect()
 }
 
+/// `tabs`: a project's language tabs, timeline id to language code. `None`
+/// when the host did not say.
+fn tabs_in(value: &Value) -> Result<Option<HashMap<String, String>>, String> {
+    match value.get("tabs") {
+        None | Some(Value::Null) => Ok(None),
+        Some(_) => voice_map_in(value, "tabs").map(Some),
+    }
+}
+
 fn model_in(value: &Value) -> Result<(ModelState, String), String> {
     let model = value.get("model").ok_or_else(|| bad("model"))?;
     let state = match model.get("state").and_then(Value::as_str) {
@@ -278,6 +300,7 @@ fn options_in(value: &Value) -> Result<Options, String> {
             let name = optional_string(language, "name").map_err(|_| bad("languages.name"))?;
             let native =
                 optional_string(language, "native").map_err(|_| bad("languages.native"))?;
+            let shown = optional_string(language, "shown").map_err(|_| bad("languages.shown"))?;
             let can_dub = match language.get("canDub") {
                 None | Some(Value::Null) => false,
                 Some(flag) => flag.as_bool().ok_or_else(|| bad("languages.canDub"))?,
@@ -293,6 +316,7 @@ fn options_in(value: &Value) -> Result<Options, String> {
                     native
                 },
                 name,
+                shown: shown.trim().to_owned(),
                 code,
                 can_dub,
             })
@@ -321,7 +345,15 @@ fn options_in(value: &Value) -> Result<Options, String> {
         None | Some(Value::Null) => Ok(Vec::new()),
         Some(_) => strings_in(value, field, MAX_LANGUAGES),
     };
+    let names_in = optional_string(value, "namesIn")?;
+    let dub = match value.get("dub") {
+        None | Some(Value::Null) => None,
+        Some(flag) => Some(flag.as_bool().ok_or_else(|| bad("dub"))?),
+    };
     Ok(Options {
+        names_in,
+        dub,
+        tabs: tabs_in(value)?,
         languages,
         dubbing: value
             .get("dubbing")
@@ -355,6 +387,7 @@ pub(crate) fn parse(params: &Value) -> Result<(String, Message), String> {
     let message = match kind {
         "offer" => Message::Offer {
             available: bool_in(params, "available")?,
+            tabs: tabs_in(params)?,
         },
         "options" => Message::Options {
             re: re_in(params)?,
@@ -485,6 +518,10 @@ pub(crate) struct Page {
     pub error: Option<(String, bool)>,
     /// Bumped when the Library should turn to this page.
     pub jump: i32,
+    /// The locale the host's `shown` names are in.
+    pub names_in: String,
+    /// The project's language tabs, by timeline id, as the host last said.
+    pub tabs: HashMap<String, String>,
 }
 
 impl Page {
@@ -576,23 +613,64 @@ impl Page {
                 }
             }
         }
-        let mut params = json!({ "languages": languages, "dub": dub });
+        // The name each new tab gets: its label as the page showed it,
+        // without the marks (PATCHES.md, section 12).
+        let ui = crate::i18n::current();
+        let names: serde_json::Map<String, Value> = languages
+            .iter()
+            .map(|code| (code.clone(), Value::String(self.plain_label(&ui, code))))
+            .collect();
+        let mut params = json!({ "languages": languages, "dub": dub, "names": names });
         if dub {
             params["voices"] = Value::Object(voices);
         }
         params
     }
 
-    /// The own names of `codes`, joined for "Added: ...".
-    pub fn names(&self, codes: &[String]) -> Vec<String> {
-        codes
-            .iter()
-            .map(|code| {
-                self.language(code)
-                    .map(|language| language.native.clone())
-                    .unwrap_or_else(|| code.clone())
-            })
-            .collect()
+    /// The two names of `code` as the editor lists it in interface
+    /// language `ui`, plain: the shown name, and the own name when it
+    /// differs (PATCHES.md, section 12). The host's names when they are in
+    /// `ui`; else the editor's table; else the host's English name with
+    /// its own. Never the own name alone, unless nothing else is known.
+    fn label_parts(&self, ui: &str, code: &str) -> (String, String) {
+        let host = self.language(code);
+        if let Some(language) = host
+            && !language.shown.is_empty()
+            && same_locale(&self.names_in, ui)
+        {
+            return (language.shown.clone(), language.native.clone());
+        }
+        if let Some(shown) = crate::language_names::shown(ui, code) {
+            let own = crate::language_names::own(code)
+                .map(str::to_owned)
+                .or_else(|| host.map(|language| language.native.clone()))
+                .unwrap_or_default();
+            return (shown.to_owned(), own);
+        }
+        match host {
+            Some(language) if !language.name.is_empty() => {
+                (language.name.clone(), language.native.clone())
+            }
+            Some(language) => (language.native.clone(), String::new()),
+            None => (code.to_owned(), String::new()),
+        }
+    }
+
+    /// `code`'s label as the page draws it: each part isolated.
+    pub fn label(&self, ui: &str, code: &str) -> String {
+        let (shown, own) = self.label_parts(ui, code);
+        crate::language_names::label_of(&shown, &own)
+    }
+
+    /// `code`'s label without the marks: a tab's name.
+    pub fn plain_label(&self, ui: &str, code: &str) -> String {
+        let (shown, own) = self.label_parts(ui, code);
+        crate::language_names::plain_label_of(&shown, &own)
+    }
+
+    /// The labels of `codes` in interface language `ui`, for "Added: ...".
+    pub fn names(&self, ui: &str, codes: &[String]) -> Vec<String> {
+        codes.iter().map(|code| self.label(ui, code)).collect()
     }
 }
 
@@ -619,6 +697,9 @@ pub(crate) struct Langs {
     /// The project of the last ask, to remember the picks for it when the
     /// project changes before they were sent.
     last_project: Option<String>,
+    /// The languages a make just added, for a notice; taken by
+    /// [`Langs::take_announce`].
+    announce: Option<Vec<String>>,
 }
 
 impl Langs {
@@ -659,6 +740,11 @@ impl Langs {
         seq
     }
 
+    /// The languages a make just added, once: what the notice names.
+    pub fn take_announce(&mut self) -> Option<Vec<String>> {
+        self.announce.take()
+    }
+
     fn waiting_for(&self, kind: &str) -> bool {
         self.waiting.iter().any(|waiting| waiting.kind == kind)
     }
@@ -676,10 +762,12 @@ impl Langs {
             return;
         }
         self.flush_remember(Some(project));
+        // The page's interface language, so the host names the
+        // languages in it (PATCHES.md, section 12).
         self.ask(
             project,
             "languages.options",
-            json!({}),
+            json!({ "locale": crate::i18n::current() }),
             Some((now, ANSWER_WAIT)),
             None,
         );
@@ -734,7 +822,11 @@ impl Langs {
             .iter()
             .map(|(code, voice)| (code.clone(), Value::String(voice.clone())))
             .collect();
-        let params = json!({ "languages": self.page.picked, "voices": voices });
+        let params = json!({
+            "languages": self.page.picked,
+            "voices": voices,
+            "dub": self.page.dub,
+        });
         self.ask(&project, "languages.remember", params, None, None);
     }
 
@@ -772,6 +864,8 @@ impl Langs {
             return;
         }
         self.page.dub = on;
+        // Remembered with the picks, so it is as it was at the next open.
+        self.remember_at = Some(now + REMEMBER_AFTER);
         if on {
             self.ask_all_voices(project, now);
         }
@@ -927,9 +1021,13 @@ impl Langs {
     /// open project. True when the page changed.
     pub fn answer(&mut self, message: Message, project: Option<&str>, now: Instant) -> bool {
         match message {
-            Message::Offer { available } => {
+            Message::Offer { available, tabs } => {
+                let tabs_changed = tabs.as_ref().is_some_and(|tabs| *tabs != self.page.tabs);
+                if let Some(tabs) = tabs {
+                    self.page.tabs = tabs;
+                }
                 if self.page.offered == available {
-                    return false;
+                    return tabs_changed;
                 }
                 self.page.offered = available;
                 if available && self.page.shown {
@@ -991,6 +1089,9 @@ impl Langs {
                 self.page.making = Making::Idle;
                 self.page.error = None;
                 self.page.added_codes = added.clone();
+                // Also said in a notice: a reopened editor shows the page
+                // only once the Library turns to it.
+                self.announce = Some(added.clone());
                 for code in &added {
                     if !self.page.have.contains(code) {
                         self.page.have.push(code.clone());
@@ -1035,10 +1136,24 @@ impl Langs {
             model,
             ready,
             busy,
+            names_in,
+            dub,
+            tabs,
         } = options;
         let page = &mut self.page;
         page.languages = languages;
+        page.names_in = names_in;
+        if let Some(tabs) = tabs {
+            page.tabs = tabs;
+        }
         page.dubbing = dubbing;
+        // The remembered "Dub the voice", unless a change of the person's
+        // own is still to be handed over.
+        if let Some(dub) = dub
+            && self.remember_at.is_none()
+        {
+            page.dub = dub;
+        }
         if !dubbing {
             page.dub = false;
         }
@@ -1112,6 +1227,44 @@ pub(crate) fn asks_json(langs: &Langs) -> Vec<Value> {
         .collect()
 }
 
+/// Two locale codes are the same for naming: equal, ignoring case and
+/// whether `-` or `_` joins the parts. An empty code (an older host's)
+/// matches nothing.
+fn same_locale(a: &str, b: &str) -> bool {
+    let norm = |code: &str| code.trim().replace('_', "-").to_ascii_lowercase();
+    !a.trim().is_empty() && norm(a) == norm(b)
+}
+
+/// Clips Kitty: the language of a timeline that is one of the project's
+/// language tabs, `None` for any other: as the host said (`tabs`), else,
+/// when the host did not say, by the tab's name, which a language tab is
+/// given from its language's names. The Export sheet says where such a
+/// tab's file goes (panes/export.rs).
+pub(crate) fn tab_language(id: &str, name: &str) -> Option<String> {
+    tab_language_in(&langs().page, id, name)
+}
+
+/// [`tab_language`] against `page`.
+pub(crate) fn tab_language_in(page: &Page, id: &str, name: &str) -> Option<String> {
+    if !page.tabs.is_empty() {
+        return page.tabs.get(id).cloned();
+    }
+    let name = name.trim();
+    if name.is_empty() {
+        return None;
+    }
+    let ui = crate::i18n::current();
+    page.have
+        .iter()
+        .find(|code| {
+            page.plain_label(&ui, code) == name
+                || page
+                    .language(code)
+                    .is_some_and(|language| language.name == name)
+        })
+        .cloned()
+}
+
 /// The process's asks, for `host.state`.
 pub(crate) fn state_asks() -> Vec<Value> {
     asks_json(&langs())
@@ -1140,19 +1293,35 @@ pub(crate) fn receive(
 #[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) fn host_message(params: &Value) -> Result<Value, String> {
     let project = crate::embed::open_folder();
-    let (answer, changed) = {
+    let (answer, changed, notice) = {
         let mut langs = langs();
-        receive(
+        let (answer, changed) = receive(
             &mut langs,
             params,
             crate::embed::is_open_folder,
             project.as_deref(),
             Instant::now(),
-        )?
+        )?;
+        let notice = langs.take_announce().map(|added| {
+            let ui = crate::i18n::current();
+            crate::i18n::tf(
+                "kitty.languages.added",
+                &[&langs.page.names(&ui, &added).join(", ")],
+            )
+        });
+        (answer, changed, notice)
     };
-    if changed {
-        let _ = slint::invoke_from_event_loop(|| {
-            crate::host::Shell::with(|_, app| push(&app));
+    if changed || notice.is_some() {
+        let _ = slint::invoke_from_event_loop(move || {
+            crate::host::Shell::with(|shell, app| {
+                push(&app);
+                // Clips Kitty: "Added: ..." as a notice too, so it is seen
+                // on whatever page the reopened editor shows.
+                if let Some(notice) = &notice {
+                    shell.studio.borrow_mut().notify(notice, false);
+                    shell.studio.borrow().publish(&app, &shell.models);
+                }
+            });
         });
     }
     Ok(answer)
@@ -1178,6 +1347,7 @@ fn strings(list: Vec<String>) -> slint::ModelRc<slint::SharedString> {
 pub(crate) fn data(page: &Page) -> crate::ui::KittyLangsData {
     use crate::ui::{KittyLangRow, KittyLangsData};
     let dubbing = page.dub && page.dubbing;
+    let ui = crate::i18n::current();
     let rows: Vec<KittyLangRow> = page
         .languages
         .iter()
@@ -1195,8 +1365,7 @@ pub(crate) fn data(page: &Page) -> crate::ui::KittyLangsData {
             };
             KittyLangRow {
                 code: code.into(),
-                native: language.native.as_str().into(),
-                english: language.name.as_str().into(),
+                label: page.label(&ui, code).into(),
                 checked: picked || has_tab || being_added,
                 has_tab,
                 being_added,
@@ -1243,7 +1412,7 @@ pub(crate) fn data(page: &Page) -> crate::ui::KittyLangsData {
         asking: page.making == Making::Asking,
         status: status.into(),
         fraction,
-        added: page.names(&page.added_codes).join(", ").into(),
+        added: page.names(&ui, &page.added_codes).join(", ").into(),
         error: error.into(),
         retry,
         has_new: !page.new_picks().is_empty(),

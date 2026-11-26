@@ -22,10 +22,10 @@ import { Check } from "../inspector/controls.slint";
 /// One language's row.
 export struct KittyLangRow {
     code: string,
-    /// Its own name ("Español"), as the row shows it.
-    native: string,
-    /// Its English name, for the tooltip.
-    english: string,
+    /// Its name in the editor's language, then its own in brackets
+    /// ("Spanish (Español)"), each part isolated for right-to-left names
+    /// (src/language_names.rs; PATCHES.md, section 12).
+    label: string,
     checked: bool,
     has-tab: bool,
     being-added: bool,
@@ -67,7 +67,7 @@ export struct KittyLangsData {
     status: string,
     /// 0..1, or negative when the app does not say.
     fraction: float,
-    /// The own names of the languages the last make added.
+    /// The labels of the languages the last make added.
     added: string,
     error: string,
     retry: bool,
@@ -202,8 +202,8 @@ component KittyWord inherits Rectangle {
     }
 }
 
-// One language: its box, its own name, a tag when it has a tab, and while
-// dubbing its voice.
+// One language: its box, its label (its name in the editor's language,
+// then its own), a tag when it has a tab, and while dubbing its voice.
 component KittyLangLine inherits Rectangle {
     in property <KittyLangRow> item;
     in property <bool> enabled: true;
@@ -219,10 +219,10 @@ component KittyLangLine inherits Rectangle {
     accessible-checkable: true;
     accessible-checked: root.item.checked;
     accessible-enabled: root.can;
-    accessible-label: root.item.has-tab ? root.item.native + ", " + I18n.t("kitty.languages.hasTab")
-        : root.item.being-added ? root.item.native + ", " + I18n.t("kitty.languages.beingAdded")
-        : root.item.native;
-    accessible-description: root.item.english;
+    accessible-label: root.item.has-tab ? root.item.label + ", " + I18n.t("kitty.languages.hasTab")
+        : root.item.being-added ? root.item.label + ", " + I18n.t("kitty.languages.beingAdded")
+        : root.item.label;
+    accessible-description: root.item.code;
     accessible-action-default => { if (root.can) { root.toggled(!root.item.checked); } }
 
     scope := FocusScope {
@@ -258,7 +258,7 @@ component KittyLangLine inherits Rectangle {
 
                 Text {
                     horizontal-stretch: 1;
-                    text: root.item.native;
+                    text: root.item.label;
                     color: root.locked ? Theme.fg-muted : Theme.fg;
                     font-size: Theme.fs;
                     vertical-alignment: center;
@@ -298,8 +298,9 @@ component KittyLangLine inherits Rectangle {
                 }
             }
 
+            // The whole label when the column cuts it short.
             Tip {
-                text: root.item.has-tab ? I18n.t("kitty.languages.hasTabTip") : root.item.english;
+                text: root.item.has-tab ? I18n.t("kitty.languages.hasTabTip") : root.item.label;
                 active: name-touch.has-hover;
             }
         }
@@ -521,14 +522,10 @@ export component KittyLanguagesForm inherits VerticalLayout {
     callback voice-changed(code: string, index: int);
     callback glossary(term: string, rule: string);
     callback model(action: string);
-    callback make();
     callback try-again();
 
     property <bool> idle: !root.data.busy;
     property <bool> glossary-open: true;
-    property <string> make-tip: !root.data.ready ? root.data.ready-text
-        : !root.data.has-new ? I18n.t("kitty.languages.pickOne")
-        : "";
 
     DialogSection {
         first: true;
@@ -677,6 +674,22 @@ export component KittyLanguagesForm inherits VerticalLayout {
             }
         }
     }
+}
+
+/// The page's foot: what went wrong, how far a make is, what it added, and
+/// Make. Clips Kitty: pinned under the scrolling page by the media pane, so
+/// Make is always whole on screen however long the list is (the page's
+/// scroll height left it cut off at the bottom).
+export component KittyLanguagesFooter inherits VerticalLayout {
+    in property <KittyLangsData> data;
+
+    callback make();
+    callback try-again();
+
+    property <bool> idle: !root.data.busy;
+    property <string> make-tip: !root.data.ready ? root.data.ready-text
+        : !root.data.has-new ? I18n.t("kitty.languages.pickOne")
+        : "";
 
     Rectangle {
         height: 1px;

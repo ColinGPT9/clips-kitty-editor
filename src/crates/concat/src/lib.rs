@@ -50,6 +50,9 @@ mod kitty_i18n;
 mod kitty_langs;
 #[cfg(test)]
 mod kitty_langs_tests;
+// Clips Kitty: languages named in the interface's language, then their own
+// (PATCHES.md, section 12).
+mod language_names;
 mod meters;
 mod motion_tiles;
 mod platform;
@@ -701,15 +704,9 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
             })
             .collect::<Vec<_>>(),
     ))));
-    app.set_languages(ModelRc::from(Rc::new(VecModel::from(
-        shell
-            .studio
-            .borrow()
-            .languages
-            .iter()
-            .map(|language| SharedString::from(language.name.as_str()))
-            .collect::<Vec<_>>(),
-    ))));
+    // Clips Kitty: a live model, relabelled and reordered on each publish
+    // after the interface changes language (PATCHES.md, section 12).
+    app.set_languages(ModelRc::from(shell.models.languages.clone()));
 
     // The interface's words. Every `I18n.t` in the tree asks here by its
     // key; the answer is the active locale's line, else the English. See

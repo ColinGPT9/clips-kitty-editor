@@ -17,7 +17,7 @@ import { ContextMenu, MenuItemData } from "../primitives/context-menu.slint";
 import { SourcePreview } from "source-preview.slint";
 import { Sounds, SoundList, VoiceList } from "audio-page.slint";
 import { CaptionsForm, CaptionsSheetData } from "../dialogs/captions.slint";
-import { KittyLanguagesForm, KittyLangsData } from "../dialogs/kitty-languages.slint";
+import { KittyLanguagesFooter, KittyLanguagesForm, KittyLangsData } from "../dialogs/kitty-languages.slint";
 
 export { SourcePreview }
 
@@ -2306,7 +2306,7 @@ export component MediaPane inherits Rectangle {
                         // tab each, while the host offers it.
                         if root.captions-open && root.kitty-langs-offered: CategoryRow {
                             height: 24px;
-                            label: I18n.t("kitty.languages.row");
+                            label: I18n.t("kitty.languages.sidebar");
                             current: root.text-category == 3;
                             clicked => { root.text-category = 3; }
                         }
@@ -2492,7 +2492,9 @@ export component MediaPane inherits Rectangle {
             pages := PaneScroll {
                 x: root.sidebar + 1px;
                 width: Math.max(0px, parent.width - root.sidebar - 1px);
-                height: parent.height;
+                // Clips Kitty: the Other languages page's foot is pinned
+                // under the scroll, so its Make button is never cut off.
+                height: Math.max(0px, parent.height - kitty-foot.height);
 
                 if root.tab == 0: HorizontalLayout {
                     padding: 8px;
@@ -2719,7 +2721,6 @@ export component MediaPane inherits Rectangle {
                         voice-changed(code, index) => { root.kitty-langs-voice-changed(code, index); }
                         glossary(term, rule) => { root.kitty-langs-glossary(term, rule); }
                         model(action) => { root.kitty-langs-model(action); }
-                        make => { root.kitty-langs-make(); }
                         try-again => { root.kitty-langs-try-again(); }
                     }
                 }
@@ -2905,6 +2906,27 @@ export component MediaPane inherits Rectangle {
                 if root.tab == 6: Empty {
                     glyph: Glyph.slot;
                     text: I18n.t("mediaPane.noTemplatesYetMark");
+                }
+            }
+
+            // Clips Kitty: the Other languages page's foot (Make, its
+            // progress, what it added), pinned under the page's scroll.
+            kitty-foot := Rectangle {
+                property <bool> on: root.tab == 1 && root.text-category == 3 && root.kitty-langs-offered;
+
+                x: pages.x;
+                width: pages.width;
+                height: self.on ? Math.min(kitty-foot-page.preferred-height, parent.height / 2) : 0px;
+                y: parent.height - self.height;
+                visible: self.on;
+                clip: true;
+
+                kitty-foot-page := KittyLanguagesFooter {
+                    width: parent.width;
+                    height: parent.height;
+                    data: root.kitty-langs;
+                    make => { root.kitty-langs-make(); }
+                    try-again => { root.kitty-langs-try-again(); }
                 }
             }
         }
