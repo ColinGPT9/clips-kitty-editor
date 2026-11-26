@@ -28,7 +28,6 @@
   "kitty.languages.nothingKept": "Henüz korunan bir şey yok.",
   "kitty.languages.pickOne": "En az bir dil seçin.",
   "kitty.languages.qwenInstalled": "Qwen yüklü ve kırpma modelinden belirgin şekilde daha iyi çeviriyor.",
-  "kitty.languages.row": "Diğer diller",
   "kitty.languages.sidebar": "Çeviri",
   "kitty.languages.suggest": "Çeviriler kırpma modelinizi kullanıyor. Daha iyi kalite için {0} yükleyin (yaklaşık 4,7 GB, tek seferlik, bilgisayarınızda kalır).",
   "kitty.languages.translatedNormally": "Normal çevrilenler",

@@ -28,7 +28,6 @@
   "kitty.languages.nothingKept": "Nothing kept yet.",
   "kitty.languages.pickOne": "Pick at least one language.",
   "kitty.languages.qwenInstalled": "Qwen is installed and translates noticeably better than the clipping model.",
-  "kitty.languages.row": "Other languages",
   "kitty.languages.sidebar": "Translate",
   "kitty.languages.suggest": "Translations use your clipping model. For better quality, install {0} (about 4.7 GB, one time, stays on your PC).",
   "kitty.languages.translatedNormally": "Translated normally",

@@ -23,6 +23,9 @@ export component Select inherits Rectangle {
     in property <string> placeholder: "Select";
     /// leading adornment on the trigger
     in property <Glyph> glyph: Glyph.none;
+    /// Clips Kitty: the glyph's colour, dim as before unless the caller
+    /// says otherwise (the phone preview's warning is amber).
+    in property <brush> glyph-tint: Theme.fg-dim;
     /// One mark per option, in the same order. Set it and the trigger shows
     /// the current option's mark in place of its words — the words stay in
     /// the list, where there is room for them, and each row carries its mark
@@ -56,6 +59,14 @@ export component Select inherits Rectangle {
     /// field as its unit with a square seam between them; see Field.
     in property <length> radius-left: Theme.r;
     in property <length> radius-right: Theme.r;
+
+    /// Clips Kitty: the caller's data is the one truth. A pick is only
+    /// reported through `changed`; `current` is never written here, so its
+    /// binding stays and follows the data when the caller republishes it.
+    /// Writing it would cut that binding for good: a list the caller then
+    /// reorders (Settings' languages, sorted by their names in the new
+    /// language) would keep showing whatever now sits at the old row.
+    in property <bool> held;
 
     callback changed(index: int);
 
@@ -140,7 +151,9 @@ export component Select inherits Rectangle {
 
     function commit(index: int) {
         if (index >= 0 && index < root.options.length && !root.off(index)) {
-            root.current = index;
+            if (!root.held) {
+                root.current = index;
+            }
             root.changed(index);
         }
         list.close();
@@ -185,7 +198,7 @@ export component Select inherits Rectangle {
 
         if root.glyph != Glyph.none && !root.marked: VerticalLayout {
             alignment: center;
-            Icon { glyph: root.glyph; size: 12px; tint: Theme.fg-dim; }
+            Icon { glyph: root.glyph; size: 12px; tint: root.glyph-tint; }
         }
 
         // A layout of its own rather than the mark on its own, so a marked

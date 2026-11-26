@@ -432,6 +432,10 @@ fn what_runs_under_the_app_is_named() {
         phone::under_text(&[Zone::TopBar, Zone::Caption], "TikTok"),
         "Under TikTok's top bar. Under TikTok's caption and username area"
     );
+    assert_eq!(
+        phone::under_text(&[Zone::Buttons, Zone::TopBar], "Instagram Reels"),
+        "Under Instagram Reels' buttons. Under Instagram Reels' top bar"
+    );
 }
 
 /// The picker's rows, state and tooltip.

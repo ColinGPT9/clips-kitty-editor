@@ -28,7 +28,6 @@
   "kitty.languages.nothingKept": "まだ何も残していません。",
   "kitty.languages.pickOne": "言語を 1 つ以上選んでください。",
   "kitty.languages.qwenInstalled": "Qwen がインストール済みで、切り抜き用のモデルより明らかに上手に翻訳します。",
-  "kitty.languages.row": "ほかの言語",
   "kitty.languages.sidebar": "翻訳",
   "kitty.languages.suggest": "翻訳には切り抜き用のモデルを使っています。品質を上げるには {0} をインストールしてください (約 4.7 GB、一度だけ、PC 内に保存)。",
   "kitty.languages.translatedNormally": "通常どおり翻訳",

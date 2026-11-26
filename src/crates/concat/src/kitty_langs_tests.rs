@@ -630,6 +630,17 @@ fn the_library_shows_the_page_only_where_it_belongs() {
     assert!(pane.contains("label: I18n.t(\"kitty.languages.sidebar\")"));
     // Make sits in a foot pinned under the page's scroll, never cut off.
     assert!(pane.contains("kitty-foot-page := KittyLanguagesFooter {"));
+    // The scroll is pinned to the top (an element with a height and no y
+    // is centred, which slid the list's last rows under the foot), and the
+    // foot is opaque.
+    let pages = &pane[pane.find("pages := PaneScroll {").expect("the pages scroll")..];
+    assert!(pages.chars().take(400).collect::<String>().contains("y: 0;"));
+    let foot = &pane[pane.find("kitty-foot := Rectangle {").expect("the foot")..];
+    assert!(foot.chars().take(800).collect::<String>().contains("background: Theme.panel;"));
+    // The page is called what the sidebar calls it.
+    let form = ui("dialogs/kitty-languages.slint");
+    assert!(form.contains("title: I18n.t(\"kitty.languages.sidebar\");"));
+    assert!(!form.contains("kitty.languages.row"));
     assert!(pane.contains("height: Math.max(0px, parent.height - kitty-foot.height);"));
     assert!(pane.contains("root.tab == 1 && root.text-category == 3 && root.kitty-langs-offered"));
     let seat = ui("workspace/seat.slint");
@@ -813,4 +824,19 @@ fn a_language_tab_is_known_by_the_hosts_list_else_by_its_name() {
         parse(&json!({ "project": PROJECT, "kind": "offer", "available": true, "tabs": ["de"] }))
             .is_err()
     );
+}
+
+/// Settings' Language box follows the saved language after a pick: the list
+/// is re-sorted in the new language, so a Select that wrote its own `current`
+/// kept showing whatever landed at the old row (Spanish showed Portuguese).
+#[test]
+fn the_language_box_shows_the_language_the_data_names() {
+    let select = ui("primitives/select.slint");
+    assert!(select.contains("in property <bool> held;"));
+    assert!(select.contains("if (!root.held) {\n                root.current = index;\n            }"));
+    let modal = ui("primitives/modal.slint");
+    assert!(modal.contains("held: root.choice-held;"));
+    let settings = ui("dialogs/settings.slint");
+    let at = settings.find("choice: root.data.language;").expect("the language box");
+    assert!(settings[at..].chars().take(400).collect::<String>().contains("choice-held: true;"));
 }

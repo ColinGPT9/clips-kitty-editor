@@ -28,7 +28,6 @@
   "kitty.languages.nothingKept": "ยังไม่มีคำที่เก็บไว้",
   "kitty.languages.pickOne": "เลือกอย่างน้อยหนึ่งภาษา",
   "kitty.languages.qwenInstalled": "ติดตั้ง Qwen แล้ว และแปลได้ดีกว่าโมเดลตัดคลิปอย่างเห็นได้ชัด",
-  "kitty.languages.row": "ภาษาอื่น",
   "kitty.languages.sidebar": "แปล",
   "kitty.languages.suggest": "การแปลใช้โมเดลตัดคลิปของคุณ เพื่อคุณภาพที่ดีขึ้น ให้ติดตั้ง {0} (ประมาณ 4.7 GB ครั้งเดียว อยู่ในพีซีของคุณ)",
   "kitty.languages.translatedNormally": "แปลตามปกติ",

@@ -28,7 +28,6 @@
   "kitty.languages.nothingKept": "Пока ничего не оставлено.",
   "kitty.languages.pickOne": "Выберите хотя бы один язык.",
   "kitty.languages.qwenInstalled": "Qwen установлен и переводит заметно лучше, чем модель нарезки.",
-  "kitty.languages.row": "Другие языки",
   "kitty.languages.sidebar": "Перевод",
   "kitty.languages.suggest": "Переводы используют вашу модель нарезки. Для лучшего качества установите {0} (около 4,7 ГБ, один раз, остаётся на вашем ПК).",
   "kitty.languages.translatedNormally": "Переводятся как обычно",

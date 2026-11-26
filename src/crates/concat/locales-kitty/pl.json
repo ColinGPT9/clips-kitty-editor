@@ -28,7 +28,6 @@
   "kitty.languages.nothingKept": "Nic jeszcze nie zostawiono.",
   "kitty.languages.pickOne": "Wybierz co najmniej jeden język.",
   "kitty.languages.qwenInstalled": "Qwen jest zainstalowany i tłumaczy wyraźnie lepiej niż model do klipów.",
-  "kitty.languages.row": "Inne języki",
   "kitty.languages.sidebar": "Tłumaczenie",
   "kitty.languages.suggest": "Tłumaczenia używają Twojego modelu do klipów. Dla lepszej jakości zainstaluj {0} (około 4,7 GB, jednorazowo, zostaje na Twoim PC).",
   "kitty.languages.translatedNormally": "Tłumaczone normalnie",

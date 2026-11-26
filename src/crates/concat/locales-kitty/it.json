@@ -28,7 +28,6 @@
   "kitty.languages.nothingKept": "Ancora nulla di mantenuto.",
   "kitty.languages.pickOne": "Scegli almeno una lingua.",
   "kitty.languages.qwenInstalled": "Qwen è installato e traduce molto meglio del modello di montaggio.",
-  "kitty.languages.row": "Altre lingue",
   "kitty.languages.sidebar": "Traduci",
   "kitty.languages.suggest": "Le traduzioni usano il tuo modello di montaggio. Per una qualità migliore, installa {0} (circa 4,7 GB, una sola volta, resta sul tuo PC).",
   "kitty.languages.translatedNormally": "Tradotte normalmente",

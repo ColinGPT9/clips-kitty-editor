@@ -28,7 +28,6 @@
   "kitty.languages.nothingKept": "Nog niets behouden.",
   "kitty.languages.pickOne": "Kies minstens één taal.",
   "kitty.languages.qwenInstalled": "Qwen is geïnstalleerd en vertaalt merkbaar beter dan het knipmodel.",
-  "kitty.languages.row": "Andere talen",
   "kitty.languages.sidebar": "Vertalen",
   "kitty.languages.suggest": "Vertalingen gebruiken je knipmodel. Voor betere kwaliteit installeer je {0} (ongeveer 4,7 GB, eenmalig, blijft op je pc).",
   "kitty.languages.translatedNormally": "Worden gewoon vertaald",

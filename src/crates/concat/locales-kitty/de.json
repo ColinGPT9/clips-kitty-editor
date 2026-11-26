@@ -28,7 +28,6 @@
   "kitty.languages.nothingKept": "Noch nichts behalten.",
   "kitty.languages.pickOne": "Wähle mindestens eine Sprache.",
   "kitty.languages.qwenInstalled": "Qwen ist installiert und übersetzt deutlich besser als das Schnittmodell.",
-  "kitty.languages.row": "Andere Sprachen",
   "kitty.languages.sidebar": "Übersetzen",
   "kitty.languages.suggest": "Übersetzungen nutzen dein Schnittmodell. Für bessere Qualität installiere {0} (etwa 4,7 GB, einmalig, bleibt auf deinem PC).",
   "kitty.languages.translatedNormally": "Werden normal übersetzt",

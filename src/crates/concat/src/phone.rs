@@ -848,10 +848,17 @@ impl Zone {
 
     /// "Under TikTok's buttons", in the interface's language.
     pub fn line(self, label: &str) -> String {
-        match self {
+        let text = match self {
             Zone::TopBar => tf("kitty.phone.underTopBar", &[&label]),
             Zone::Buttons => tf("kitty.phone.underButtons", &[&label]),
             Zone::Caption => tf("kitty.phone.underCaption", &[&label]),
+        };
+        // English: a name ending in s takes the apostrophe alone
+        // ("Instagram Reels' buttons", not "Reels's").
+        if label.ends_with('s') {
+            text.replace(&format!("{label}'s "), &format!("{label}' "))
+        } else {
+            text
         }
     }
 }

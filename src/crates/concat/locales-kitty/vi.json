@@ -28,7 +28,6 @@
   "kitty.languages.nothingKept": "Chưa giữ từ nào.",
   "kitty.languages.pickOne": "Chọn ít nhất một ngôn ngữ.",
   "kitty.languages.qwenInstalled": "Qwen đã được cài và dịch tốt hơn rõ rệt so với mô hình cắt clip.",
-  "kitty.languages.row": "Ngôn ngữ khác",
   "kitty.languages.sidebar": "Dịch",
   "kitty.languages.suggest": "Bản dịch đang dùng mô hình cắt clip của bạn. Để có chất lượng tốt hơn, hãy cài {0} (khoảng 4,7 GB, một lần, nằm trên máy của bạn).",
   "kitty.languages.translatedNormally": "Dịch bình thường",

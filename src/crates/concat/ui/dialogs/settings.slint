@@ -953,6 +953,10 @@ export component SettingsDialog inherits Sheet {
                     // section 13).
                     choices: root.languages;
                     choice: root.data.language;
+                    // The list is re-sorted in the new language after a
+                    // pick, so the box shows the row the data names, found
+                    // by its code in settings.rs, never the row picked.
+                    choice-held: true;
                     open: false;
                     chose(index) => { root.language-changed(index); }
                 }

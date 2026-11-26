@@ -28,7 +28,6 @@
   "kitty.languages.nothingKept": "Aún no hay nada guardado.",
   "kitty.languages.pickOne": "Elige al menos un idioma.",
   "kitty.languages.qwenInstalled": "Qwen está instalado y traduce bastante mejor que el modelo de recorte.",
-  "kitty.languages.row": "Otros idiomas",
   "kitty.languages.sidebar": "Traducir",
   "kitty.languages.suggest": "Las traducciones usan tu modelo de recorte. Para más calidad, instala {0} (unos 4,7 GB, una sola vez, se queda en tu PC).",
   "kitty.languages.translatedNormally": "Se traducen con normalidad",

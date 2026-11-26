@@ -160,7 +160,13 @@ export component PhonePicker inherits Rectangle {
 
     callback picked(index: int);
 
-    width: select.natural-width;
+    // Its words whole when the tray has room; in a narrow preview it gives
+    // way first, down to the eye and the chevron (the name elides), so the
+    // tray's last controls stay inside the pane. The name stays in the
+    // tooltip and the accessible value.
+    preferred-width: select.natural-width;
+    max-width: select.natural-width;
+    min-width: Math.min(select.natural-width, 8px + 6px + 12px + 6px + 12px + 6px + 14px);
     height: Theme.h;
     background: transparent;
 
@@ -179,7 +185,10 @@ export component PhonePicker inherits Rectangle {
         enabled: root.allowed;
         current: root.current;
         options: root.options;
-        glyph: root.warn ? Glyph.alert : Glyph.eye;
+        // The warning at the eye's size, in the amber of the ring
+        // round a picture under the app (UnderOutline).
+        glyph: root.warn ? Glyph.warning : Glyph.eye;
+        glyph-tint: root.warn ? Theme.warn : Theme.fg-dim;
         tip: root.tip;
         changed(index) => { root.picked(index); }
     }

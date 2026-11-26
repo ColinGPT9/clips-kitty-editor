@@ -529,7 +529,8 @@ export component KittyLanguagesForm inherits VerticalLayout {
 
     DialogSection {
         first: true;
-        title: I18n.t("kitty.languages.row");
+        // The page is called what the sidebar calls it (Translate).
+        title: I18n.t("kitty.languages.sidebar");
 
         Text {
             text: I18n.t("kitty.languages.hint");

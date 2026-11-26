@@ -881,6 +881,25 @@ layer, the rings), `ui/workspace/seat.slint`, `ui/editor.slint`,
 `kitty.phone.*` lines in every `locales-kitty/` file (upstream's
 locale files stay word for word, section 12).
 
+### Fixes after the combined build's click-through (2026-11-26)
+
+- **Settings' Language box** showed the wrong language after a switch
+  (Spanish showed Portuguese): `Select` wrote its own `current` on a pick,
+  which cut its binding to the data for good, and the list is re-sorted in
+  the new language. `Select` gains `held` (a pick is only reported) and
+  `DialogSection` passes it as `choice-held`; the Language box sets it, so
+  the box shows the row `settings.rs` finds by the language's code. The
+  other Settings boxes are unchanged.
+- **Phone preview:** "Instagram Reels' buttons", not "Reels's"
+  (`Zone::line`); the picker's warning is a triangle at the eye's size in
+  `Theme.warn` (a new `Glyph.warning`, `Select.glyph-tint`); the picker
+  shrinks first in a narrow tray (its name elides), so the tray's last
+  controls stay inside the pane.
+- **Translate page:** its heading says "Translate", like the sidebar
+  (`kitty.languages.row` is gone); the page's scroll is pinned to the top
+  (a shorter scroll with no `y` was centred and ran under the foot), and
+  the foot is opaque.
+
 ## Updating from Concat
 
 How the fork takes Concat's fixes: merge the release tag into `kitty/embed`

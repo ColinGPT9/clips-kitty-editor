@@ -28,7 +28,6 @@
   "kitty.languages.nothingKept": "لم يُحتفظ بشيء بعد.",
   "kitty.languages.pickOne": "اختر لغة واحدة على الأقل.",
   "kitty.languages.qwenInstalled": "Qwen مثبّت ويترجم أفضل بوضوح من نموذج المقاطع.",
-  "kitty.languages.row": "لغات أخرى",
   "kitty.languages.sidebar": "ترجمة",
   "kitty.languages.suggest": "تستخدم الترجمات نموذج المقاطع لديك. لجودة أفضل، ثبّت {0} (نحو 4.7 غيغابايت، مرة واحدة، يبقى على جهازك).",
   "kitty.languages.translatedNormally": "تُترجم بشكل عادي",

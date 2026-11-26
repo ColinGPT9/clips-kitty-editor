@@ -28,7 +28,6 @@
   "kitty.languages.nothingKept": "Belum ada yang dipertahankan.",
   "kitty.languages.pickOne": "Pilih setidaknya satu bahasa.",
   "kitty.languages.qwenInstalled": "Qwen sudah terpasang dan menerjemahkan jauh lebih baik daripada model klip.",
-  "kitty.languages.row": "Bahasa lain",
   "kitty.languages.sidebar": "Terjemahkan",
   "kitty.languages.suggest": "Terjemahan memakai model klip Anda. Untuk kualitas lebih baik, pasang {0} (sekitar 4,7 GB, sekali saja, tetap di PC Anda).",
   "kitty.languages.translatedNormally": "Diterjemahkan seperti biasa",

@@ -28,7 +28,6 @@
   "kitty.languages.nothingKept": "尚未保留任何內容。",
   "kitty.languages.pickOne": "請至少選擇一種語言。",
   "kitty.languages.qwenInstalled": "Qwen 已安裝，翻譯效果明顯優於剪輯模型。",
-  "kitty.languages.row": "其他語言",
   "kitty.languages.sidebar": "翻譯",
   "kitty.languages.suggest": "翻譯使用你的剪輯模型。想要更好的品質，請安裝 {0}（約 4.7 GB，只需一次，存放在你的電腦上）。",
   "kitty.languages.translatedNormally": "正常翻譯",

@@ -28,7 +28,6 @@
   "kitty.languages.nothingKept": "Hələ heç nə saxlanmayıb.",
   "kitty.languages.pickOne": "Ən azı bir dil seçin.",
   "kitty.languages.qwenInstalled": "Qwen quraşdırılıb və kəsmə modelindən xeyli yaxşı tərcümə edir.",
-  "kitty.languages.row": "Digər dillər",
   "kitty.languages.sidebar": "Tərcümə",
   "kitty.languages.suggest": "Tərcümələr kəsmə modelinizdən istifadə edir. Daha yaxşı keyfiyyət üçün {0} quraşdırın (təxminən 4,7 GB, bir dəfəlik, kompüterinizdə qalır).",
   "kitty.languages.translatedNormally": "Normal tərcümə olunanlar",

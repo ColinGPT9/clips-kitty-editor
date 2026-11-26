@@ -192,6 +192,9 @@ export enum Glyph {
     move,
     wand,
     sliders,
+    /// Clips Kitty: an exclamation mark in a triangle, a warning that
+    /// stands alone at an icon's full size (the phone preview's picker)
+    warning,
 }
 
 component Stroked inherits Path {
@@ -1061,5 +1064,12 @@ export component Icon inherits Rectangle {
     if root.glyph == Glyph.angle: Stroked {
         size: root.size; tint: root.tint; weight: root.weight;
         commands: "M 4 20 L 20 20 M 4 20 L 17 7 M 14 20 A 10 10 0 0 0 11 12.9";
+    }
+
+    // lucide/triangle-alert
+    if root.glyph == Glyph.warning: Stroked {
+        size: root.size; tint: root.tint; weight: root.weight;
+        commands: "m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"
+            + " M12 9v4 M12 17h.01";
     }
 }

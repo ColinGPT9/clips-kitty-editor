@@ -28,7 +28,6 @@
   "kitty.languages.nothingKept": "Još ništa nije zadržano.",
   "kitty.languages.pickOne": "Odaberi barem jedan jezik.",
   "kitty.languages.qwenInstalled": "Qwen je instaliran i prevodi primjetno bolje od modela za isječke.",
-  "kitty.languages.row": "Drugi jezici",
   "kitty.languages.sidebar": "Prijevod",
   "kitty.languages.suggest": "Prijevodi koriste tvoj model za isječke. Za bolju kvalitetu instaliraj {0} (oko 4,7 GB, jednom, ostaje na tvom računalu).",
   "kitty.languages.translatedNormally": "Prevode se normalno",

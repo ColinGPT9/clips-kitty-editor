@@ -28,7 +28,6 @@
   "kitty.languages.nothingKept": "এখনও কিছু রাখা হয়নি।",
   "kitty.languages.pickOne": "অন্তত একটি ভাষা বেছে নিন।",
   "kitty.languages.qwenInstalled": "Qwen ইনস্টল করা আছে এবং ক্লিপিং মডেলের চেয়ে স্পষ্টভাবে ভালো অনুবাদ করে।",
-  "kitty.languages.row": "অন্যান্য ভাষা",
   "kitty.languages.sidebar": "অনুবাদ",
   "kitty.languages.suggest": "অনুবাদে আপনার ক্লিপিং মডেল ব্যবহার হয়। আরও ভালো মানের জন্য {0} ইনস্টল করুন (প্রায় 4.7 GB, একবারই, আপনার পিসিতে থাকে)।",
   "kitty.languages.translatedNormally": "স্বাভাবিকভাবে অনূদিত",
