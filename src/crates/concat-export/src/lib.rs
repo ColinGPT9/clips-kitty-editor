@@ -3949,11 +3949,28 @@ mod tests {
                 ColorSpace::default(),
                 [0, 0, 0, 255],
             );
-            plan.built.decode_sizes.values().next().copied().expect("a size")
+            plan.built
+                .decode_sizes
+                .values()
+                .next()
+                .copied()
+                .expect("a size")
         };
-        assert_eq!(decoded(1.0, Vec::new()), (1080, 608), "at its fit, as before");
-        assert_eq!(decoded(0.5, Vec::new()), (1080, 608), "smaller is still its fit");
-        assert_eq!(decoded(3.16, Vec::new()), (1920, 1080), "the file's own size");
+        assert_eq!(
+            decoded(1.0, Vec::new()),
+            (1080, 608),
+            "at its fit, as before"
+        );
+        assert_eq!(
+            decoded(0.5, Vec::new()),
+            (1080, 608),
+            "smaller is still its fit"
+        );
+        assert_eq!(
+            decoded(3.16, Vec::new()),
+            (1920, 1080),
+            "the file's own size"
+        );
         let (width, height) = decoded(1.5, Vec::new());
         assert_eq!((width, height), (1620, 912), "half as large again");
         let key = |value: f64| ExportKey {
@@ -3962,7 +3979,11 @@ mod tests {
             value,
             ease: [0.0, 0.0, 1.0, 1.0],
         };
-        assert_eq!(decoded(1.0, vec![key(1.0), key(3.0)]), (1920, 1080), "its largest key counts");
+        assert_eq!(
+            decoded(1.0, vec![key(1.0), key(3.0)]),
+            (1920, 1080),
+            "its largest key counts"
+        );
     }
 
     /// A transition clip of `kind`, `duration` long from `start`, on `lane`.

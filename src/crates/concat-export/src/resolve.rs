@@ -386,10 +386,19 @@ pub(crate) fn build_timeline(
                             .min(f64::from(width) / f64::from(size.0.max(1)))
                             .min(f64::from(height) / f64::from(size.1.max(1)))
                             .max(1.0);
-                        (
+                        let grown = (
                             ((f64::from(size.0) * grow).round() as u32).max(2) & !1,
                             ((f64::from(size.1) * grow).round() as u32).max(2) & !1,
-                        )
+                        );
+                        // Within a rounding of the file's own size is the
+                        // file's own size: 1918 by 1080 from a 1920 by 1080
+                        // file would be one more resample for nothing.
+                        let file = (width.max(2) & !1, height.max(2) & !1);
+                        if grown.0.abs_diff(file.0) <= 2 && grown.1.abs_diff(file.1) <= 2 {
+                            file
+                        } else {
+                            grown
+                        }
                     }
                     _ => size,
                 };
