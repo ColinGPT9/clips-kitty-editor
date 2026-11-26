@@ -922,7 +922,7 @@ pub(crate) fn follow_main(timeline: &mut Timeline, main: Option<&str>, lane: &st
             for clip in timeline.clips_where(|clip| {
                 clip.track_id != lane
                     && clip.start >= at - JOIN_EPSILON
-                    && !crate::links::held(&clip.track_id)
+                    && !crate::links::held(clip)
             }) {
                 clip.start += length;
             }
@@ -934,7 +934,7 @@ pub(crate) fn follow_main(timeline: &mut Timeline, main: Option<&str>, lane: &st
             }
             let spoken_over_nothing = |clip: &Clip| {
                 clip.track_id != lane
-                    && !crate::links::held(&clip.track_id)
+                    && !crate::links::held(clip)
                     && clip.kind == ClipKind::Text
                     && spans.iter().any(|&(start, end)| {
                         clip.start >= start - JOIN_EPSILON
@@ -944,7 +944,7 @@ pub(crate) fn follow_main(timeline: &mut Timeline, main: Option<&str>, lane: &st
             timeline.clips.retain(|clip| !spoken_over_nothing(clip));
             for clip in timeline.clips_where(|clip| {
                 clip.track_id != lane
-                    && !crate::links::held(&clip.track_id)
+                    && !crate::links::held(clip)
                     && spans.iter().any(|&(start, _)| start < clip.start)
             }) {
                 clip.start = (clip.start - removed_before(&spans, clip.start)).max(0.0);
