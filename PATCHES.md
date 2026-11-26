@@ -900,6 +900,65 @@ locale files stay word for word, section 12).
   (a shorter scroll with no `y` was centred and ran under the foot), and
   the foot is opaque.
 
+## 15. Animation layers: the display-gamma "over"
+
+Clips Kitty puts each HyperFrames animation (a transparent ProRes 4444
+MOV) on a lane of its own above the clip, where it can be moved, trimmed,
+resized, faded and deleted like any other layer. The editor already keeps
+the file's transparency (decode.rs converts to RGBA; no proxy is made for
+a 1080x1920 file). What differed was the mix: the compositor blends in
+linear light, while the browser HyperFrames films the animation in, and
+FFmpeg's `overlay` that burns it into a clip, mix the stored (2.4 gamma)
+values. A see-through panel came out much lighter in the editor (a 60 %
+black panel over a picture at level 200: 80 in the burn, 137 here).
+
+- **The key.** A clip whose `Clip::extra` has `"kittyBlend": "display"`,
+  and whose own blend is Normal (empty or "normal"), is drawn with
+  `Blend::Display`: `out = dec(a*enc(s) + (1-a)*enc(d))`, `s` the layer's
+  straight colour and `d` the ground in linear light, `enc(x) = x^(1/2.4)`,
+  `dec(y) = y^2.4`, `a` the layer's alpha after its opacity, fades, masks
+  and matte. Fully clear is the ground and fully solid is the layer, as
+  Normal; only the mix between differs. Clips Kitty sets the key; the
+  editor never writes it, and never writes "kitty-display" into a clip's
+  own `blend`. A blend picked in the Inspector wins over the key. A
+  project without the key draws exactly as before, and upstream Concat
+  reading the project ignores the key and draws Normal.
+- **Not in the menu.** `Blend::Display` is outside `Blend::ALL`, so the
+  Inspector lists the same six modes and shows Normal for an animation
+  layer. Its name is "kitty-display"; `Blend::parse` also accepts that name.
+- **Where the key is read.** In `flatten.rs`, where the model clip (and its
+  `extra`) becomes an `ExportClip`: the blend's name is handed on as
+  "kitty-display" (`concat-export/src/kitty_blend.rs`). The monitor and
+  the export both flatten through `flatten_timeline_in` and both resolve
+  the name with `Blend::parse`, so the preview and the file agree.
+- **Drawn.** The CPU reference (`reference.rs` `mix` and `blend_into`) and
+  the GPU draw the same line (`concat-render/src/kitty_display.rs`). On the
+  GPU it is the third ground pipeline beside Lighten and Darken
+  (`fs_display_over`): the target is copied as the ground before the draw,
+  the fragment finishes the mix over the ground's straight colour by the
+  layer's share of what is covered, and writes the result premultiplied
+  with no blend state after it (Replace). Written whole rather than through
+  source-over, it needs no negative output, so the eight-bit fallback
+  target clips nothing. On a see-through canvas the coverage comes out as
+  source-over would give it.
+- **HDR.** On an HLG or PQ timeline there is no one SDR gamma to mix in,
+  so the blend falls back to Normal (`kitty_display::effective`). A
+  wide-gamut SDR timeline keeps it.
+- **Cost.** One ground copy per animation layer per frame, as a Lighten or
+  Darken layer already costs.
+
+Files: `concat-render/src/kitty_display.rs` (ours: the formula, the WGSL,
+the HDR rule, tests), `concat-render/src/gpu/kitty_tests.rs` (ours: GPU
+against the CPU, a 60 % black panel at 80, a soft edge, a see-through
+canvas, HDR), `concat-export/src/kitty_blend.rs` (ours: the key, tests
+including a save and reopen), and small hooks: `concat-core/src/timeline.rs`
+(the variant, its name, `parse`), `concat-export/src/flatten.rs` (one line),
+`concat-export/src/lib.rs` and `concat-render/src/lib.rs` (the modules),
+`concat-render/src/reference.rs` (`mix`, `blend_into`, `Placed::of`),
+`concat-render/src/gpu.rs` (the shader source, the third ground pipeline,
+the ground claim, the draw's pipeline). No words a person sees, so no
+locale lines.
+
 ## Updating from Concat
 
 How the fork takes Concat's fixes: merge the release tag into `kitty/embed`

@@ -140,6 +140,13 @@ pub enum Blend {
     Lighten,
     /// The darker of the two, per channel.
     Darken,
+    /// Clips Kitty (PATCHES.md section 15): source over, mixed in the
+    /// stored 2.4 gamma rather than in light, the way a browser and
+    /// FFmpeg's `overlay` mix, for a HyperFrames animation to look as it
+    /// did where it was made. Not in [`Blend::ALL`], so never in the
+    /// menu; a document never stores it in a clip's own blend, only the
+    /// `kittyBlend` key brings it in (see concat-export's `kitty_blend`).
+    Display,
 }
 
 impl Blend {
@@ -162,14 +169,21 @@ impl Blend {
             Blend::Add => "add",
             Blend::Lighten => "lighten",
             Blend::Darken => "darken",
+            Blend::Display => "kitty-display",
         }
     }
 
-    /// The mode a document names, Normal for anything unknown.
+    /// The mode a document names, Normal for anything unknown. Also
+    /// "kitty-display", which only the exporter's flattening writes
+    /// (PATCHES.md section 15).
     pub fn parse(name: &str) -> Blend {
+        let name = name.trim();
+        if name == Blend::Display.name() {
+            return Blend::Display;
+        }
         Blend::ALL
             .into_iter()
-            .find(|mode| mode.name() == name.trim())
+            .find(|mode| mode.name() == name)
             .unwrap_or_default()
     }
 }
@@ -572,6 +586,22 @@ impl Project {
 mod tests {
     use super::*;
     use crate::retime::SpeedCurve;
+
+    /// Clips Kitty (PATCHES.md section 15): the display-gamma blend parses
+    /// from its own name, stays out of the menu's list, and nothing else
+    /// parses to it.
+    #[test]
+    fn the_display_blend_parses_by_its_own_name_only() {
+        assert_eq!(Blend::parse("kitty-display"), Blend::Display);
+        assert_eq!(Blend::parse(" kitty-display "), Blend::Display);
+        assert_eq!(Blend::parse(Blend::Display.name()), Blend::Display);
+        assert!(!Blend::ALL.contains(&Blend::Display));
+        assert_eq!(Blend::parse("display"), Blend::Normal);
+        assert_eq!(Blend::parse(""), Blend::Normal);
+        for mode in Blend::ALL {
+            assert_eq!(Blend::parse(mode.name()), mode);
+        }
+    }
 
     fn seconds(value: i64) -> Rational {
         Rational::from_int(value)

@@ -23,6 +23,8 @@
 mod ahead;
 pub mod chains;
 pub mod flatten;
+// Clips Kitty (PATCHES.md section 15): animation layers' blend.
+pub mod kitty_blend;
 mod resolve;
 #[cfg(test)]
 mod speed_curve_tests;
