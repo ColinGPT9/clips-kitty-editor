@@ -477,8 +477,10 @@ pub(crate) struct Page {
     pub installing: bool,
     pub ready: (bool, String),
     pub making: Making,
-    /// The own names of the languages the last make added.
-    pub added: Vec<String>,
+    /// The codes of the languages the last make added. Their own names
+    /// are worked out when the page is drawn, because `done` can come
+    /// before the options that name them (a reopened editor).
+    pub added_codes: Vec<String>,
     /// What went wrong last, and whether Try again makes sense.
     pub error: Option<(String, bool)>,
     /// Bumped when the Library should turn to this page.
@@ -757,7 +759,7 @@ impl Langs {
             }
             _ => return,
         }
-        self.page.added.clear();
+        self.page.added_codes.clear();
         self.remember_at = Some(now + REMEMBER_AFTER);
         if on {
             self.ask_voices(code, project, now);
@@ -865,7 +867,7 @@ impl Langs {
         let params = self.page.make_params();
         self.page.making = Making::Asking;
         self.page.error = None;
-        self.page.added.clear();
+        self.page.added_codes.clear();
         self.ask(
             project,
             "languages.make",
@@ -988,7 +990,7 @@ impl Langs {
                 self.drop_waiting("languages.make");
                 self.page.making = Making::Idle;
                 self.page.error = None;
-                self.page.added = self.page.names(&added);
+                self.page.added_codes = added.clone();
                 for code in &added {
                     if !self.page.have.contains(code) {
                         self.page.have.push(code.clone());
@@ -1241,7 +1243,7 @@ pub(crate) fn data(page: &Page) -> crate::ui::KittyLangsData {
         asking: page.making == Making::Asking,
         status: status.into(),
         fraction,
-        added: page.added.join(", ").into(),
+        added: page.names(&page.added_codes).join(", ").into(),
         error: error.into(),
         retry,
         has_new: !page.new_picks().is_empty(),

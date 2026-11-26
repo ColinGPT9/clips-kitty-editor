@@ -564,6 +564,9 @@ editor. The work stays in the app: the editor only asks.
     "Added: …" with the languages' own names, and asks for the options again.
     The app closes and reopens the editor to add the tabs, and replays the
     offer and the last progress or `done` to the new process.
+    The page keeps the added codes and names them when it is drawn, so a
+    `done` that comes before the options still reads "Added: Español" once
+    they arrive.
   - `HOST_API` is 3, and `host.state` says `"features": ["languages"]`.
 - **Words.** The page's lines are this fork's own, keys `kitty.languages.*`,
   in `locales-kitty/<code>.json`, one file per shipped language (the same 26

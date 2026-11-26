@@ -340,8 +340,12 @@ fn done_turns_the_library_to_the_page_and_names_what_was_added() {
     );
     assert_eq!(langs.page.jump, jump + 1);
     assert_eq!(
-        langs.page.added,
-        vec!["Español".to_owned(), "Kiswahili".to_owned()]
+        langs.page.added_codes,
+        vec!["es".to_owned(), "sw".to_owned()]
+    );
+    assert_eq!(
+        crate::kitty_langs::data(&langs.page).added.as_str(),
+        "Español, Kiswahili"
     );
     assert_eq!(langs.page.making, Making::Idle);
     assert!(langs.page.locked("es"), "the new tabs show as Has a tab");
@@ -369,6 +373,38 @@ fn done_turns_the_library_to_the_page_and_names_what_was_added() {
     );
     assert_eq!(fresh.page.jump, 1);
     assert!(!fresh.page.busy());
+}
+
+#[test]
+fn done_before_the_options_is_named_once_they_come() {
+    // A reopened editor gets the kept done before it has the options.
+    let now = Instant::now();
+    let mut fresh = Langs::default();
+    send(
+        &mut fresh,
+        json!({ "project": PROJECT, "kind": "offer", "available": true }),
+        now,
+    );
+    fresh.shown(true, Some(PROJECT), now);
+    send(
+        &mut fresh,
+        json!({ "project": PROJECT, "kind": "progress", "text": "Reopening.", "phase": "reopening" }),
+        now,
+    );
+    send(
+        &mut fresh,
+        json!({ "project": PROJECT, "kind": "done", "added": ["es"], "text": "" }),
+        now,
+    );
+    // No names yet: the code stands in.
+    assert_eq!(crate::kitty_langs::data(&fresh.page).added.as_str(), "es");
+    let (re, _) = last(&fresh, "languages.options");
+    assert!(send(&mut fresh, options(re), now));
+    assert_eq!(fresh.page.added_codes, vec!["es".to_owned()]);
+    assert_eq!(
+        crate::kitty_langs::data(&fresh.page).added.as_str(),
+        "Español"
+    );
 }
 
 #[test]
