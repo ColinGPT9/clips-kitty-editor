@@ -158,7 +158,8 @@ pub fn flatten_timeline_in(
                 motion: clip.motion.clone(),
                 flip_h: clip.flip_h,
                 flip_v: clip.flip_v,
-                blend: clip.blend.clone(),
+                // Clips Kitty (PATCHES.md section 15): `kittyBlend`.
+                blend: crate::kitty_blend::export_blend(clip),
                 crop: clip
                     .crop
                     .filter(|crop| !crop.is_none())

@@ -185,7 +185,7 @@ impl<'a> Placed<'a> {
             shape: layer.shape_uniform(&geometry),
             stack: layer.stack_uniform(&geometry),
             opacity,
-            blend: layer.blend,
+            blend: crate::kitty_display::effective(layer.blend, plan.output),
         };
         let aligned = geometry.is_aligned() && geometry.fits_source() && !flip_h && !flip_v;
         Some(Placed {
@@ -312,6 +312,14 @@ impl Weighing<'_> {
         let covered = alpha + coverage * (1.0 - alpha);
         for channel in 0..3 {
             let colour = self.shading.colour(channel, linear(sample[channel]));
+            if self.blend == Blend::Display {
+                // Clips Kitty (PATCHES.md section 15): over the ground's
+                // straight colour, by the layer's share of what is covered
+                // after it, as `fs_display_over` draws it.
+                let ground = linear(f32::from(under[channel]));
+                under[channel] = encoded(mix(self.blend, colour, ground, alpha / covered));
+                continue;
+            }
             let ground = linear(f32::from(under[channel])) * coverage;
             under[channel] = encoded(mix(self.blend, colour, ground, alpha) / covered);
         }
@@ -371,6 +379,9 @@ fn mix(blend: Blend, colour: f32, under: f32, alpha: f32) -> f32 {
         Blend::Add => over + under,
         Blend::Lighten => colour.max(under) * alpha + under * (1.0 - alpha),
         Blend::Darken => colour.min(under) * alpha + under * (1.0 - alpha),
+        // Clips Kitty (PATCHES.md section 15): mixed in the stored gamma,
+        // over an opaque ground; `blend_into` weighs a see-through one.
+        Blend::Display => crate::kitty_display::display_over(colour, under, alpha),
     }
 }
 

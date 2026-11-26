@@ -41,6 +41,7 @@ use concat_core::shader::{Lut, RevealMap, ShaderPass, TransitionPass};
 use concat_core::timeline::Blend;
 
 use crate::compositor::Compositor;
+use crate::kitty_display::SHADER as KITTY_SHADER;
 use crate::plan::{FramePlan, Geometry, PlannedLayer, PlannedTreatment, Shading};
 
 /// Bytes per row must be a multiple of this for a texture-to-buffer copy.
@@ -1120,8 +1121,10 @@ pub struct WgpuCompositor {
     /// One pipeline per blend mode, indexed as `Blend::ALL` is.
     pipelines: Vec<wgpu::RenderPipeline>,
     /// Lighten, then Darken: the two blends that sample the ground, drawn
-    /// with a third bind group and plain source-over.
-    ground_pipelines: [wgpu::RenderPipeline; 2],
+    /// with a third bind group and plain source-over. Then Clips Kitty's
+    /// display-gamma over (PATCHES.md section 15), which samples it too and
+    /// writes its finished colour with no blend after it.
+    ground_pipelines: [wgpu::RenderPipeline; 3],
     /// An uploaded frame into the working format.
     upload_pipeline: wgpu::RenderPipeline,
     /// A finished frame out of the working format into eight bits: as it
@@ -1659,7 +1662,7 @@ impl WgpuCompositor {
         let budget = pool_budget_for(device.adapter_info().device_type);
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("concat compositor"),
-            source: wgpu::ShaderSource::Wgsl(format!("{MASK_WGSL}{SHADER}").into()),
+            source: wgpu::ShaderSource::Wgsl(format!("{MASK_WGSL}{SHADER}{KITTY_SHADER}").into()),
         });
 
         let bind_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -1794,7 +1797,9 @@ impl WgpuCompositor {
             .map(|mode| {
                 use wgpu::{BlendFactor, BlendOperation};
                 let color = match mode {
-                    Blend::Normal => wgpu::BlendComponent {
+                    // Display is never drawn by these (it samples the
+                    // ground); spelled as Normal so the match is whole.
+                    Blend::Normal | Blend::Display => wgpu::BlendComponent {
                         src_factor: BlendFactor::One,
                         dst_factor: BlendFactor::OneMinusSrcAlpha,
                         operation: BlendOperation::Add,
@@ -1861,7 +1866,21 @@ impl WgpuCompositor {
             bind_group_layouts: &[Some(&bind_layout), Some(&bind_layout), Some(&bind_layout)],
             immediate_size: 0,
         });
-        let ground_pipelines = ["fs_lighten", "fs_darken"].map(|entry| {
+        let source_over = wgpu::BlendState {
+            color: wgpu::BlendComponent {
+                src_factor: wgpu::BlendFactor::One,
+                dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+                operation: wgpu::BlendOperation::Add,
+            },
+            alpha,
+        };
+        let ground_pipelines = [
+            ("fs_lighten", Some(source_over)),
+            ("fs_darken", Some(source_over)),
+            // Clips Kitty (PATCHES.md section 15): written as it is.
+            ("fs_display_over", None),
+        ]
+        .map(|(entry, blend)| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(entry),
                 layout: Some(&ground_layout),
@@ -1877,14 +1896,7 @@ impl WgpuCompositor {
                     compilation_options: Default::default(),
                     targets: &[Some(wgpu::ColorTargetState {
                         format: work,
-                        blend: Some(wgpu::BlendState {
-                            color: wgpu::BlendComponent {
-                                src_factor: wgpu::BlendFactor::One,
-                                dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
-                                operation: wgpu::BlendOperation::Add,
-                            },
-                            alpha,
-                        }),
+                        blend,
                         write_mask: wgpu::ColorWrites::ALL,
                     })],
                 }),
@@ -2307,12 +2319,13 @@ impl WgpuCompositor {
             Some(stack) => self.mask_pass(layer.mask.as_deref(), &stack, &geometry),
             None => self.mask_of(layer.mask.as_deref()),
         };
-        let ground = matches!(layer.blend, Blend::Lighten | Blend::Darken)
+        let blend = crate::kitty_display::effective(layer.blend, plan.output);
+        let ground = matches!(blend, Blend::Lighten | Blend::Darken | Blend::Display)
             .then(|| self.claim(plan.width, plan.height));
         draws.push(Draw {
             size,
             texture,
-            blend: layer.blend,
+            blend,
             mask,
             ground,
         });
@@ -2887,7 +2900,11 @@ impl WgpuCompositor {
         for &(index, draw) in draws {
             match draw.ground {
                 Some(ground) => {
-                    let which = usize::from(draw.blend == Blend::Darken);
+                    let which = match draw.blend {
+                        Blend::Darken => 1,
+                        Blend::Display => 2,
+                        _ => 0,
+                    };
                     pass.set_pipeline(&self.ground_pipelines[which]);
                     pass.set_bind_group(2, &self.pool[&size][ground].bind_group, &[]);
                 }
@@ -5008,3 +5025,7 @@ impl WgpuCompositor {
 
 #[cfg(test)]
 mod tests;
+
+// Clips Kitty (PATCHES.md section 15): the display-gamma over.
+#[cfg(test)]
+mod kitty_tests;
