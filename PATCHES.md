@@ -519,7 +519,15 @@ clip behaves exactly as upstream's.
   source's edges. A slid shot gets one position for its whole length: its
   keys on that axis are dropped, as OpenShorts locks a scene to one crop
   (`reframe_v2.py`). On release the shot's placements, the keys it lost and
-  its crops are one batch, so one undo puts it all back.
+  its crops are one batch, so one undo puts it all back. The slide (like
+  any move on the stage, not a brush stroke) starts only once the pointer is
+  three stage pixels from the press, so a click that jitters selects and
+  never freezes a shot's automatic pan.
+- **Sharp export.** A picture drawn larger than its fit (its scale times its
+  larger stretch, keys included, as a Fill shot of a wide source is, about
+  3.2 times) is decoded that much larger, up to the file's own size, as a
+  stabilized picture already was. Upstream decoded it at its fit (1080 by
+  608 for 1080p in a 9:16 frame) and enlarged that, which came out soft.
 - **The faded outside.** While one tagged picture is selected, the cut is
   paused and the picture overhangs the frame, its whole source frame at the
   playhead (no crop, placement, keys, masks or effects) is drawn in the well
@@ -544,9 +552,11 @@ arithmetic, the outside's place, Automatic framing and the release batch),
 (press, drag and release), `studio/gestures.rs` (the variant in two
 matches), `studio/keyframes.rs` (the menu row; `refresh_art` asks for the
 outside), `studio/keyboard.rs` (the row's action), `studio/publish.rs`,
-`panes/monitor.rs` (a paused frame asks for the outside), `ui/editor.slint`,
+`panes/monitor.rs` (a paused frame asks for the outside),
+`concat-export/src/resolve.rs` (the decode size; a test in its `lib.rs`),
+`ui/editor.slint`,
 `ui/workspace/seat.slint` and `ui/workspace/preview-pane.slint` (the faded
-picture under the stage), and the locales (`studio.kittyAutomatic`).
+picture under the stage, and the stage's three-pixel start), and the locales (`studio.kittyAutomatic`).
 
 OpenShorts' notice, for the behaviour this section follows:
 

@@ -625,6 +625,12 @@ component StageOverlay inherits Rectangle {
         property <bool> live;
         property <bool> panning;
         property <bool> snap;
+        // Where the press landed, and whether the pointer has since gone
+        // further from it than a hand shakes (Clips Kitty): a click that
+        // jitters a pixel selects, it does not move or slide anything.
+        property <length> press-x;
+        property <length> press-y;
+        property <bool> travelled;
         mouse-cursor: self.panning ? MouseCursor.grabbing
             : root.painting || root.picking ? MouseCursor.crosshair : MouseCursor.default;
 
@@ -647,6 +653,9 @@ component StageOverlay inherits Rectangle {
             } else if (event.kind == PointerEventKind.down
                 && event.button == PointerEventButton.left) {
                 self.live = true;
+                self.press-x = self.mouse-x;
+                self.press-y = self.mouse-y;
+                self.travelled = false;
                 // Shift, or the platform's command key - ⌘ on a Mac, Ctrl
                 // elsewhere - adds to the selection, as it does in the
                 // lanes and the media pane; alt is the view's.
@@ -665,7 +674,15 @@ component StageOverlay inherits Rectangle {
             }
         }
         moved => {
-            if (self.live) {
+            // A brush stroke follows every pixel; a move or a slide starts
+            // only once the pointer is three pixels from the press.
+            if (self.live && !self.travelled
+                && (root.painting
+                    || Math.abs(self.mouse-x - self.press-x) >= 3px
+                    || Math.abs(self.mouse-y - self.press-y) >= 3px)) {
+                self.travelled = true;
+            }
+            if (self.live && self.travelled) {
                 root.dragged(self.mouse-x / root.width, self.mouse-y / root.height,
                     self.snap);
             }
