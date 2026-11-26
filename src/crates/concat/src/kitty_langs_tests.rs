@@ -633,10 +633,23 @@ fn the_library_shows_the_page_only_where_it_belongs() {
     // The scroll is pinned to the top (an element with a height and no y
     // is centred, which slid the list's last rows under the foot), and the
     // foot is opaque.
-    let pages = &pane[pane.find("pages := PaneScroll {").expect("the pages scroll")..];
-    assert!(pages.chars().take(400).collect::<String>().contains("y: 0;"));
+    let pages = &pane[pane
+        .find("pages := PaneScroll {")
+        .expect("the pages scroll")..];
+    assert!(
+        pages
+            .chars()
+            .take(400)
+            .collect::<String>()
+            .contains("y: 0;")
+    );
     let foot = &pane[pane.find("kitty-foot := Rectangle {").expect("the foot")..];
-    assert!(foot.chars().take(800).collect::<String>().contains("background: Theme.panel;"));
+    assert!(
+        foot.chars()
+            .take(800)
+            .collect::<String>()
+            .contains("background: Theme.panel;")
+    );
     // The page is called what the sidebar calls it.
     let form = ui("dialogs/kitty-languages.slint");
     assert!(form.contains("title: I18n.t(\"kitty.languages.sidebar\");"));
@@ -833,10 +846,20 @@ fn a_language_tab_is_known_by_the_hosts_list_else_by_its_name() {
 fn the_language_box_shows_the_language_the_data_names() {
     let select = ui("primitives/select.slint");
     assert!(select.contains("in property <bool> held;"));
-    assert!(select.contains("if (!root.held) {\n                root.current = index;\n            }"));
+    assert!(
+        select.contains("if (!root.held) {\n                root.current = index;\n            }")
+    );
     let modal = ui("primitives/modal.slint");
     assert!(modal.contains("held: root.choice-held;"));
     let settings = ui("dialogs/settings.slint");
-    let at = settings.find("choice: root.data.language;").expect("the language box");
-    assert!(settings[at..].chars().take(400).collect::<String>().contains("choice-held: true;"));
+    let at = settings
+        .find("choice: root.data.language;")
+        .expect("the language box");
+    assert!(
+        settings[at..]
+            .chars()
+            .take(400)
+            .collect::<String>()
+            .contains("choice-held: true;")
+    );
 }
