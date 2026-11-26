@@ -805,11 +805,11 @@ impl Item {
     /// The word for it, in the interface's language.
     pub fn noun(self) -> String {
         match self {
-            Item::Caption => t("phonePreview.caption"),
-            Item::Title => t("phonePreview.title"),
-            Item::Webcam => t("phonePreview.webcam"),
-            Item::Webcam2 => t("phonePreview.webcam2"),
-            Item::GameUi => t("phonePreview.gameUi"),
+            Item::Caption => t("kitty.phone.caption"),
+            Item::Title => t("kitty.phone.title"),
+            Item::Webcam => t("kitty.phone.webcam"),
+            Item::Webcam2 => t("kitty.phone.webcam2"),
+            Item::GameUi => t("kitty.phone.gameUi"),
         }
     }
 
@@ -849,9 +849,9 @@ impl Zone {
     /// "Under TikTok's buttons", in the interface's language.
     pub fn line(self, label: &str) -> String {
         match self {
-            Zone::TopBar => tf("phonePreview.underTopBar", &[&label]),
-            Zone::Buttons => tf("phonePreview.underButtons", &[&label]),
-            Zone::Caption => tf("phonePreview.underCaption", &[&label]),
+            Zone::TopBar => tf("kitty.phone.underTopBar", &[&label]),
+            Zone::Buttons => tf("kitty.phone.underButtons", &[&label]),
+            Zone::Caption => tf("kitty.phone.underCaption", &[&label]),
         }
     }
 }
@@ -941,13 +941,13 @@ pub struct Picker {
 /// The picker for `phone`'s data, the setting `picked`, an output of
 /// `frame`'s size, and the nouns of what is under the shown app.
 pub fn picker(phone: &Phone, picked: Option<&str>, frame: (u32, u32), under: &[Item]) -> Picker {
-    let mut options: Vec<slint::SharedString> = vec![t("phonePreview.off").into()];
+    let mut options: Vec<slint::SharedString> = vec![t("kitty.phone.off").into()];
     let Some(doc) = phone.doc.as_ref() else {
         return Picker {
             options,
             index: 0,
             allowed: false,
-            tip: t("phonePreview.noData"),
+            tip: t("kitty.phone.noData"),
             warn: false,
         };
     };
@@ -961,7 +961,7 @@ pub fn picker(phone: &Phone, picked: Option<&str>, frame: (u32, u32), under: &[I
             options,
             index: 0,
             allowed: false,
-            tip: tf("phonePreview.notTall", &[&ratio_name(frame)]),
+            tip: tf("kitty.phone.notTall", &[&ratio_name(frame)]),
             warn: false,
         };
     }
@@ -969,7 +969,7 @@ pub fn picker(phone: &Phone, picked: Option<&str>, frame: (u32, u32), under: &[I
     let index = shown
         .and_then(|platform| doc.platforms.iter().position(|held| held.id == platform.id))
         .map_or(0, |index| index as i32 + 1);
-    let mut tip = t("phonePreview.tip");
+    let mut tip = t("kitty.phone.tip");
     let mut nouns: Vec<String> = Vec::new();
     for item in under {
         let noun = item.noun();
@@ -981,7 +981,7 @@ pub fn picker(phone: &Phone, picked: Option<&str>, frame: (u32, u32), under: &[I
     if let (true, Some(platform)) = (warn, shown) {
         tip.push(' ');
         tip.push_str(&tf(
-            "phonePreview.summary",
+            "kitty.phone.summary",
             &[&platform.label, &nouns.join(", ")],
         ));
     }

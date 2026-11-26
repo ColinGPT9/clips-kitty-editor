@@ -49,6 +49,10 @@ for _stream in (sys.stdout, sys.stderr):
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 CRATE = ROOT / "src" / "crates" / "concat"
 LOCALES = CRATE / "locales"
+# Clips Kitty: the fork's own lines, keys starting `kitty.`, live in a set of
+# their own so upstream's files stay word for word (PATCHES.md, section 12).
+KITTY_LOCALES = CRATE / "locales-kitty"
+KITTY_PREFIX = "kitty."
 I18N = CRATE / "src" / "i18n.rs"
 DOCS = ROOT / "docs"
 
@@ -139,6 +143,8 @@ def inventory() -> tuple[dict[str, str], list[str]]:
     problems = []
     wanted: dict[str, str] = {}
     for key in sorted(code_keys()):
+        if key.startswith(KITTY_PREFIX):
+            continue
         if not KEY.match(key):
             problems.append(f"not a key: {key!r} - calls take a key such as \"common.export\"")
         elif key in current:
@@ -146,6 +152,24 @@ def inventory() -> tuple[dict[str, str], list[str]]:
         else:
             problems.append(f"no English: {key!r} - add it to en.json")
     return wanted, problems
+
+
+def kitty_problems() -> list[str]:
+    """Clips Kitty's own set: every `kitty.` key the source uses has its
+    English in locales-kitty/en.json, en.json lists nothing the source does
+    not use, and every file there has the same keys as en.json."""
+    used = {key for key in code_keys() if key.startswith(KITTY_PREFIX)}
+    if not KITTY_LOCALES.is_dir():
+        return [f"no English: {key!r} - add it to locales-kitty/en.json" for key in sorted(used)]
+    english = {k for k in read(KITTY_LOCALES / "en.json") if k != "_"}
+    out = [f"no English: {key!r} - add it to locales-kitty/en.json" for key in sorted(used - english)]
+    out += [f"locales-kitty/en.json: {key!r} is used nowhere" for key in sorted(english - used)]
+    for path in sorted(KITTY_LOCALES.glob("*.json")):
+        keys = {k for k in read(path) if k != "_"}
+        if keys != english:
+            out.append(f"locales-kitty/{path.name} does not have en.json's keys: "
+                       f"{sorted(keys ^ english)}")
+    return out
 
 
 def parity() -> list[str]:
@@ -214,6 +238,7 @@ def check(wanted: dict[str, str], list_same: bool = False, strict: bool = False)
 
 def main() -> int:
     wanted, problems = inventory()
+    problems += kitty_problems()
     for problem in problems:
         print(problem)
     if "--check" in sys.argv:

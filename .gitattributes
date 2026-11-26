@@ -6,5 +6,5 @@
 src/patches/** linguist-vendored
 
 # Clips Kitty's Phone preview fixture: a byte copy of the app's golden
-# (see PATCHES.md, section 11), so it is never normalised.
+# (see PATCHES.md, section 14), so it is never normalised.
 src/crates/concat/src/phone_fixture.json -text

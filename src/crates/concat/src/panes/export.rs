@@ -688,7 +688,7 @@ impl ExportPane {
         ExportData {
             open: self.open,
             fixed_folder: crate::embed::export_fixed(),
-            destination: crate::embed::export_note().into(),
+            destination: destination(studio).into(),
             name: self.name.as_str().into(),
             // Where the file ends up: on a phone, the folder its gallery
             // shows, not the app's own that the export writes into.
@@ -844,6 +844,23 @@ fn size_on_disk(path: &str) -> Option<u64> {
         .ok()
         .filter(|meta| meta.is_file())
         .map(|meta| meta.len())
+}
+
+/// The line the Export sheet shows in place of the folder, when the host
+/// named the folder: the host's own line, except on a language tab.
+/// Clips Kitty: a language tab's export is not the clip in the Library;
+/// the host saves it as a video of its own in the export folder, named
+/// with its language, so the host's "Replaces this clip" would be wrong
+/// there (PATCHES.md, section 13).
+fn destination(studio: &Studio) -> String {
+    if !crate::embed::export_fixed() {
+        return crate::embed::export_note();
+    }
+    let timeline = studio.timeline();
+    match crate::kitty_langs::tab_language(&timeline.id, &timeline.name) {
+        Some(_) => t("kitty.languages.exportNote"),
+        None => crate::embed::export_note(),
+    }
 }
 
 #[cfg(test)]

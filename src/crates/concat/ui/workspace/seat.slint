@@ -120,6 +120,17 @@ export component Seat inherits Rectangle {
             captions-cancel => { Editor.captions-cancel(); }
             captions-import-srt => { Editor.captions-import-srt(); }
             captions-export-srt => { Editor.captions-export-srt(); }
+            kitty-langs-offered: Editor.kitty-langs-offered;
+            kitty-langs: Editor.kitty-langs;
+            kitty-langs-jump-token: Editor.kitty-langs-jump-token;
+            kitty-langs-shown(shown) => { Editor.kitty-langs-shown(shown); }
+            kitty-langs-toggled(code, on) => { Editor.kitty-langs-toggled(code, on); }
+            kitty-langs-dub-toggled(on) => { Editor.kitty-langs-dub-toggled(on); }
+            kitty-langs-voice-changed(code, index) => { Editor.kitty-langs-voice-changed(code, index); }
+            kitty-langs-glossary(term, rule) => { Editor.kitty-langs-glossary(term, rule); }
+            kitty-langs-model(action) => { Editor.kitty-langs-model(action); }
+            kitty-langs-make => { Editor.kitty-langs-make(); }
+            kitty-langs-try-again => { Editor.kitty-langs-try-again(); }
 
             import-media => { Editor.import-media(); }
             filter-changed(filter) => { Editor.media-filter-changed(filter); }

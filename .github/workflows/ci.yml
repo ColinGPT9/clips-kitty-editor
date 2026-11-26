@@ -57,6 +57,17 @@ jobs:
       # keyed off it. See TRANSLATING.md.
       - run: python3 scripts/locales.py --check
         if: ${{ !cancelled() }}
+      # Clips Kitty: the language names the editor lists are CLDR's, read
+      # through Node's Intl by scripts/language-names.mjs into
+      # src/crates/concat/language-names.json. This keeps the file that
+      # script's output, on the Node it was made with: another Node may
+      # carry other CLDR names (PATCHES.md, section 13).
+      - uses: actions/setup-node@2028fbc5c25fe9cf00d9f06a71cc4710d4507903 # v6.0.0
+        if: ${{ !cancelled() }}
+        with:
+          node-version: 22.11.0
+      - run: node scripts/language-names.mjs --check
+        if: ${{ !cancelled() }}
       # The models Concat downloads are mirrored onto a release of this
       # repository; models/manifest.toml is what fills that mirror and the
       # engine's tables are what a download is checked against. This keeps

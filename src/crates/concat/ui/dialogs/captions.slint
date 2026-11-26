@@ -91,8 +91,10 @@ export component CaptionsForm inherits VerticalLayout {
     in property <CaptionsSheetData> data;
     /// The installed transcriber models, by name.
     in property <[string]> models;
-    /// "Auto-detect", then every language the transcriber knows, each by
-    /// its own name.
+    /// "Auto-detect", then every language the transcriber knows. Clips
+    /// Kitty: each named in the interface's language, then by its own name
+    /// ("Spanish (Español)"), in the order of those names (PATCHES.md,
+    /// section 13).
     in property <[string]> languages;
 
     callback voice-toggled(on: bool);

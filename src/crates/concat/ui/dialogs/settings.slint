@@ -945,8 +945,12 @@ export component SettingsDialog inherits Sheet {
                     ruled: false;
                     first: true;
                     title: I18n.t("settings.language");
-                    // Native names: whoever is stranded in a language they
-                    // cannot read must still recognise their own in this list.
+                    // Clips Kitty: each language named in the interface's
+                    // language, then by its own name ("Spanish (Español)"):
+                    // whoever is stranded in a language they cannot read
+                    // still recognises their own, and a reader of the one
+                    // on screen can tell the rest apart (PATCHES.md,
+                    // section 13).
                     choices: root.languages;
                     choice: root.data.language;
                     open: false;

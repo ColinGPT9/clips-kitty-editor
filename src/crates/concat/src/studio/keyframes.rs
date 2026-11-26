@@ -2075,6 +2075,15 @@ impl Studio {
                 .collect(),
         );
         sync(&models.caption_languages, self.captions.language_rows(self));
+        // Clips Kitty: Settings' languages, relabelled when the interface
+        // changes language (PATCHES.md, section 13).
+        sync(
+            &models.languages,
+            self.languages
+                .iter()
+                .map(|language| SharedString::from(language.label.as_str()))
+                .collect(),
+        );
         let captions = self.captions.data(self);
         // The captions' style picker: the presets its search lets through,
         // by name or by the writing they are for, and the one picked.
@@ -2363,7 +2372,7 @@ impl Studio {
                     .any(reframe::adjusted);
                 rows.push(action(
                     "kitty-automatic",
-                    t("studio.kittyAutomatic"),
+                    t("kitty.reframe.automatic"),
                     Glyph::Fit,
                     "",
                     adjusted && !locked,

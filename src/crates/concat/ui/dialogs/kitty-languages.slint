@@ -1,0 +1,782 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Clips Kitty contributors
+
+import { I18n } from "../i18n.slint";
+import { Theme } from "../theme/theme.slint";
+import { Glyph, Icon } from "../icons.slint";
+import { Button, DialogSection, Progress } from "../primitives/modal.slint";
+import { Select } from "../primitives/select.slint";
+import { Tip } from "../primitives/tooltip.slint";
+import { Check } from "../inspector/controls.slint";
+
+// Other languages (Clips Kitty): the Library's Text & Captions page under
+// Captions that makes a tab per language, with the captions translated in
+// the same look and, if asked, the voice dubbed on a lane of its own.
+//
+// The page only asks: the Clips Kitty app translates and adds the tabs
+// (src/kitty_langs.rs; PATCHES.md, section 12). Everything it shows comes
+// from Rust in one `KittyLangsData`, and every press goes back through a
+// callback; nothing here keeps a choice of its own, so leaving the page and
+// coming back shows the same state.
+
+/// One language's row.
+export struct KittyLangRow {
+    code: string,
+    /// Its name in the editor's language, then its own in brackets
+    /// ("Spanish (Español)"), each part isolated for right-to-left names
+    /// (src/language_names.rs; PATCHES.md, section 13).
+    label: string,
+    checked: bool,
+    has-tab: bool,
+    being-added: bool,
+    /// Dub is on and this new pick has voices: the Voice list shows.
+    dub-row: bool,
+    /// Dub is on and there is no voice for this pick.
+    no-voice: bool,
+    /// Its voices are being asked for.
+    finding: bool,
+    voices: [string],
+    voices-off: [bool],
+    voice: int,
+    /// The voice app's warning.
+    message: string,
+}
+
+/// The page, as Rust last set it.
+export struct KittyLangsData {
+    /// The options have not come yet.
+    loading: bool,
+    rows: [KittyLangRow],
+    /// Dubbing is possible on this computer.
+    dubbing: bool,
+    dub: bool,
+    /// The clip keeps a list of words for the translator.
+    glossary: bool,
+    protected: [string],
+    ignored: [string],
+    /// 0 nothing shown (a cloud AI), 1 using, 2 Qwen installed, 3 suggest
+    model-state: int,
+    model: string,
+    installing: bool,
+    ready: bool,
+    ready-text: string,
+    /// A make is asked or under way: the controls wait.
+    busy: bool,
+    /// Asked, not yet taken by the app.
+    asking: bool,
+    status: string,
+    /// 0..1, or negative when the app does not say.
+    fraction: float,
+    /// The labels of the languages the last make added.
+    added: string,
+    error: string,
+    retry: bool,
+    /// A ticked language has no tab yet.
+    has-new: bool,
+}
+
+// A press that the keyboard can make too: a Button with a focus of its own
+// (Space and Enter press it), a ring when Tab reached it, and a tooltip
+// that shows while it is off and says why.
+component KittyAction inherits Rectangle {
+    in property <string> label;
+    in property <Glyph> glyph;
+    in property <bool> primary;
+    in property <bool> ghost;
+    in property <bool> large;
+    in property <bool> block;
+    in property <bool> enabled: true;
+    /// Read while the button is off.
+    in property <string> tip;
+
+    callback clicked();
+
+    property <bool> ring;
+
+    min-height: face.min-height;
+    max-height: face.max-height;
+    min-width: face.min-width;
+    horizontal-stretch: root.block ? 1 : 0;
+    accessible-role: AccessibleRole.button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-description: root.enabled ? "" : root.tip;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+
+    // First, so the button above takes the press. See IconButton.
+    scope := FocusScope {
+        enabled: root.enabled;
+        focus-gained(reason) => { root.ring = reason == FocusReason.tab-navigation; }
+        focus-lost(reason) => { root.ring = false; }
+        key-pressed(event) => {
+            if (event.text == " " || event.text == "\n") {
+                root.clicked();
+                return EventResult.accept;
+            }
+            return EventResult.reject;
+        }
+    }
+
+    // Under the button: while the button is off its own press area lets
+    // the pointer through, and this one tells the tooltip.
+    under := TouchArea { }
+
+    face := Button {
+        width: root.width;
+        height: root.height;
+        label: root.label;
+        glyph: root.glyph;
+        primary: root.primary;
+        ghost: root.ghost;
+        large: root.large;
+        block: root.block;
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+
+    if root.ring: Rectangle {
+        border-radius: Theme.r;
+        border-width: 2px;
+        border-color: Theme.accent;
+    }
+
+    Tip {
+        text: root.enabled ? "" : root.tip;
+        active: under.has-hover;
+    }
+}
+
+// A word of the glossary: pressed to move it to the other list.
+component KittyWord inherits Rectangle {
+    in property <string> word;
+    in property <string> tip;
+    in property <bool> enabled: true;
+
+    callback clicked();
+
+    property <bool> ring;
+
+    height: 24px;
+    width: words.preferred-width + 16px;
+    border-radius: Theme.r-sm;
+    background: touch.has-hover && root.enabled ? Theme.field-hover : Theme.field;
+    border-width: root.ring ? 2px : 0px;
+    border-color: Theme.accent;
+    opacity: root.enabled ? 1.0 : 0.45;
+    accessible-role: AccessibleRole.button;
+    accessible-label: root.word;
+    accessible-description: root.tip;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+
+    scope := FocusScope {
+        enabled: root.enabled;
+        focus-gained(reason) => { root.ring = reason == FocusReason.tab-navigation; }
+        focus-lost(reason) => { root.ring = false; }
+        key-pressed(event) => {
+            if (event.text == " " || event.text == "\n") {
+                root.clicked();
+                return EventResult.accept;
+            }
+            return EventResult.reject;
+        }
+    }
+
+    words := Text {
+        x: 8px;
+        text: root.word;
+        color: Theme.fg;
+        font-size: Theme.fs;
+        vertical-alignment: center;
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    Tip {
+        text: root.tip;
+        active: touch.has-hover;
+    }
+}
+
+// One language: its box, its label (its name in the editor's language,
+// then its own), a tag when it has a tab, and while dubbing its voice.
+component KittyLangLine inherits Rectangle {
+    in property <KittyLangRow> item;
+    in property <bool> enabled: true;
+
+    callback toggled(on: bool);
+    callback voice-changed(index: int);
+
+    property <bool> locked: root.item.has-tab || root.item.being-added;
+    property <bool> can: root.enabled && !root.locked;
+    property <bool> ring;
+
+    accessible-role: AccessibleRole.checkbox;
+    accessible-checkable: true;
+    accessible-checked: root.item.checked;
+    accessible-enabled: root.can;
+    accessible-label: root.item.has-tab ? root.item.label + ", " + I18n.t("kitty.languages.hasTab")
+        : root.item.being-added ? root.item.label + ", " + I18n.t("kitty.languages.beingAdded")
+        : root.item.label;
+    accessible-description: root.item.code;
+    accessible-action-default => { if (root.can) { root.toggled(!root.item.checked); } }
+
+    scope := FocusScope {
+        enabled: root.can;
+        focus-gained(reason) => { root.ring = reason == FocusReason.tab-navigation; }
+        focus-lost(reason) => { root.ring = false; }
+        key-pressed(event) => {
+            if (event.text == " ") {
+                root.toggled(!root.item.checked);
+                return EventResult.accept;
+            }
+            return EventResult.reject;
+        }
+    }
+
+    VerticalLayout {
+        spacing: 4px;
+
+        line := Rectangle {
+            min-height: 26px;
+
+            HorizontalLayout {
+                spacing: 8px;
+
+                VerticalLayout {
+                    alignment: center;
+                    Check {
+                        checked: root.item.checked;
+                        enabled: root.can;
+                        toggled(on) => { root.toggled(on); }
+                    }
+                }
+
+                Text {
+                    horizontal-stretch: 1;
+                    text: root.item.label;
+                    color: root.locked ? Theme.fg-muted : Theme.fg;
+                    font-size: Theme.fs;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+
+                if root.locked: VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        height: 18px;
+                        border-radius: Theme.r-xs;
+                        background: Theme.accent-soft;
+
+                        HorizontalLayout {
+                            padding-left: 6px;
+                            padding-right: 6px;
+                            Text {
+                                text: root.item.has-tab ? I18n.t("kitty.languages.hasTab") : I18n.t("kitty.languages.beingAdded");
+                                color: Theme.fg;
+                                font-size: Theme.fs-xs;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                }
+            }
+
+            // The name ticks the box too; Check sits under nothing.
+            name-touch := TouchArea {
+                x: 24px;
+                width: parent.width - 24px;
+                mouse-cursor: root.can ? MouseCursor.pointer : MouseCursor.default;
+                clicked => {
+                    if (root.can) {
+                        root.toggled(!root.item.checked);
+                    }
+                }
+            }
+
+            // The whole label when the column cuts it short.
+            Tip {
+                text: root.item.has-tab ? I18n.t("kitty.languages.hasTabTip") : root.item.label;
+                active: name-touch.has-hover;
+            }
+        }
+
+        if root.item.finding: Text {
+            text: I18n.t("kitty.languages.findingVoices");
+            color: Theme.fg-muted;
+            font-size: Theme.fs-sm;
+        }
+
+        if root.item.dub-row && !root.item.finding: HorizontalLayout {
+            padding-left: 24px;
+            spacing: 8px;
+
+            Text {
+                text: I18n.t("kitty.languages.voice");
+                color: Theme.fg-muted;
+                font-size: Theme.fs-sm;
+                vertical-alignment: center;
+            }
+
+            Select {
+                horizontal-stretch: 1;
+                options: root.item.voices;
+                disabled: root.item.voices-off;
+                current: root.item.voice;
+                enabled: root.enabled;
+                changed(index) => { root.voice-changed(index); }
+            }
+        }
+
+        if root.item.no-voice: Rectangle {
+            min-height: 18px;
+
+            HorizontalLayout {
+                padding-left: 24px;
+                Text {
+                    text: I18n.t("kitty.languages.noVoice");
+                    color: Theme.fg-muted;
+                    font-size: Theme.fs-sm;
+                    wrap: word-wrap;
+                }
+            }
+
+            no-voice-touch := TouchArea { }
+
+            Tip {
+                text: I18n.t("kitty.languages.noVoiceTip");
+                active: no-voice-touch.has-hover;
+            }
+        }
+
+        if root.item.message != "" && root.item.dub-row: HorizontalLayout {
+            padding-left: 24px;
+            Text {
+                text: root.item.message;
+                color: Theme.warn;
+                font-size: Theme.fs-sm;
+                wrap: word-wrap;
+            }
+        }
+    }
+
+    if root.ring: Rectangle {
+        border-radius: Theme.r-sm;
+        border-width: 2px;
+        border-color: Theme.accent;
+    }
+}
+
+// A switch that keeps no state of its own: it draws `checked` and asks
+// through `toggled`, so the data stays the one truth. Space switches it.
+component KittySwitch inherits Rectangle {
+    in property <string> label;
+    in property <string> tip;
+    in property <bool> checked;
+    in property <bool> enabled: true;
+
+    callback toggled(on: bool);
+
+    property <bool> ring;
+
+    min-height: 28px;
+    accessible-role: AccessibleRole.checkbox;
+    accessible-checkable: true;
+    accessible-checked: root.checked;
+    accessible-label: root.label;
+    accessible-description: root.tip;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if (root.enabled) { root.toggled(!root.checked); } }
+
+    scope := FocusScope {
+        enabled: root.enabled;
+        focus-gained(reason) => { root.ring = reason == FocusReason.tab-navigation; }
+        focus-lost(reason) => { root.ring = false; }
+        key-pressed(event) => {
+            if (event.text == " ") {
+                root.toggled(!root.checked);
+                return EventResult.accept;
+            }
+            return EventResult.reject;
+        }
+    }
+
+    HorizontalLayout {
+        spacing: 8px;
+
+        Text {
+            horizontal-stretch: 1;
+            text: root.label;
+            color: Theme.fg;
+            font-size: Theme.fs;
+            vertical-alignment: center;
+        }
+
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 30px;
+                height: 17px;
+                border-radius: Theme.r-sm;
+                background: root.checked ? Theme.accent : Theme.field-active;
+                opacity: root.enabled ? 1.0 : 0.45;
+
+                Rectangle {
+                    x: root.checked ? parent.width - self.width - 2px : 2px;
+                    y: (parent.height - self.height) / 2;
+                    width: 13px;
+                    height: 13px;
+                    border-radius: Theme.r-xs;
+                    background: Theme.on-accent;
+                }
+            }
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.toggled(!root.checked); }
+    }
+
+    Tip {
+        text: root.tip;
+        active: touch.has-hover;
+    }
+
+    if root.ring: Rectangle {
+        border-radius: Theme.r-sm;
+        border-width: 2px;
+        border-color: Theme.accent;
+    }
+}
+
+// The field a word is added to the glossary in. Enter adds it, as Keep it
+// does. A press anywhere in its box gives it the keyboard (see
+// field_focus_tests.rs).
+component KittyWordField inherits Rectangle {
+    in property <bool> enabled: true;
+
+    callback kept(term: string);
+
+    property <string> draft;
+
+    public function keep() {
+        if (root.draft != "") {
+            root.kept(root.draft);
+            root.draft = "";
+        }
+    }
+
+    min-height: 28px;
+    max-height: 28px;
+    horizontal-stretch: 1;
+    border-radius: Theme.r;
+    background: touch.has-hover ? Theme.field-hover : Theme.field;
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.accent : Colors.transparent;
+    opacity: root.enabled ? 1.0 : 0.45;
+    clip: true;
+
+    touch := TouchArea {
+        mouse-cursor: MouseCursor.text;
+        clicked => { input.focus(); }
+    }
+
+    input := TextInput {
+        x: 10px;
+        y: (parent.height - self.height) / 2;
+        width: parent.width - 20px;
+        height: self.preferred-height;
+        text <=> root.draft;
+        enabled: root.enabled;
+        single-line: true;
+        color: Theme.fg;
+        font-size: Theme.fs;
+        selection-background-color: Theme.accent;
+        selection-foreground-color: Theme.on-accent;
+        accessible-label: I18n.t("kitty.languages.glossaryAdd");
+        accepted => { root.keep(); }
+    }
+
+    if root.draft == "" && !input.has-focus: Text {
+        x: 10px;
+        y: (parent.height - self.height) / 2;
+        height: self.preferred-height;
+        text: I18n.t("kitty.languages.glossaryAdd");
+        color: Theme.fg-dim;
+        font-size: Theme.fs;
+    }
+}
+
+/// The page itself, on the right of the Library's Text & Captions tab.
+export component KittyLanguagesForm inherits VerticalLayout {
+    in property <KittyLangsData> data;
+
+    callback toggled(code: string, on: bool);
+    callback dub-toggled(on: bool);
+    callback voice-changed(code: string, index: int);
+    callback glossary(term: string, rule: string);
+    callback model(action: string);
+    callback try-again();
+
+    property <bool> idle: !root.data.busy;
+    property <bool> glossary-open: true;
+
+    DialogSection {
+        first: true;
+        title: I18n.t("kitty.languages.row");
+
+        Text {
+            text: I18n.t("kitty.languages.hint");
+            color: Theme.fg-muted;
+            font-size: Theme.fs-sm;
+            wrap: word-wrap;
+        }
+
+        if root.data.loading && root.data.rows.length == 0 && root.data.error == "": Text {
+            text: I18n.t("kitty.languages.asking");
+            color: Theme.fg-muted;
+            font-size: Theme.fs-sm;
+            accessible-role: AccessibleRole.text;
+            accessible-label: self.text;
+        }
+
+        if !root.data.loading && !root.data.ready && root.data.ready-text != "": VerticalLayout {
+            spacing: 6px;
+            Text {
+                text: root.data.ready-text;
+                color: Theme.warn;
+                font-size: Theme.fs-sm;
+                wrap: word-wrap;
+                accessible-role: AccessibleRole.text;
+                accessible-label: self.text;
+            }
+            HorizontalLayout {
+                alignment: start;
+                KittyAction {
+                    label: I18n.t("kitty.languages.tryAgain");
+                    glyph: Glyph.reset;
+                    enabled: root.idle;
+                    clicked => { root.try-again(); }
+                }
+            }
+        }
+
+        if root.data.dubbing: KittySwitch {
+            label: I18n.t("kitty.languages.dub");
+            tip: I18n.t("kitty.languages.dubTip");
+            checked: root.data.dub;
+            enabled: root.idle;
+            toggled(on) => { root.dub-toggled(on); }
+        }
+
+        for row in root.data.rows: KittyLangLine {
+            item: row;
+            enabled: root.idle;
+            toggled(on) => { root.toggled(row.code, on); }
+            voice-changed(index) => { root.voice-changed(row.code, index); }
+        }
+    }
+
+    if root.data.glossary: DialogSection {
+        title: I18n.t("kitty.languages.glossary");
+        collapsible: true;
+        open <=> root.glossary-open;
+        summary: "\{root.data.protected.length}";
+
+        Text {
+            text: I18n.t("kitty.languages.glossaryHint");
+            color: Theme.fg-muted;
+            font-size: Theme.fs-sm;
+            wrap: word-wrap;
+        }
+
+        if root.data.protected.length == 0: Text {
+            text: I18n.t("kitty.languages.nothingKept");
+            color: Theme.fg-dim;
+            font-size: Theme.fs-sm;
+        }
+
+        for word in root.data.protected: HorizontalLayout {
+            alignment: start;
+            KittyWord {
+                word: word;
+                enabled: root.idle;
+                clicked => { root.glossary(word, "ignore"); }
+            }
+        }
+
+        HorizontalLayout {
+            spacing: 8px;
+            field := KittyWordField {
+                enabled: root.idle;
+                kept(term) => { root.glossary(term, "protect"); }
+            }
+            KittyAction {
+                label: I18n.t("kitty.languages.keep");
+                glyph: Glyph.plus;
+                enabled: root.idle;
+                clicked => { field.keep(); }
+            }
+        }
+
+        if root.data.ignored.length > 0: Text {
+            text: I18n.t("kitty.languages.translatedNormally");
+            color: Theme.fg-muted;
+            font-size: Theme.fs-sm;
+        }
+
+        for word in root.data.ignored: HorizontalLayout {
+            alignment: start;
+            KittyWord {
+                word: word;
+                tip: I18n.t("kitty.languages.autoTip");
+                enabled: root.idle;
+                clicked => { root.glossary(word, "auto"); }
+            }
+        }
+    }
+
+    if root.data.model-state > 0: VerticalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        padding-top: 8px;
+        spacing: 6px;
+
+        Text {
+            text: root.data.model-state == 1 ? I18n.t1("kitty.languages.translatingWith", root.data.model)
+                : root.data.model-state == 2 ? I18n.t("kitty.languages.qwenInstalled")
+                : I18n.t1("kitty.languages.suggest", root.data.model);
+            color: Theme.fg-muted;
+            font-size: Theme.fs-sm;
+            wrap: word-wrap;
+        }
+
+        HorizontalLayout {
+            alignment: start;
+            KittyAction {
+                ghost: true;
+                label: root.data.model-state == 1 ? I18n.t("kitty.languages.useClipping")
+                    : root.data.model-state == 2 ? I18n.t("kitty.languages.useIt")
+                    : root.data.installing ? I18n.t("kitty.languages.installing")
+                    : I18n.t("kitty.languages.install");
+                enabled: root.idle && !root.data.installing;
+                clicked => {
+                    root.model(root.data.model-state == 1 ? "clipping"
+                        : root.data.model-state == 2 ? "use"
+                        : "install");
+                }
+            }
+        }
+    }
+}
+
+/// The page's foot: what went wrong, how far a make is, what it added, and
+/// Make. Clips Kitty: pinned under the scrolling page by the media pane, so
+/// Make is always whole on screen however long the list is (the page's
+/// scroll height left it cut off at the bottom).
+export component KittyLanguagesFooter inherits VerticalLayout {
+    in property <KittyLangsData> data;
+
+    callback make();
+    callback try-again();
+
+    property <bool> idle: !root.data.busy;
+    property <string> make-tip: !root.data.ready ? root.data.ready-text
+        : !root.data.has-new ? I18n.t("kitty.languages.pickOne")
+        : "";
+
+    Rectangle {
+        height: 1px;
+        background: Theme.line;
+    }
+
+    VerticalLayout {
+        padding: 14px;
+        spacing: 10px;
+
+        if root.data.error != "": VerticalLayout {
+            spacing: 6px;
+            Rectangle {
+                border-radius: Theme.r;
+                background: Theme.danger-soft;
+
+                HorizontalLayout {
+                    padding: 10px;
+                    spacing: 8px;
+
+                    VerticalLayout {
+                        alignment: start;
+                        Icon { glyph: Glyph.alert; size: 13px; tint: Theme.danger; }
+                    }
+
+                    Text {
+                        horizontal-stretch: 1;
+                        text: root.data.error;
+                        color: Theme.danger;
+                        font-size: Theme.fs-sm;
+                        wrap: word-wrap;
+                        accessible-role: AccessibleRole.text;
+                        accessible-label: self.text;
+                    }
+                }
+            }
+            if root.data.retry: HorizontalLayout {
+                alignment: start;
+                KittyAction {
+                    label: I18n.t("kitty.languages.tryAgain");
+                    glyph: Glyph.reset;
+                    enabled: root.idle;
+                    clicked => { root.try-again(); }
+                }
+            }
+        }
+
+        if root.data.busy: VerticalLayout {
+            spacing: 8px;
+
+            Text {
+                text: root.data.asking || root.data.status == "" ? I18n.t("kitty.languages.asking") : root.data.status;
+                color: Theme.fg;
+                font-size: Theme.fs;
+                wrap: word-wrap;
+                accessible-role: AccessibleRole.text;
+                accessible-label: self.text;
+            }
+
+            // A real bar when the app says how far; else a creep that never
+            // claims to be done.
+            Progress {
+                value: root.data.fraction >= 0 ? root.data.fraction : 0;
+                ceiling: root.data.fraction >= 0 ? root.data.fraction : 0.9;
+                step: root.data.fraction >= 0 ? 0ms : 120s;
+                live: true;
+            }
+        }
+
+        if root.data.added != "" && !root.data.busy: Text {
+            text: I18n.t1("kitty.languages.added", root.data.added);
+            color: Theme.fg;
+            font-size: Theme.fs;
+            wrap: word-wrap;
+            accessible-role: AccessibleRole.text;
+            accessible-label: self.text;
+        }
+
+        KittyAction {
+            block: true;
+            primary: true;
+            large: true;
+            glyph: Glyph.text-mark;
+            label: root.data.busy ? I18n.t("kitty.languages.making") : I18n.t("kitty.languages.make");
+            enabled: root.idle && root.data.ready && root.data.has-new && !root.data.loading;
+            tip: root.make-tip;
+            clicked => { root.make(); }
+        }
+    }
+}

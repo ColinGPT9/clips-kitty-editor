@@ -395,8 +395,9 @@ impl slint::winit_030::winit::raw_window_handle::HasDisplayHandle for DialogOwne
 }
 
 /// The version of the `host.*` methods: 2 since `host.state` and
-/// `host.open_project`.
-pub const HOST_API: u32 = 2;
+/// `host.open_project`; 3 since `host.state`'s `asks` and `features` and
+/// `host.languages` (Clips Kitty's Other languages page, kitty_langs.rs).
+pub const HOST_API: u32 = 3;
 
 /// How many ended exports `host.state` keeps.
 const EXPORTS_KEPT: usize = 20;
@@ -694,6 +695,32 @@ fn same_folder(one: &str, other: &str) -> bool {
     }
 }
 
+/// The open project's folder as the host spelled it, for the asks of the
+/// Other languages page (kitty_langs.rs); `None` on the empty screen.
+pub(crate) fn open_folder() -> Option<String> {
+    let told = told();
+    told.seen
+        .project
+        .as_ref()
+        .map(|(path, _)| as_given(told.given.as_deref(), path))
+}
+
+/// Whether `folder` names the open project: the one on screen, or the one
+/// the host last opened. For `host.languages`, which is refused for any
+/// other folder.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn is_open_folder(folder: &str) -> bool {
+    let told = told();
+    told.seen
+        .project
+        .as_ref()
+        .is_some_and(|(path, _)| same_folder(folder, path))
+        || told
+            .given
+            .as_deref()
+            .is_some_and(|given| same_folder(folder, given))
+}
+
 /// `path` as the host spelled it, when it is the folder the host named.
 fn as_given(given: Option<&str>, path: &str) -> String {
     match given {
@@ -746,10 +773,16 @@ fn state(
     (software, adapter, backend): (bool, String, String),
 ) -> serde_json::Value {
     use serde_json::json;
+    // Read before `told` is taken: the page's state is never held while
+    // `told` is waited for, so the two locks are always taken this way
+    // round.
+    let asks = crate::kitty_langs::state_asks();
     let told = told();
     let saving = SAVES.load(Ordering::SeqCst) > 0;
     json!({
         "hostApi": HOST_API,
+        "features": ["languages"],
+        "asks": asks,
         "version": env!("CARGO_PKG_VERSION"),
         "pid": std::process::id(),
         "visible": visible,
@@ -839,6 +872,9 @@ fn open_project(params: &serde_json::Value) -> Result<serde_json::Value, String>
     match answered.recv_timeout(std::time::Duration::from_secs(60)) {
         Ok(Ok(())) => {
             told().given = Some(path);
+            // Another project: the Other languages page is offered again
+            // only when the host says so for this one.
+            crate::kitty_langs::project_switched();
             Ok(serde_json::json!({}))
         }
         Ok(Err(why)) => Err(why),
@@ -1574,12 +1610,13 @@ mod imp {
                 ))
             }
             "host.open_project" => super::open_project(params),
+            "host.languages" => crate::kitty_langs::host_message(params),
             // Off unless the process started with the test switch: then it
             // falls through to the answer any unknown method gets, word
             // for word.
             "host.input" if super::test_input::on() => super::test_input::call(params),
             other => Err(format!(
-                "{other} is not a host method: host.set_bounds, host.set_visible, host.focus, host.blur, host.close, host.info, host.state or host.open_project"
+                "{other} is not a host method: host.set_bounds, host.set_visible, host.focus, host.blur, host.close, host.info, host.state, host.open_project or host.languages"
             )),
         }
     }
@@ -2169,11 +2206,13 @@ mod tests {
         let empty = state(false, false, graphics());
         for key in [
             "hostApi", "version", "pid", "visible", "focused", "graphics", "project", "export",
-            "exports",
+            "exports", "features", "asks",
         ] {
             assert!(empty.get(key).is_some(), "{key} is missing");
         }
-        assert_eq!(empty["hostApi"], 2);
+        assert_eq!(empty["hostApi"], 3);
+        assert_eq!(empty["features"], serde_json::json!(["languages"]));
+        assert!(empty["asks"].is_array());
         assert!(empty["project"].is_null());
         assert_eq!(empty["export"]["running"], false);
         assert_eq!(empty["export"]["fraction"], 0.0);

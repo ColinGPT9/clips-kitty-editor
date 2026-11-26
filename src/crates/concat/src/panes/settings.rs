@@ -276,11 +276,19 @@ impl SettingsPane {
     pub fn update(&mut self, msg: SettingsMsg, studio: &mut Studio) {
         match msg {
             SettingsMsg::Restore => {
+                // Clips Kitty: no remembered locale is the one the
+                // interface is in (English), which is no longer row 0 once
+                // the list is in the order of its labels.
+                let chosen = studio.prefs.locale.clone().unwrap_or_else(i18n::current);
                 self.language = studio
                     .languages
                     .iter()
-                    .position(|language| {
-                        Some(language.code.as_str()) == studio.prefs.locale.as_deref()
+                    .position(|language| language.code == chosen)
+                    .or_else(|| {
+                        studio
+                            .languages
+                            .iter()
+                            .position(|language| language.code == i18n::ENGLISH)
                     })
                     .unwrap_or(0);
                 self.playhead_stops = studio.prefs.playhead_stops_at_end;
@@ -362,6 +370,16 @@ impl SettingsPane {
                     // on their way through `t`, the tree's through
                     // `I18n.lang`.
                     i18n::select(&language.code, &studio.host.dirs);
+                    // Clips Kitty: the list is relabelled in the new
+                    // language and reordered by those labels, so the
+                    // chosen row is found again by its code (PATCHES.md,
+                    // section 13).
+                    studio.languages = i18n::languages(&studio.host.dirs);
+                    self.language = studio
+                        .languages
+                        .iter()
+                        .position(|held| held.code == language.code)
+                        .unwrap_or(0);
                 }
                 studio.prefs.save(&studio.host.dirs);
             }

@@ -42,10 +42,14 @@ use concat_host::AppDirs;
 pub struct Language {
     /// The locale's code, and the name of its file: "de", "pt-BR", ...
     pub code: String,
-    /// The language's name for itself, as Settings lists it: whoever is
-    /// stranded in a language they cannot read must still recognise their
-    /// own.
+    /// The language's name for itself: whoever is stranded in a language
+    /// they cannot read must still recognise their own.
     pub name: String,
+    /// Clips Kitty: what Settings lists, the name in the interface's
+    /// language then the own name (`language_names::label`), so it is
+    /// recognisable both to the reader of the language on screen and to
+    /// its own speaker.
+    pub label: String,
 }
 
 /// The code the interface starts in, and the language of the keys.
@@ -141,13 +145,19 @@ pub fn user_dir(dirs: &AppDirs) -> std::path::PathBuf {
     dirs.config.join("locales")
 }
 
-/// Every language on offer: English, then the shipped locales, then any
-/// the machine adds, each once, by code. A machine's file for a shipped
-/// code renames it if its `_` entry says so.
+/// Every language on offer: the shipped locales, then any the machine
+/// adds, each once, by code. A machine's file for a shipped code renames
+/// it if its `_` entry says so.
+///
+/// Clips Kitty: each is labelled in the language the interface is in now,
+/// then by its own name (`language_names`), and the shipped ones are in
+/// the order of those labels; the machine's own come after, by code. Ask
+/// again after [`select`]: the labels and the order change with it.
 pub fn languages(dirs: &AppDirs) -> Vec<Language> {
     let mut out: Vec<Language> = vec![Language {
         code: ENGLISH.to_owned(),
         name: "English".to_owned(),
+        label: String::new(),
     }];
     for (code, text) in BUILT_IN {
         if code == ENGLISH {
@@ -157,6 +167,7 @@ pub fn languages(dirs: &AppDirs) -> Vec<Language> {
             out.push(Language {
                 code: code.to_owned(),
                 name,
+                label: String::new(),
             });
         }
     }
@@ -191,13 +202,24 @@ pub fn languages(dirs: &AppDirs) -> Vec<Language> {
                     } else {
                         name
                     },
+                    label: String::new(),
                 }),
             }
         }
     }
     added.sort_by(|a, b| a.code.cmp(&b.code));
-    out.extend(added);
-    out
+    let ui = current();
+    let codes: Vec<&str> = out.iter().map(|language| language.code.as_str()).collect();
+    let order = crate::language_names::order(&ui, &codes);
+    let mut sorted: Vec<Language> = order
+        .iter()
+        .filter_map(|code| out.iter().find(|language| &language.code == code).cloned())
+        .collect();
+    sorted.extend(added);
+    for language in &mut sorted {
+        language.label = crate::language_names::label_with_own(&ui, &language.code, &language.name);
+    }
+    sorted
 }
 
 /// Makes `code` the interface's language: the shipped locale of that code,
@@ -251,6 +273,13 @@ pub fn current() -> String {
 pub fn t(key: &str) -> String {
     if let Some(line) = concat_host::brand::line_for(key) {
         return line.to_owned();
+    }
+    // Clips Kitty: the fork's own lines, from its own locale set
+    // (kitty_i18n.rs; PATCHES.md, section 12), so upstream's files stay
+    // word for word.
+    if key.starts_with("kitty.") {
+        let line = crate::kitty_i18n::line(&current(), key).unwrap_or_else(|| key.to_owned());
+        return concat_host::brand::branded(&line);
     }
     translated(key)
         .or_else(|| english().by_key.get(key).cloned())
@@ -434,6 +463,53 @@ mod tests {
         select("de", &dirs);
         assert_eq!(t("common.settings"), "Optionen");
         assert_eq!(t("common.export"), "Ausgabe");
+        select(ENGLISH, &dirs);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Clips Kitty: Settings names each language in the interface's
+    /// language, then by its own name, in the order of those names, and
+    /// follows a change of language (PATCHES.md, section 13).
+    #[test]
+    fn settings_names_each_language_in_the_interface_language_then_its_own() {
+        let _language = language();
+        let root = std::env::temp_dir().join(format!("concat-i18n-n-{}", std::process::id()));
+        let dirs = AppDirs::under(&root);
+        let bare = |text: &str| -> String {
+            text.chars()
+                .filter(|c| *c != crate::language_names::FSI && *c != crate::language_names::PDI)
+                .collect()
+        };
+        let label = |list: &[Language], code: &str| -> String {
+            bare(&list.iter().find(|l| l.code == code).expect("listed").label)
+        };
+        for ui in ["en", "es", "zh-Hans", "ar"] {
+            select(ui, &dirs);
+            let list = languages(&dirs);
+            let mut codes: Vec<&str> = list.iter().map(|l| l.code.as_str()).collect();
+            codes.sort();
+            let mut shipped: Vec<&str> = BUILT_IN.iter().map(|(code, _)| *code).collect();
+            shipped.sort();
+            assert_eq!(codes, shipped, "{ui}: every shipped locale, once");
+            let order = crate::language_names::order(
+                ui,
+                &list.iter().map(|l| l.code.as_str()).collect::<Vec<_>>(),
+            );
+            let listed: Vec<String> = list.iter().map(|l| l.code.clone()).collect();
+            assert_eq!(listed, order, "{ui}: in the order of the shown names");
+        }
+        select("en", &dirs);
+        let list = languages(&dirs);
+        assert_eq!(label(&list, "en"), "English");
+        assert_eq!(label(&list, "zh-Hans"), "Simplified Chinese (简体中文)");
+        assert_eq!(label(&list, "es"), "Spanish (Español)");
+        select("es", &dirs);
+        let list = languages(&dirs);
+        assert_eq!(label(&list, "en"), "Inglés (English)");
+        assert_eq!(label(&list, "es"), "Español");
+        assert_eq!(label(&list, "zh-Hans"), "Chino simplificado (简体中文)");
+        select("zh-Hans", &dirs);
+        assert_eq!(label(&languages(&dirs), "en"), "英语 (English)");
         select(ENGLISH, &dirs);
         let _ = std::fs::remove_dir_all(&root);
     }

@@ -26,7 +26,8 @@ use concat_speech::JobStage;
 use concat_speech::transcribe::Segment;
 
 use crate::host::{on_ui_in_project, spawn_long_in_project};
-use crate::i18n::{t, tf};
+use crate::i18n::{self, t, tf};
+use crate::language_names;
 use crate::panes::Msg;
 use crate::panes::pace::{Pace, Stage, Timings};
 use crate::panes::settings::installed;
@@ -61,7 +62,8 @@ pub enum CaptionsMsg {
     TextEdited(String),
     ModelChanged(i32),
     /// Row in the language list: 0 is "Auto-detect", then
-    /// [`concat_speech::transcribe::LANGUAGES`] in its order.
+    /// [`concat_speech::transcribe::LANGUAGES`] in the order of their names
+    /// in the interface's language (`language_codes`).
     LanguageChanged(i32),
     PlacementChanged(i32),
     SizeChanged(i32),
@@ -649,21 +651,27 @@ impl CaptionsPane {
     }
 
     /// The sheet's language list: "Auto-detect", then every language
-    /// whisper knows by its own name. An English-only model hears English
-    /// and nothing else, so its list is English alone, and is not a choice.
-    /// Empty while the sheet is closed, which is most of the time.
+    /// whisper knows. An English-only model hears English and nothing
+    /// else, so its list is English alone, and is not a choice. Empty
+    /// while the sheet is closed, which is most of the time.
+    ///
+    /// Clips Kitty: each language is named in the interface's language,
+    /// then by its own name, in the order of those names (PATCHES.md,
+    /// section 13). Worked out on each publish, so it follows a change of
+    /// the interface's language at once.
     pub fn language_rows(&self, studio: &Studio) -> Vec<slint::SharedString> {
         if !self.open && !self.shown {
             return Vec::new();
         }
         if self.english_only(studio) {
-            return vec![ENGLISH.into()];
+            return vec![language_names::label(&i18n::current(), ENGLISH).into()];
         }
+        let ui = i18n::current();
         std::iter::once(t("captions.autoDetect").into())
             .chain(
-                concat_speech::transcribe::LANGUAGES
+                language_codes(&ui)
                     .iter()
-                    .map(|(_, name)| (*name).into()),
+                    .map(|code| language_names::label(&ui, code).into()),
             )
             .collect()
     }
@@ -716,16 +724,27 @@ impl CaptionsPane {
     }
 }
 
-/// English, as the language list names it.
-const ENGLISH: &str = "English";
+/// English's code: an English-only model's one language.
+const ENGLISH: &str = "en";
+
+/// Clips Kitty: whisper's languages in the order the list shows them in
+/// interface language `ui`: by their names in it.
+fn language_codes(ui: &str) -> Vec<String> {
+    let codes: Vec<&str> = concat_speech::transcribe::LANGUAGES
+        .iter()
+        .map(|(code, _)| *code)
+        .collect();
+    language_names::order(ui, &codes)
+}
 
 /// The language list's row for `code`: 0, "Auto-detect", for none and
-/// for a code the list does not have.
+/// for a code the list does not have. In the interface's language now,
+/// the order the list was published in.
 fn language_row(code: Option<&str>) -> usize {
     code.and_then(|code| {
-        concat_speech::transcribe::LANGUAGES
+        language_codes(&i18n::current())
             .iter()
-            .position(|(known, _)| *known == code)
+            .position(|known| known == code)
     })
     .map_or(0, |index| index + 1)
 }
@@ -736,8 +755,7 @@ fn language_at(index: i32) -> Option<String> {
     usize::try_from(index)
         .ok()
         .and_then(|row| row.checked_sub(1))
-        .and_then(|row| concat_speech::transcribe::LANGUAGES.get(row))
-        .map(|(code, _)| (*code).to_owned())
+        .and_then(|row| language_codes(&i18n::current()).get(row).cloned())
 }
 
 /// Imported cues keep the file's timing, including captions shorter than
@@ -1119,21 +1137,45 @@ mod tests {
     }
 
     /// Row 0 is "Auto-detect", and a language's row reads back as the
-    /// same language; a code the list lacks, or a row past it, is heard.
+    /// same language, in whatever language the interface is in; a code the
+    /// list lacks, or a row past it, is heard. Clips Kitty: a row is named
+    /// in the interface's language, then by its own name.
     #[test]
     fn a_language_row_reads_back_as_its_code() {
-        assert_eq!(super::language_row(None), 0);
-        assert_eq!(super::language_row(Some("klingon")), 0);
-        assert_eq!(super::language_at(0), None);
-        assert_eq!(super::language_at(-1), None);
-        assert_eq!(super::language_at(100_000), None);
+        let _language = crate::i18n::language_lock();
+        let root = std::env::temp_dir().join(format!("concat-captions-l-{}", std::process::id()));
+        let dirs = concat_host::AppDirs::under(&root);
+        for ui in ["en", "es", "ar", "zh-Hans"] {
+            crate::i18n::select(ui, &dirs);
+            assert_eq!(super::language_row(None), 0);
+            assert_eq!(super::language_row(Some("klingon")), 0);
+            assert_eq!(super::language_at(0), None);
+            assert_eq!(super::language_at(-1), None);
+            assert_eq!(super::language_at(100_000), None);
+            for (code, _) in concat_speech::transcribe::LANGUAGES {
+                let row = super::language_row(Some(*code));
+                assert!(row > 0, "{code} in {ui}");
+                assert_eq!(super::language_at(row as i32).as_deref(), Some(*code));
+            }
+        }
+        crate::i18n::select("en", &dirs);
         let row = super::language_row(Some("id"));
-        assert!(row > 0);
-        assert_eq!(super::language_at(row as i32).as_deref(), Some("id"));
         assert_eq!(
-            concat_speech::transcribe::LANGUAGES[row - 1].1,
-            "Bahasa Indonesia"
+            crate::language_names::plain_label("en", "id"),
+            "Indonesian (Indonesia)"
         );
+        // In English the list runs by the English names.
+        let codes = super::language_codes("en");
+        assert_eq!(codes[row - 1], "id");
+        assert_eq!(codes[0], "af");
+        crate::i18n::select("es", &dirs);
+        assert_eq!(super::language_codes("es")[0], "af");
+        assert_eq!(
+            crate::language_names::plain_label("es", "en"),
+            "Inglés (English)"
+        );
+        crate::i18n::select("en", &dirs);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

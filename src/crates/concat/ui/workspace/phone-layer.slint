@@ -165,7 +165,7 @@ export component PhonePicker inherits Rectangle {
     background: transparent;
 
     accessible-role: combobox;
-    accessible-label: I18n.t("phonePreview.label");
+    accessible-label: I18n.t("kitty.phone.label");
     accessible-description: root.tip;
     accessible-value: root.current >= 0 && root.current < root.options.length ? root.options[root.current] : "";
     accessible-enabled: root.allowed;
