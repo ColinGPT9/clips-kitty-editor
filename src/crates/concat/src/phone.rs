@@ -648,7 +648,7 @@ pub fn mirror_path(data: &str, size: f64) -> Option<String> {
         }
         if byte.is_ascii_alphabetic() && byte != b'e' && byte != b'E' {
             let letter = byte as char;
-            if letter.to_ascii_uppercase() != 'Z' && arity(letter.to_ascii_uppercase()) == 0 {
+            if !letter.eq_ignore_ascii_case(&'Z') && arity(letter.to_ascii_uppercase()) == 0 {
                 return None;
             }
             command = Some(letter);

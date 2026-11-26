@@ -489,7 +489,7 @@ look diff), `links_tests.rs` (ours), and small hooks: `commands/mod.rs`
 `follow_main` (skips held lanes), `commands/properties.rs` `MatchClip`
 (keeps the target's links).
 
-## 11. Phone preview
+## 13. Phone preview
 
 Clips Kitty's own Phone preview: in the preview's tray, a picker (Phone
 preview off, TikTok, Instagram Reels, YouTube Shorts) draws that app's

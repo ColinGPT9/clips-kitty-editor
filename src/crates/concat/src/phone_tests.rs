@@ -60,7 +60,7 @@ fn source(relative: &str) -> String {
         .replace("\r\n", "\n")
 }
 
-/// 1. The three apps, in the file's order, with their safe zones as exact
+/// Check 1: The three apps, in the file's order, with their safe zones as exact
 /// fractions of the frame.
 #[test]
 fn the_fixture_gives_three_apps_with_exact_areas() {
@@ -144,7 +144,7 @@ fn a_word_is_placed_by_its_baseline() {
     assert_eq!(avatar.border, (4.0 / 1080.0) as f32);
 }
 
-/// 2. A file that cannot be used is no data, never a failure; one app that
+/// Check 2: A file that cannot be used is no data, never a failure; one app that
 /// does not hold together is dropped and the rest kept; what this build
 /// does not know is skipped or ignored.
 #[test]
@@ -203,7 +203,7 @@ fn a_bad_file_is_no_data_and_a_bad_part_is_dropped() {
     }
 }
 
-/// 3. A mirrored icon: twice is the original, x becomes 24 - x, and a
+/// Check 3: A mirrored icon: twice is the original, x becomes 24 - x, and a
 /// circle is two arcs.
 #[test]
 fn a_mirrored_path_mirrors_and_a_circle_is_two_arcs() {
@@ -255,7 +255,7 @@ fn a_mirrored_path_mirrors_and_a_circle_is_two_arcs() {
     );
 }
 
-/// 4. Only a 9:16 output.
+/// Check 4: Only a 9:16 output.
 #[test]
 fn only_a_tall_frame_is_tall() {
     assert!(is_tall((1080, 1920)));
@@ -266,7 +266,7 @@ fn only_a_tall_frame_is_tall() {
     assert!(!is_tall((1080, 0)));
 }
 
-/// 5. His pick wins; until he has picked, the project's hint; nothing on a
+/// Check 5: His pick wins; until he has picked, the project's hint; nothing on a
 /// frame that is not 9:16 or without data.
 #[test]
 fn the_shown_app_is_resolved() {
@@ -303,7 +303,7 @@ fn the_shown_app_is_resolved() {
     );
 }
 
-/// 6. What is under TikTok's interface.
+/// Check 6: What is under TikTok's interface.
 #[test]
 fn what_runs_under_the_app_is_named() {
     let tiktok = area("tiktok");
@@ -491,7 +491,7 @@ fn the_picker_says_what_and_why() {
     assert!(off.allowed);
 }
 
-/// 7. With an app shown its safe zone joins the frame's own snap lines;
+/// Check 7: With an app shown its safe zone joins the frame's own snap lines;
 /// without one the lines are the frame's alone.
 #[test]
 fn the_safe_zone_joins_the_snap_lines() {
@@ -542,7 +542,7 @@ fn a_pick_touches_only_the_settings() {
     }
 }
 
-/// 9. The drawing takes no input and sits inside the stage, under the
+/// Check 9: The drawing takes no input and sits inside the stage, under the
 /// overlay's grips; the picker is in the tray.
 #[test]
 fn the_drawing_takes_no_press() {
@@ -577,7 +577,7 @@ fn the_drawing_takes_no_press() {
     assert!(picker < ratio);
 }
 
-/// 10. Nothing that draws a frame - the engine, the export, the saved
+/// Check 10: Nothing that draws a frame - the engine, the export, the saved
 /// frame, the thumbnails - knows the Phone preview: it is the window's.
 #[test]
 fn nothing_outside_the_window_knows_the_phone_layer() {
