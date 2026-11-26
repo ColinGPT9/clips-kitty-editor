@@ -11,7 +11,10 @@ import { NumberField } from "../primitives/number-field.slint";
 import { Select } from "../primitives/select.slint";
 import { Pane, PaneHeader } from "pane.slint";
 import { PaneKind, PaneSwitcher } from "pane-switcher.slint";
-import { ClipKind, StageGuideData, StageItemData } from "../timeline/model.slint";
+import {
+    ClipKind, PhoneLookData, PhoneShapeData, StageGuideData, StageItemData,
+} from "../timeline/model.slint";
+import { PhoneLayer, PhonePicker, UnderOutline } from "phone-layer.slint";
 import { ContextMenu, MenuMetrics, MenuRow } from "../primitives/context-menu.slint";
 
 // The programme monitor: a header that says what the output is, a stage on a
@@ -702,6 +705,27 @@ component StageOverlay inherits Rectangle {
         guide: guide;
     }
 
+    // Clips Kitty's Phone preview: an amber ring round each picture under
+    // the chosen app's interface, over the snap lines and under the
+    // grips, with what it is under in a tooltip. Rings and tooltips take
+    // no press: the floor below still gets every one.
+    for entry in root.items: Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        if entry.under != "": UnderOutline {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height;
+            item: entry;
+            hovering: floor.has-hover;
+            pointer-x: floor.mouse-x;
+            pointer-y: floor.mouse-y;
+        }
+    }
+
     // The stroke being painted, over everything else: the line the pointer
     // is drawing, translucent so the picture shows through it, in the
     // accent for a brush and in red for a tool that takes away.
@@ -800,6 +824,17 @@ export component PreviewPane inherits Rectangle {
     in property <float> ghost-cy;
     in property <float> ghost-w;
     in property <float> ghost-h;
+
+    /// Clips Kitty's Phone preview; see the Editor global.
+    in property <[string]> phone-options;
+    in property <int> phone-index;
+    in property <bool> phone-allowed;
+    in property <string> phone-tip;
+    in property <bool> phone-warn;
+    in property <bool> phone-shown;
+    in property <[PhoneShapeData]> phone-shapes;
+    in property <PhoneLookData> phone-look;
+    callback phone-picked(index: int);
 
     callback play-toggled();
     /// Absolute, in seconds.
@@ -1128,6 +1163,19 @@ export component PreviewPane inherits Rectangle {
                     source: root.frame;
                     image-fit: contain;
                 }
+
+                // Clips Kitty's Phone preview: the chosen app's interface
+                // over the frame. In the stage, so it is clipped by it and
+                // follows its zoom and pan; under the overlay, so the
+                // grips stay on top and every press goes where it went.
+                if root.phone-shown: PhoneLayer {
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    height: parent.height;
+                    shapes: root.phone-shapes;
+                    look: root.phone-look;
+                }
             }
 
             // The selection, over the stage and the same size as it. A
@@ -1373,6 +1421,20 @@ export component PreviewPane inherits Rectangle {
                     horizontal-stretch: 1;
                     spacing: 6px;
                     alignment: end;
+
+                    // Clips Kitty's Phone preview: which app's interface
+                    // is drawn over the picture, if any.
+                    VerticalLayout {
+                        alignment: center;
+                        PhonePicker {
+                            options: root.phone-options;
+                            current: root.phone-index;
+                            allowed: root.phone-allowed;
+                            tip: root.phone-tip;
+                            warn: root.phone-warn;
+                            picked(index) => { root.phone-picked(index); }
+                        }
+                    }
 
                     VerticalLayout {
                         alignment: center;

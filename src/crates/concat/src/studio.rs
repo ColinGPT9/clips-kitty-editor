@@ -764,6 +764,10 @@ pub struct Models {
     pub clips: Rc<VecModel<ClipData>>,
     pub stage: Rc<VecModel<StageItemData>>,
     pub guides: Rc<VecModel<StageGuideData>>,
+    /// Clips Kitty's Phone preview: the shown app's marks.
+    pub phone_shapes: Rc<VecModel<PhoneShapeData>>,
+    /// And its picker's rows.
+    pub phone_options: Rc<VecModel<SharedString>>,
     pub media: Rc<VecModel<MediaItemData>>,
     pub video_effects: Rc<VecModel<EffectData>>,
     pub audio_effects: Rc<VecModel<EffectData>>,
@@ -878,6 +882,8 @@ impl Models {
             clips: Rc::new(VecModel::default()),
             stage: Rc::new(VecModel::default()),
             guides: Rc::new(VecModel::default()),
+            phone_shapes: Rc::new(VecModel::default()),
+            phone_options: Rc::new(VecModel::default()),
             media: Rc::new(VecModel::default()),
             video_effects: Rc::new(VecModel::default()),
             audio_effects: Rc::new(VecModel::default()),
@@ -1167,6 +1173,9 @@ pub struct Studio {
     pub gesture: Gesture,
     /// The snap lines of a stage move in flight; empty between moves.
     pub stage_guides: Vec<StageGuideData>,
+    /// Clips Kitty's Phone preview: the file Clips Kitty placed, and the
+    /// open project's hint; see src/phone.rs.
+    pub phone: crate::phone::Phone,
     /// Where the inspector should go, and a count that changes every time
     /// something is applied from the library; see `Editor.inspector-jump-token`.
     pub inspector_jump: (i32, &'static str, &'static str),
@@ -3100,6 +3109,7 @@ impl Studio {
     /// read off disk.
     pub fn new(host: Host) -> Self {
         let prefs = Preferences::load(&host.dirs);
+        let phone = crate::phone::Phone::load(&host.dirs.config);
         // The panels where the last session left them, while Settings says
         // to; a saved dock this build cannot read is the default instead.
         // Embedded, the panels start as embed::embedded_dock arranges them
@@ -3203,6 +3213,7 @@ impl Studio {
             divider_press: None,
             gesture: Gesture::None,
             stage_guides: Vec::new(),
+            phone,
             inspector_jump: (0, "", ""),
             media_jump: 0,
             captions_jump: 0,

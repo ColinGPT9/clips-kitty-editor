@@ -38,6 +38,9 @@ export component Select inherits Rectangle {
     /// is fine; a row past its end simply has none.
     in property <[AvatarData]> avatars;
     in property <bool> enabled: true;
+    /// Clips Kitty: a tooltip for a trigger that shows its words, as the
+    /// Phone preview's picker has; empty for none, as before.
+    in property <string> tip;
     /// Rows that are shown and cannot be picked, by index: greyed, and a
     /// press or Enter on one does nothing. Shorter than `options` leaves
     /// the rest pickable.
@@ -267,7 +270,7 @@ export component Select inherits Rectangle {
     // Only where the mark replaced the words. A trigger showing its label is
     // already saying what a tip would say, and the open list says it too.
     Tip {
-        text: root.marked ? root.label : "";
+        text: root.marked ? root.label : root.tip;
         active: trigger.has-hover && root.enabled && !root.open;
     }
 

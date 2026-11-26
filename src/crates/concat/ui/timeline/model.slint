@@ -700,6 +700,11 @@ export struct StageItemData {
     mask-ry: float,
     mask-fx: float,
     mask-fy: float,
+    /// Clips Kitty's Phone preview: what of the chosen phone app's
+    /// interface this picture runs under, as the tooltip says it ("Under
+    /// TikTok's buttons"); empty for nothing, and always empty while no
+    /// app is shown. See src/phone.rs.
+    under: string,
 }
 
 /// One snap guide across the stage while a picture is dragged: the line the
@@ -711,4 +716,62 @@ export struct StageGuideData {
     /// Where the line is, as a fraction of the frame's width (vertical) or
     /// height (horizontal).
     at: float,
+}
+
+/// Clips Kitty's Phone preview: one mark of a phone app's interface drawn
+/// over the stage, already in fractions of the frame (src/phone.rs makes
+/// them from the file Clips Kitty places). Never part of a frame the
+/// engine draws, so never exported.
+export struct PhoneShapeData {
+    /// 0 an icon's path, 1 words, 2 a round chip, 3 a square chip, 4 a pill.
+    kind: int,
+    /// The box, in fractions of the frame's width and height. For words,
+    /// `x` is the leading edge, or the middle when `centred`.
+    x: float,
+    y: float,
+    w: float,
+    h: float,
+    /// An icon's path on a 24-unit box.
+    commands: string,
+    /// The icon is a line, not a filled shape.
+    stroke: bool,
+    /// A chip's ring or border, in fractions of the frame's width.
+    border: float,
+    /// The corners, in fractions of the box's width (a half is round).
+    radius: float,
+    text: string,
+    /// The words' size, in fractions of the frame's height.
+    size: float,
+    weight: int,
+    dim: bool,
+    centred: bool,
+    /// What it is painted in.
+    ink: color,
+}
+
+/// The Phone preview's shading and strength, from the same file.
+export struct PhoneLookData {
+    /// The shade down from the top and the one up from the bottom: where
+    /// each starts and how tall it is, in fractions of the frame's height,
+    /// and its colour at each end.
+    top-y: float,
+    top-h: float,
+    top-from: color,
+    top-to: color,
+    bottom-y: float,
+    bottom-h: float,
+    bottom-from: color,
+    bottom-to: color,
+    /// The marks' strength over the picture.
+    opacity: float,
+    /// A chip's ring.
+    edge: color,
+    /// The words' shadow: how far down, in fractions of the frame's
+    /// height, and how dark.
+    shadow-dy: float,
+    shadow-opacity: float,
+    /// How strong a dimmed word is.
+    dim: float,
+    /// A line icon's stroke, in units of its 24-unit box.
+    icon-stroke: float,
 }

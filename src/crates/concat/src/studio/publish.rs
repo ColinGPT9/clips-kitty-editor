@@ -45,6 +45,7 @@ impl Studio {
             exporting: self.export.phase == crate::ui::ExportPhase::Running,
             fraction: self.export.progress,
             stage: self.export.stage.clone(),
+            phone: self.phone_state(),
         });
     }
 
@@ -381,6 +382,7 @@ impl Studio {
         sync(&models.stage, self.stage_items());
         self.publish_ghost(app);
         sync(&models.guides, self.stage_guides.clone());
+        self.publish_phone(&editor, models);
         let (path, width, erase) = self.stroke_overlay();
         editor.set_stroke_path(path.into());
         editor.set_stroke_width(width);

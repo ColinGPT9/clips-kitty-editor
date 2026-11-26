@@ -16,8 +16,8 @@ import { PaneKind } from "workspace/pane-switcher.slint";
 import { MenuItemData } from "primitives/context-menu.slint";
 import {
     ClipData, ClipField, ClipTextField, DropData, SelectedClipData, SelectedTransitionData,
-    StageGuideData, StageItemData, TimelineTabData, TimelineTool, TrackData,
-    TrackSize,
+    PhoneLookData, PhoneShapeData, StageGuideData, StageItemData, TimelineTabData, TimelineTool,
+    TrackData, TrackSize,
 } from "timeline/model.slint";
 
 // Everything the four editor views read and everything they report, in one
@@ -313,6 +313,30 @@ export global Editor {
     in-out property <float> ghost-cy;
     in-out property <float> ghost-w;
     in-out property <float> ghost-h;
+
+    // ── Clips Kitty: the Phone preview (src/phone.rs) ──
+    //
+    // A phone app's interface over the stage, so a caption, a title or a
+    // webcam is not put under it. Drawn on the stage only: never in a frame
+    // the engine makes, so never in an export or a saved frame.
+    /// The picker's rows: "Phone preview off", then each app the file
+    /// Clips Kitty placed names.
+    in-out property <[string]> phone-options;
+    /// The row shown: 0 while nothing is drawn.
+    in-out property <int> phone-index;
+    /// The picker can be used: the file read and the output is 9:16.
+    in-out property <bool> phone-allowed;
+    /// What the picker's tooltip and its accessible description say: what
+    /// it does and what is under the app, or why it is off.
+    in-out property <string> phone-tip;
+    /// Something on the stage is under the app's interface.
+    in-out property <bool> phone-warn;
+    /// An app is drawn over the stage.
+    in-out property <bool> phone-shown;
+    in-out property <[PhoneShapeData]> phone-shapes;
+    in-out property <PhoneLookData> phone-look;
+    /// A row of the picker was picked.
+    callback phone-picked(index: int);
     /// A press on the stage itself, in fractions of the frame. Rust decides
     /// what it landed on — a picture starts a move, empty stage clears the
     /// selection — the way `clip-pressed` does for the lanes.
