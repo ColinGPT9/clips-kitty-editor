@@ -282,3 +282,36 @@ https://unsplash.com/photos/2v921tlqdXE), used under the Unsplash License. The s
 and is embedded in the app; each card is the effect's own shader run over
 it on the GPU when the app first needs the card (`concat-host`'s
 `cards.rs`).
+
+## OpenShorts (MIT)
+
+Clips Kitty Editor's reframe slide and its faded outside
+(`src/crates/concat/src/studio/reframe.rs` and `studio/ghost.rs`; see
+PATCHES.md, section 11) follow the behaviour of OpenShorts' reframe editor
+(https://github.com/mutonby/openshorts, `ReframeEditor.jsx` and
+`reframe_v2.py`): the outside of the frame dimmed at 65%, a slide clamped
+to the picture's edges, and one position per camera shot in place of its
+tracked path. The code here is written anew in Rust, and is credited under
+OpenShorts' licence:
+
+    MIT License
+
+    Copyright (c) 2024 OpenShorts
+
+    Permission is hereby granted, free of charge, to any person obtaining a copy
+    of this software and associated documentation files (the "Software"), to deal
+    in the Software without restriction, including without limitation the rights
+    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+    copies of the Software, and to permit persons to whom the Software is
+    furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in all
+    copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+    SOFTWARE.

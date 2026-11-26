@@ -865,6 +865,7 @@
   "studio.importMedia": "وارد کردن رسانه…",
   "studio.importedLutsFindThem": "{0} LUT وارد شد؛ آن‌ها را در تنظیمات رنگ › LUTها پیدا کنید",
   "studio.intensity": "شدت",
+  "studio.kittyAutomatic": "Automatic framing",
   "studio.loadedCustomPackagesFrom": "{0} بسته سفارشی از {1} بارگذاری شد",
   "studio.lockTrack": "قفل کردن ترک",
   "studio.lut": "LUT",

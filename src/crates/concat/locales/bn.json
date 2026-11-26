@@ -865,6 +865,7 @@
   "studio.importMedia": "মিডিয়া ইমপোর্ট করুন…",
   "studio.importedLutsFindThem": "{0}টি LUT ইমপোর্ট হয়েছে; অ্যাডজাস্টমেন্ট › LUT সমূহ-এর নিচে দেখুন",
   "studio.intensity": "তীব্রতা",
+  "studio.kittyAutomatic": "Automatic framing",
   "studio.loadedCustomPackagesFrom": "{1} থেকে {0}টি কাস্টম প্যাকেজ লোড হয়েছে",
   "studio.lockTrack": "ট্র্যাক লক করুন",
   "studio.lut": "LUT",

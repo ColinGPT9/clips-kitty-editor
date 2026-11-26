@@ -865,6 +865,7 @@
   "studio.importMedia": "استيراد وسائط…",
   "studio.importedLutsFindThem": "تم استيراد {0} من جداول LUT؛ تجدها ضمن التعديلات › جداول LUT",
   "studio.intensity": "الشدة",
+  "studio.kittyAutomatic": "Automatic framing",
   "studio.loadedCustomPackagesFrom": "تم تحميل {0} من الحزم المخصّصة من {1}",
   "studio.lockTrack": "قفل المسار",
   "studio.lut": "LUT",

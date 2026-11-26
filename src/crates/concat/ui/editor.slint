@@ -303,6 +303,16 @@ export global Editor {
     /// The snap lines live while a picture is being moved on the stage, and
     /// empty otherwise. Rust decides what snapped; the pane only draws it.
     in-out property <[StageGuideData]> stage-guides;
+    /// Clips Kitty: the selected reframed picture's whole source frame,
+    /// drawn faded around the stage where the frame puts it, so what its
+    /// crop leaves out can be seen; its centre and size are fractions of
+    /// the frame. Only while `has-ghost`.
+    in-out property <image> ghost;
+    in-out property <bool> has-ghost;
+    in-out property <float> ghost-cx;
+    in-out property <float> ghost-cy;
+    in-out property <float> ghost-w;
+    in-out property <float> ghost-h;
     /// A press on the stage itself, in fractions of the frame. Rust decides
     /// what it landed on — a picture starts a move, empty stage clears the
     /// selection — the way `clip-pressed` does for the lanes.

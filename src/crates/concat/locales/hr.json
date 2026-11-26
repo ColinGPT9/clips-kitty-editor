@@ -865,6 +865,7 @@
   "studio.importMedia": "Uvezi medije…",
   "studio.importedLutsFindThem": "Uvezeno LUT-ova: {0}; naći ćeš ih pod Prilagodbe › LUT-ovi",
   "studio.intensity": "Intenzitet",
+  "studio.kittyAutomatic": "Automatic framing",
   "studio.loadedCustomPackagesFrom": "Učitano {0} prilagođenih paketa iz {1}",
   "studio.lockTrack": "Zaključaj traku",
   "studio.lut": "LUT",

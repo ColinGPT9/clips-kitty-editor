@@ -372,20 +372,33 @@ pub(crate) fn build_timeline(
             let planned = planned_geometry(clip);
             let steadied = StabilizeJob::of(clip);
             if let Some(size) = fitted_size(request, clip, planned.is_some()) {
-                // A stabilized picture is drawn larger by its zoom: decoded
-                // that much larger too, up to the file's own size, so the
-                // zoom costs no sharpness the file had.
-                let size = match (&steadied, clip.media_width, clip.media_height) {
-                    (Some(job), Some(width), Some(height)) if job.zoom() > 1.0 => {
-                        let grow = job
-                            .zoom()
+                // A picture drawn larger - by its scale and stretch, keys
+                // included, or by a stabilization's zoom - is decoded that
+                // much larger too, up to the file's own size, so the
+                // enlargement costs no sharpness the file had. A reframed
+                // 9:16 shot of a 16:9 source is drawn about 3.2 times its
+                // fit, and decoded at its fit it came out soft.
+                let steady = steadied.as_ref().map_or(1.0, |job| job.zoom().max(1.0));
+                let zoom = magnification(clip) * steady;
+                let size = match (clip.media_width, clip.media_height) {
+                    (Some(width), Some(height)) if zoom > 1.0 => {
+                        let grow = zoom
                             .min(f64::from(width) / f64::from(size.0.max(1)))
                             .min(f64::from(height) / f64::from(size.1.max(1)))
                             .max(1.0);
-                        (
+                        let grown = (
                             ((f64::from(size.0) * grow).round() as u32).max(2) & !1,
                             ((f64::from(size.1) * grow).round() as u32).max(2) & !1,
-                        )
+                        );
+                        // Within a rounding of the file's own size is the
+                        // file's own size: 1918 by 1080 from a 1920 by 1080
+                        // file would be one more resample for nothing.
+                        let file = (width.max(2) & !1, height.max(2) & !1);
+                        if grown.0.abs_diff(file.0) <= 2 && grown.1.abs_diff(file.1) <= 2 {
+                            file
+                        } else {
+                            grown
+                        }
                     }
                     _ => size,
                 };
@@ -526,6 +539,23 @@ pub(crate) fn animation_of(keys: &[ExportKey]) -> Option<Animation> {
         volume: Track::new(volume),
     };
     (!animation.is_empty()).then_some(animation)
+}
+
+/// The most the clip is ever drawn over its fitted size: its scale times
+/// its larger stretch, each by the largest key it has. Keys multiply the
+/// clip's own values, so a key's largest value is the most it adds. Never
+/// below one: a picture drawn smaller is decoded at its fit, as before.
+pub(crate) fn magnification(clip: &ExportClip) -> f64 {
+    let most = |property: &str| {
+        let values = clip.animation.iter().filter(|key| key.property == property);
+        let most = values.map(|key| key.value.abs()).fold(f64::NAN, f64::max);
+        if most.is_finite() { most } else { 1.0 }
+    };
+    let scale = clip.scale.abs() * most("scale");
+    let wide = clip.stretch_x.abs() * most("stretchX");
+    let tall = clip.stretch_y.abs() * most("stretchY");
+    // Not a number is one, as `max` has it.
+    (scale * wide.max(tall)).max(1.0)
 }
 
 /// The source's contain-fitted size inside the output frame, or `None` when

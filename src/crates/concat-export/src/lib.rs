@@ -3927,6 +3927,65 @@ mod tests {
         }
     }
 
+    /// A clip drawn larger than its fit - a 16:9 shot filling a 9:16 frame,
+    /// at about 3.2 times - is decoded that much larger, up to the file's
+    /// own size, keys included. Decoded at its fit, 1080 by 608 for a 1080p
+    /// source, a reframed shot was enlarged from a third of its pixels and
+    /// exported soft.
+    #[test]
+    fn a_clip_drawn_larger_is_decoded_larger_up_to_the_file() {
+        let decoded = |scale: f64, keys: Vec<ExportKey>| {
+            let mut footage = clip("video", 0, 0.0, 2.0, 0.0);
+            footage.media_width = Some(1920);
+            footage.media_height = Some(1080);
+            footage.scale = scale;
+            footage.animation = keys;
+            let plan = preview_plan(
+                &[footage],
+                1080,
+                1920,
+                30,
+                1,
+                ColorSpace::default(),
+                [0, 0, 0, 255],
+            );
+            plan.built
+                .decode_sizes
+                .values()
+                .next()
+                .copied()
+                .expect("a size")
+        };
+        assert_eq!(
+            decoded(1.0, Vec::new()),
+            (1080, 608),
+            "at its fit, as before"
+        );
+        assert_eq!(
+            decoded(0.5, Vec::new()),
+            (1080, 608),
+            "smaller is still its fit"
+        );
+        assert_eq!(
+            decoded(3.16, Vec::new()),
+            (1920, 1080),
+            "the file's own size"
+        );
+        let (width, height) = decoded(1.5, Vec::new());
+        assert_eq!((width, height), (1620, 912), "half as large again");
+        let key = |value: f64| ExportKey {
+            property: "scale".into(),
+            at: 0.0,
+            value,
+            ease: [0.0, 0.0, 1.0, 1.0],
+        };
+        assert_eq!(
+            decoded(1.0, vec![key(1.0), key(3.0)]),
+            (1920, 1080),
+            "its largest key counts"
+        );
+    }
+
     /// A transition clip of `kind`, `duration` long from `start`, on `lane`.
     fn transition_clip(kind: &str, start: f64, duration: f64, lane: usize) -> ExportClip {
         ExportClip {

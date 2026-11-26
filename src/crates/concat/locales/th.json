@@ -865,6 +865,7 @@
   "studio.importMedia": "นำเข้าสื่อ…",
   "studio.importedLutsFindThem": "นำเข้า {0} LUT แล้ว ดูได้ที่การปรับแต่ง › LUT ทั้งหมด",
   "studio.intensity": "ความเข้ม",
+  "studio.kittyAutomatic": "Automatic framing",
   "studio.loadedCustomPackagesFrom": "โหลดแพ็กเกจกำหนดเอง {0} รายการจาก {1} แล้ว",
   "studio.lockTrack": "ล็อกแทร็ก",
   "studio.lut": "LUT",

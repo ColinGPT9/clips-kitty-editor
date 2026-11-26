@@ -200,6 +200,12 @@ export component Seat inherits Rectangle {
             see-through: Editor.see-through && !SourcePreview.open;
             stage-items: SourcePreview.open ? [] : Editor.stage-items;
             stage-guides: Editor.stage-guides;
+            ghost: Editor.ghost;
+            has-ghost: Editor.has-ghost && !SourcePreview.open;
+            ghost-cx: Editor.ghost-cx;
+            ghost-cy: Editor.ghost-cy;
+            ghost-w: Editor.ghost-w;
+            ghost-h: Editor.ghost-h;
             stroke-path: Editor.stroke-path;
             stroke-width: Editor.stroke-width;
             stroke-erase: Editor.stroke-erase;

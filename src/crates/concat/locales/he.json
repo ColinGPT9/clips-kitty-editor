@@ -865,6 +865,7 @@
   "studio.importMedia": "ייבוא מדיה…",
   "studio.importedLutsFindThem": "יובאו {0} טבלאות LUT; אפשר למצוא אותן תחת התאמות › טבלאות LUT",
   "studio.intensity": "עוצמה",
+  "studio.kittyAutomatic": "Automatic framing",
   "studio.loadedCustomPackagesFrom": "נטענו {0} חבילות מותאמות מתוך {1}",
   "studio.lockTrack": "נעילת ערוץ",
   "studio.lut": "LUT",

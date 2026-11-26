@@ -282,6 +282,16 @@ impl Studio {
             self.gesture = Gesture::None;
             return;
         }
+        // A reframed picture on its own slides its whole camera shot,
+        // inside the frame's edges (Clips Kitty; see `reframe`).
+        if self.selection.len() == 1
+            && let Some(gesture) = self.reframe_press(&id, x, y)
+        {
+            self.begin_echo();
+            self.stage_guides.clear();
+            self.gesture = gesture;
+            return;
+        }
         let origins: Vec<StageOrigin> = self
             .stage_clips()
             .into_iter()
@@ -306,6 +316,40 @@ impl Studio {
             origins,
             from: (x, y),
         };
+    }
+
+    /// The slide a press on `id` starts when it is a reframed picture: its
+    /// shot's clips on lanes that are not locked, and where it was.
+    fn reframe_press(&self, id: &str, x: f64, y: f64) -> Option<Gesture> {
+        let clip = self.clip(id)?;
+        let tag = reframe::Tag::of(clip)?;
+        if self.locked(&clip.track_id) {
+            return None;
+        }
+        let at = place_in(clip, self.playhead);
+        let footprint = self.footprint(clip);
+        let timeline = self.timeline();
+        let members: Vec<String> = reframe::group(timeline, id)
+            .into_iter()
+            .filter(|member| {
+                timeline
+                    .clip(member)
+                    .is_some_and(|clip| !self.locked(&clip.track_id))
+            })
+            .collect();
+        Some(Gesture::Reframe {
+            primary: id.to_owned(),
+            members,
+            from: (x, y),
+            by: tag.by,
+            axes: tag.axes,
+            offset: (
+                shown(clip, model::KeyProperty::OffsetX, at),
+                shown(clip, model::KeyProperty::OffsetY, at),
+            ),
+            crop: clip.crop,
+            extent: (footprint.w, footprint.h),
+        })
     }
 
     /// Where a picture's bounds pull to on one axis. Every candidate is a
@@ -549,6 +593,48 @@ impl Studio {
                     }
                 }
             }
+            Gesture::Reframe {
+                members,
+                from,
+                by,
+                axes,
+                offset,
+                crop,
+                extent,
+                ..
+            } => {
+                // No snapping: a shot slides freely between the source's
+                // edges, as in OpenShorts.
+                let delta = (
+                    if axes.x { x - from.0 } else { 0.0 },
+                    if axes.y { y - from.1 } else { 0.0 },
+                );
+                match by {
+                    reframe::By::Offset => {
+                        let held_x = axes
+                            .x
+                            .then(|| reframe::slide_offset(offset.0, delta.0, extent.0));
+                        let held_y = axes
+                            .y
+                            .then(|| reframe::slide_offset(offset.1, delta.1, extent.1));
+                        for member in members {
+                            if let Some(clip) = self.echo_clip_mut(member) {
+                                reframe::hold_offset(clip, held_x, held_y);
+                            }
+                        }
+                    }
+                    reframe::By::Crop => {
+                        if let Some(origin) = *crop {
+                            let next = reframe::slide_crop(origin, delta, *extent, *axes);
+                            for member in members {
+                                if let Some(clip) = self.echo_clip_mut(member) {
+                                    clip.crop = Some(next);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             Gesture::StageScale {
                 clip,
                 scale,
@@ -778,6 +864,36 @@ impl Studio {
             .then(|| self.stroke_overlay())
             .filter(|(path, _, _)| !path.is_empty());
         let gesture = std::mem::replace(&mut self.gesture, Gesture::None);
+        if let Gesture::Reframe {
+            primary, members, ..
+        } = &gesture
+        {
+            // The whole shot as one step: placement, the keys it lost and
+            // the crop, for every clip of it.
+            let Some(echo) = self.echo.take() else {
+                return;
+            };
+            let mut commands = self
+                .session
+                .as_ref()
+                .map(|session| reframe::release(session.project(), &echo, members))
+                .unwrap_or_default();
+            log::debug!(
+                "reframe: slid the shot of {primary} ({} clips, {} edits)",
+                members.len(),
+                commands.len()
+            );
+            match commands.len() {
+                0 => self.request_preview(),
+                1 => {
+                    self.apply(commands.remove(0));
+                }
+                _ => {
+                    self.apply(Command::Batch { commands });
+                }
+            }
+            return;
+        }
         let touched: Vec<String> = match gesture {
             Gesture::StageMove { origins, .. } => {
                 origins.into_iter().map(|origin| origin.clip).collect()

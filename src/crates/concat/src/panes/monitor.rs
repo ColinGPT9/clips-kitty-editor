@@ -221,6 +221,11 @@ impl MonitorPane {
                     self.cadence.report(fps);
                 }
                 self.show(result, spec, studio);
+                // A paused frame: the faded outside of a reframed picture
+                // follows it (Clips Kitty; see `studio::ghost`).
+                if !studio.playing {
+                    studio.refresh_ghost();
+                }
                 if self.wanted {
                     self.request(studio, Lane::Main);
                 } else if self.inexact {
