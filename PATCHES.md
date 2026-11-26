@@ -482,11 +482,39 @@ captions so they share one look, the way a phone editor's captions do.
   partner is edited once, not twice.
 - **Copies are not linked.** Paste and Duplicate (`MatchClip`) keep the
   target's own links, so a pasted piece does not join its source's column.
+- **Captions follow the column.** When a linked edit changes a column's
+  time, the captions over it follow in the same undo step, the way a phone
+  editor's auto captions follow their clip. Captions are the titles with a
+  look link (the app writes one on every caption, never on the hook or the
+  watermark). The column's main-lane piece gives the times:
+  - delete (plain or ripple): a caption wholly inside the deleted span goes,
+    one partly inside is trimmed to what is left outside it (the longer
+    side when it runs across the whole span), and a ripple pulls the ones
+    after back by what went;
+  - speed or a speed curve: the captions over the piece are retimed by the
+    same factor (old length over new), and the ones after shift when the
+    lane behind moved (a ripple, or a slower piece pushing the next one);
+  - trim: what came off either edge is cut as a delete is, and what a
+    magnetic trim put back pushes the captions after it along;
+  - move: a caption that starts over the piece goes with it (cut at the
+    piece's end), one that runs into it keeps the part before it, and a
+    caption left where the piece now lands is cleared like a delete.
+  Captions outside the edited range move only by a ripple. They are held
+  from the main lane's linkage during the edit, so none moves twice. A
+  caption selected with the piece (or a whole-column razor's caption
+  pieces) is not handed to the delete: its lane follows the column like
+  the others, and the selected captions go after it is placed, in the
+  same undo step. Handing them over would close their lane by the
+  delete's ripple and then again by the main lane's linkage. With linkage
+  off, or on clips without a time link, captions behave exactly as before.
+  A split never cuts captions (a whole-column razor already includes
+  them).
 
 Files: `concat-project/src/links.rs` (ours: keys, expansion, split relink,
 look diff), `links_tests.rs` (ours), and small hooks: `commands/mod.rs`
 `apply` (the expansion, and the batch's naming), `commands/clips.rs`
-`follow_main` (skips held lanes), `commands/properties.rs` `MatchClip`
+`follow_main` (skips held lanes and the captions a linked edit places
+itself), `commands/properties.rs` `MatchClip`
 (keeps the target's links).
 
 ## Updating from Concat

@@ -707,3 +707,369 @@ fn with_linkage_off_the_sections_still_follow_and_the_captions_stay() {
     assert!(has(&editor, &caption(1)));
     close(get(&editor, &caption(2)).start, 4.5, "caption 2 stays");
 }
+
+// Captions follow the column.
+
+const HOOK: &str = "T6";
+const HOOK_ID: &str = "c299";
+
+/// The linked fixture with look-linked captions at `spans` instead (ids
+/// c200, c201, ...), and an unlinked hook title over the whole clip on its
+/// own lane, as the app writes them.
+fn captioned(spans: &[(f64, f64)]) -> Editor {
+    let editor = fixture(true, true);
+    let mut project = editor.project().clone();
+    let timeline = project.active_mut();
+    let template = timeline.clip(&caption(0)).unwrap().clone();
+    timeline.clips.retain(|clip| clip.track_id != CAPTIONS);
+    for (index, &(start, end)) in spans.iter().enumerate() {
+        let mut clip = template.clone();
+        clip.id = caption(index);
+        clip.start = start;
+        clip.duration = end - start;
+        if let Some(text) = clip.text.as_mut() {
+            text.content = format!("words {index}");
+        }
+        timeline.clips.push(Arc::new(clip));
+    }
+    timeline.tracks.push(Track {
+        id: HOOK.to_owned(),
+        ..Track::default()
+    });
+    let mut hook = Clip::blank(HOOK_ID, HOOK, ClipKind::Text, "hook", 0.0, 6.0);
+    hook.text = Some(TextStyle {
+        content: "the hook".to_owned(),
+        ..TextStyle::default()
+    });
+    timeline.clips.push(Arc::new(hook));
+    let editor = Editor::from_document(&to_document(&settings(), &project)).unwrap();
+    assert_eq!(editor.project().active().background_lane(), Some("T1"));
+    editor
+}
+
+/// A clip's (start, end).
+fn span(editor: &Editor, id: &str) -> (f64, f64) {
+    let clip = get(editor, id);
+    (clip.start, clip.start + clip.duration)
+}
+
+fn at(editor: &Editor, id: &str, expected: (f64, f64)) {
+    let (start, end) = span(editor, id);
+    assert!(
+        (start - expected.0).abs() < 1e-6 && (end - expected.1).abs() < 1e-6,
+        "{id}: got ({start}, {end}), expected {expected:?}"
+    );
+}
+
+fn remove(editor: &mut Editor, id: String, ripple: bool) {
+    editor
+        .apply(Command::RemoveClips {
+            clip_ids: vec![id],
+            ripple,
+        })
+        .unwrap();
+}
+
+fn trim(editor: &mut Editor, id: String, edge: TrimEdge, delta: f64, ripple: bool) {
+    editor
+        .apply(Command::TrimClip {
+            clip_id: id,
+            edge,
+            delta,
+            ripple,
+        })
+        .unwrap();
+}
+
+#[test]
+fn a_plain_delete_takes_the_captions_over_the_column() {
+    let spans = [(0.5, 1.5), (1.5, 2.5), (2.6, 3.4), (3.5, 4.5), (4.6, 5.4)];
+    let mut editor = captioned(&spans);
+    let before = editor.project().clone();
+    // A section piece, as a person selects the gameplay and presses Delete.
+    remove(&mut editor, piece(2, 1), false);
+    let main = aligned(&editor);
+    assert!(same(&main, &[(0.0, 2.0), (4.0, 2.0)]), "{main:?}");
+    at(&editor, &caption(0), (0.5, 1.5));
+    at(&editor, &caption(1), (1.5, 2.0));
+    assert!(!has(&editor, &caption(2)), "wholly inside: it goes");
+    at(&editor, &caption(3), (4.0, 4.5));
+    at(&editor, &caption(4), (4.6, 5.4));
+    at(&editor, HOOK_ID, (0.0, 6.0));
+    assert!(editor.undo());
+    assert_eq!(editor.project().active().clips, before.active().clips);
+}
+
+#[test]
+fn a_ripple_delete_closes_the_captions_up_with_the_column() {
+    let spans = [(0.5, 1.5), (1.5, 2.5), (2.6, 3.4), (3.5, 4.5), (4.6, 5.4)];
+    let mut editor = captioned(&spans);
+    remove(&mut editor, piece(0, 1), true);
+    let main = aligned(&editor);
+    assert!(same(&main, &[(0.0, 2.0), (2.0, 2.0)]), "{main:?}");
+    at(&editor, &caption(0), (0.5, 1.5));
+    at(&editor, &caption(1), (1.5, 2.0));
+    assert!(!has(&editor, &caption(2)));
+    at(&editor, &caption(3), (2.0, 2.5));
+    at(&editor, &caption(4), (2.6, 3.4));
+    // The hook runs across the cut, so linkage leaves it, as before.
+    at(&editor, HOOK_ID, (0.0, 6.0));
+
+    // The whole column at once: each caption moves once.
+    let mut editor = captioned(&spans);
+    editor
+        .apply(Command::RemoveClips {
+            clip_ids: (0..4).map(|lane| piece(lane, 1)).collect(),
+            ripple: true,
+        })
+        .unwrap();
+    at(&editor, &caption(3), (2.0, 2.5));
+    at(&editor, &caption(4), (2.6, 3.4));
+}
+
+#[test]
+fn a_ripple_delete_with_captions_selected_moves_their_lane_once() {
+    // The column and one caption partly over it, deleted with ripple.
+    let spans = [(0.5, 1.5), (1.5, 2.5), (2.6, 3.4), (3.5, 4.5), (4.6, 5.4)];
+    let mut editor = captioned(&spans);
+    let before = editor.project().clone();
+    editor
+        .apply(Command::RemoveClips {
+            clip_ids: vec![piece(0, 1), caption(3)],
+            ripple: true,
+        })
+        .unwrap();
+    let main = aligned(&editor);
+    assert!(same(&main, &[(0.0, 2.0), (2.0, 2.0)]), "{main:?}");
+    at(&editor, &caption(0), (0.5, 1.5));
+    at(&editor, &caption(1), (1.5, 2.0));
+    assert!(!has(&editor, &caption(2)), "wholly inside: it goes");
+    assert!(!has(&editor, &caption(3)), "selected: it goes");
+    at(&editor, &caption(4), (2.6, 3.4));
+    at(&editor, HOOK_ID, (0.0, 6.0));
+    let words = lane(&editor, CAPTIONS);
+    for pair in words.windows(2) {
+        assert!(pair[0].0 + pair[0].1 <= pair[1].0 + 1e-6, "{words:?}");
+    }
+    assert!(editor.undo());
+    assert_eq!(editor.project().active().clips, before.active().clips);
+
+    // A whole-column razor at 2 and 4 s, then the whole column with its
+    // caption pieces, deleted with ripple: the tails stay and nothing
+    // after it moves twice.
+    let spans = [
+        (0.5, 1.5),
+        (1.5, 2.0),
+        (2.0, 2.5),
+        (2.6, 3.4),
+        (3.5, 4.0),
+        (4.0, 4.5),
+        (4.6, 5.4),
+    ];
+    let mut editor = captioned(&spans);
+    let before = editor.project().clone();
+    let mut clip_ids: Vec<String> = (0..4).map(|lane| piece(lane, 1)).collect();
+    clip_ids.extend((2..5).map(caption));
+    editor
+        .apply(Command::RemoveClips {
+            clip_ids,
+            ripple: true,
+        })
+        .unwrap();
+    let main = aligned(&editor);
+    assert!(same(&main, &[(0.0, 2.0), (2.0, 2.0)]), "{main:?}");
+    at(&editor, &caption(0), (0.5, 1.5));
+    at(&editor, &caption(1), (1.5, 2.0));
+    for gone in 2..5 {
+        assert!(!has(&editor, &caption(gone)), "c{} goes", 200 + gone);
+    }
+    at(&editor, &caption(5), (2.0, 2.5));
+    at(&editor, &caption(6), (2.6, 3.4));
+    at(&editor, HOOK_ID, (0.0, 6.0));
+    assert!(editor.undo());
+    assert_eq!(editor.project().active().clips, before.active().clips);
+}
+
+#[test]
+fn a_faster_column_retimes_its_captions_by_the_same_factor() {
+    let spans = [(0.5, 1.5), (1.5, 2.5), (2.6, 3.4), (3.5, 4.5), (4.6, 5.4)];
+    let mut editor = captioned(&spans);
+    let before = editor.project().clone();
+    speed(&mut editor, &piece(1, 1), 2.0);
+    let main = aligned(&editor);
+    assert!(
+        same(&main, &[(0.0, 2.0), (2.0, 1.0), (3.0, 2.0)]),
+        "{main:?}"
+    );
+    at(&editor, &caption(0), (0.5, 1.5));
+    at(&editor, &caption(1), (1.5, 2.25));
+    at(&editor, &caption(2), (2.3, 2.7));
+    at(&editor, &caption(3), (2.75, 3.5));
+    at(&editor, &caption(4), (3.6, 4.4));
+    assert!(editor.undo(), "one undo step");
+    assert_eq!(editor.project().active().clips, before.active().clips);
+
+    // Without ripple the lane keeps its gap, and so do the captions after.
+    let mut editor = captioned(&spans);
+    editor
+        .apply(Command::SetClipSpeed {
+            clip_id: piece(0, 1),
+            speed: 2.0,
+            ripple: false,
+        })
+        .unwrap();
+    let main = aligned(&editor);
+    assert!(
+        same(&main, &[(0.0, 2.0), (2.0, 1.0), (4.0, 2.0)]),
+        "{main:?}"
+    );
+    at(&editor, &caption(2), (2.3, 2.7));
+    at(&editor, &caption(4), (4.6, 5.4));
+}
+
+#[test]
+fn a_slower_column_stretches_its_captions() {
+    let spans = [(0.5, 1.5), (1.5, 2.5), (2.6, 3.4), (3.5, 4.5), (4.6, 5.4)];
+    let mut editor = captioned(&spans);
+    // Plain, but slower it would cover the next column, so the lane moves.
+    editor
+        .apply(Command::SetClipSpeed {
+            clip_id: piece(0, 1),
+            speed: 0.5,
+            ripple: false,
+        })
+        .unwrap();
+    let main = aligned(&editor);
+    assert!(
+        same(&main, &[(0.0, 2.0), (2.0, 4.0), (6.0, 2.0)]),
+        "{main:?}"
+    );
+    at(&editor, &caption(1), (1.5, 3.0));
+    at(&editor, &caption(2), (3.2, 4.8));
+    at(&editor, &caption(3), (5.0, 6.5));
+    at(&editor, &caption(4), (6.6, 7.4));
+}
+
+#[test]
+fn a_batch_speeding_the_whole_column_moves_each_caption_once() {
+    let mut editor = fixture(true, true);
+    let commands = (0..4)
+        .map(|lane| Command::SetClipSpeed {
+            clip_id: piece(lane, 1),
+            speed: 2.0,
+            ripple: true,
+        })
+        .collect();
+    editor.apply(Command::Batch { commands }).unwrap();
+    aligned(&editor);
+    at(&editor, &caption(0), (0.5, 1.5));
+    at(&editor, &caption(1), (2.25, 2.75));
+    at(&editor, &caption(2), (3.5, 4.5));
+}
+
+#[test]
+fn a_trimmed_column_trims_its_captions() {
+    // The end, magnetic: what came off goes, the rest closes up.
+    let mut editor = captioned(&[(2.6, 3.4), (3.6, 3.9), (3.95, 4.5), (4.6, 5.4)]);
+    trim(&mut editor, piece(2, 1), TrimEdge::End, -0.5, true);
+    let main = aligned(&editor);
+    assert!(
+        same(&main, &[(0.0, 2.0), (2.0, 1.5), (3.5, 2.0)]),
+        "{main:?}"
+    );
+    at(&editor, &caption(0), (2.6, 3.4));
+    assert!(!has(&editor, &caption(1)));
+    at(&editor, &caption(2), (3.5, 4.0));
+    at(&editor, &caption(3), (4.1, 4.9));
+
+    // The head, plain: the gap stays, nothing after moves.
+    let mut editor = captioned(&[(1.0, 1.8), (2.1, 2.4), (2.45, 2.9), (3.0, 3.8)]);
+    trim(&mut editor, piece(3, 1), TrimEdge::Start, 0.5, false);
+    let main = aligned(&editor);
+    assert!(
+        same(&main, &[(0.0, 2.0), (2.5, 1.5), (4.0, 2.0)]),
+        "{main:?}"
+    );
+    at(&editor, &caption(0), (1.0, 1.8));
+    assert!(!has(&editor, &caption(1)));
+    at(&editor, &caption(2), (2.5, 2.9));
+    at(&editor, &caption(3), (3.0, 3.8));
+
+    // The head, magnetic: the clip stays put and the lane closes behind it.
+    trim(&mut editor, piece(1, 0), TrimEdge::Start, 0.25, true);
+    let main = aligned(&editor);
+    assert!(
+        same(&main, &[(0.0, 1.75), (2.25, 1.5), (3.75, 2.0)]),
+        "{main:?}"
+    );
+    at(&editor, &caption(0), (0.75, 1.55));
+    at(&editor, &caption(2), (2.25, 2.65));
+    at(&editor, &caption(3), (2.75, 3.55));
+
+    // The end pulled out, magnetic: the captions after make room.
+    trim(&mut editor, piece(0, 0), TrimEdge::End, 0.5, true);
+    let main = aligned(&editor);
+    close(main[0].1, 2.25, "pulled out");
+    at(&editor, &caption(0), (0.75, 1.55));
+    at(&editor, &caption(2), (2.75, 3.15));
+    at(&editor, &caption(3), (3.25, 4.05));
+}
+
+#[test]
+fn a_moved_column_takes_its_captions() {
+    let mut editor = captioned(&[(3.5, 4.5), (4.6, 5.4), (5.5, 6.5), (7.2, 7.4)]);
+    let before = editor.project().clone();
+    editor
+        .apply(Command::MoveClips {
+            moves: vec![ClipMove {
+                clip_id: piece(1, 2),
+                start: 7.0,
+                track_id: "T2".to_owned(),
+            }],
+        })
+        .unwrap();
+    let main = aligned(&editor);
+    assert!(
+        same(&main, &[(0.0, 2.0), (2.0, 2.0), (7.0, 2.0)]),
+        "{main:?}"
+    );
+    // Runs into the piece: it keeps what stays behind.
+    at(&editor, &caption(0), (3.5, 4.0));
+    // Over the piece: along with it, and cut at its end.
+    at(&editor, &caption(1), (7.6, 8.4));
+    at(&editor, &caption(2), (8.5, 9.0));
+    // Where the piece landed, over nothing before: it clears the way.
+    assert!(!has(&editor, &caption(3)));
+    at(&editor, HOOK_ID, (0.0, 6.0));
+    assert!(editor.undo());
+    assert_eq!(editor.project().active().clips, before.active().clips);
+}
+
+#[test]
+fn captions_over_unlinked_clips_behave_as_before() {
+    // Look links but no time links: not a gaming clip's sections.
+    let mut editor = fixture(false, true);
+    remove(&mut editor, piece(0, 1), false);
+    at(&editor, &caption(1), (2.5, 3.5));
+
+    let mut editor = fixture(false, true);
+    speed(&mut editor, &piece(0, 1), 2.0);
+    // The old linkage: the one after moves back, the one over the piece
+    // stays where it was.
+    at(&editor, &caption(1), (2.5, 3.5));
+    at(&editor, &caption(2), (3.5, 4.5));
+
+    // Linked sections, with linkage off: the captions stay.
+    let mut editor = fixture(true, true);
+    let timeline_id = editor.project().active().id.clone();
+    editor
+        .apply(Command::SetTimelineLinkage {
+            timeline_id,
+            on: false,
+        })
+        .unwrap();
+    remove(&mut editor, piece(0, 1), false);
+    at(&editor, &caption(1), (2.5, 3.5));
+    speed(&mut editor, &piece(0, 0), 2.0);
+    at(&editor, &caption(0), (0.5, 1.5));
+}
