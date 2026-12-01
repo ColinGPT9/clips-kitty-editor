@@ -173,8 +173,10 @@ mod tests {
     fn nearest_reports_the_target_it_snapped_to() {
         assert_eq!(nearest(9.9, 0.4, &[0.0, 10.0, 21.5]), (10.0, Some(10.0)));
         assert_eq!(nearest(5.0, 0.4, &[0.0, 10.0]), (5.0, None));
-        // Exactly at the threshold does not pull, as Concat's own rule.
-        assert_eq!(nearest(9.6, 0.4, &[10.0]).1, None);
+        // Exactly at the threshold does not pull, as Concat's own rule
+        // (halves, so the distance is exact in f32).
+        assert_eq!(nearest(9.5, 0.5, &[10.0]).1, None);
+        assert_eq!(nearest(9.75, 0.5, &[10.0]).1, Some(10.0));
         // The nearest of two in reach wins.
         assert_eq!(nearest(10.1, 0.5, &[10.0, 10.3]), (10.0, Some(10.0)));
     }
