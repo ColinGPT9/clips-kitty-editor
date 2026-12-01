@@ -99,8 +99,8 @@ every caller of the network module.
 | Found | What it did | In this build |
 |---|---|---|
 | `concat-host/src/updates.rs` (`api.github.com/repos/jub0t/Concat/releases`), reached only from Settings > Version | lists Concat's releases, downloads and installs one | **Off.** The Version page is not in Settings (it would install Concat over this editor), and `check_updates` returns at once (`brand::UPDATES` is false). The code stays for merges. |
-| Launch screen links: guides, "report a problem", Discord, "what's new", release notes (`panes/start.rs`) | open a web page when clicked | "Report a problem" opens Clips Kitty's own issues (`brand::REPORT_URL`, github.com/ColinGPT9/clips-studio/issues): this build's repository has its issues switched off, so a link there would not open. GitHub, "what's new" and release notes open this build's own repository (its front page, this file). The Discord card is gone from the launch screen: it is left off both card lists in `ui/start.slint` (`Learn.desk`, `Learn.phone`), because Clips Kitty has no Discord of its own and the card used to open the switched-off issues page; `link("discord")` is None. The card's definition stays, so its locale line stays in use and the locales stay upstream's. The two guide links still open Concat's guides, which describe the editor's features. Embedded, the launch screen is not shown at all. |
-| Model downloads (`concat-host/src/models.rs`): `github.com/jub0t/Concat/releases/download/models-v1/...`, `huggingface.co`, `hf-mirror.com`, and the model authors' own release pages | fetch a speech, cut-out, enhance or voice model when a person presses Download for that feature | **Kept, unchanged.** They are downloads a person starts, of files this editor needs to do what was asked. Settings names the first source without claiming it and without naming another product: "Project mirror (GitHub)", with github.com as its detail (it is the upstream project's GitHub release). The sound library's offline line says "Could not reach the sound library". Both are this build's own lines (`brand::OVERRIDES`, read first by `i18n::t`), in English for every language, so the locales stay upstream's. |
+| Launch screen links: guides, "report a problem", Discord, "what's new", release notes (`panes/start.rs`) | open a web page when clicked | "Report a problem" opens Clips Kitty's own issues (`brand::REPORT_URL`, github.com/ColinGPT9/clips-studio/issues): this build's repository has its issues switched off, so a link there would not open. GitHub, "what's new" and release notes open this build's own repository (its front page, this file). The Discord card is gone from the launch screen: it is left off both card lists in `ui/start.slint` (`Learn.desk`, `Learn.phone`), because Clips Kitty has no Discord of its own and the card used to open the switched-off issues page; `link("discord")` is None. The card's definition stays, so its locale line stays in use and the locales stay upstream's. Since v0.2.13 the launch screen also has a "Concat Hub" card (concatapp.com: its library, forum and news); it is hidden in this build (`Brand.show-hub` in `ui/brand.slint`, read by both places `ui/start.slint` draws it), since that site is the upstream project's. The two guide links still open Concat's guides, which describe the editor's features. Embedded, the launch screen is not shown at all. |
+| Model downloads (`concat-host/src/models.rs`): `github.com/jub0t/Concat/releases/download/models-v1/...`, `huggingface.co`, `hf-mirror.com`, and the model authors' own release pages | fetch a speech, cut-out, enhance or voice model when a person presses Download for that feature | **Kept, except the voice model** (section 10: no Chatterbox in this build). They are downloads a person starts, of files this editor needs to do what was asked. Settings names the first source without claiming it and without naming another product: "Project mirror (GitHub)", with github.com as its detail (it is the upstream project's GitHub release). The sound library's offline line says "Could not reach the sound library". Both are this build's own lines (`brand::OVERRIDES`, read first by `i18n::t`), in English for every language, so the locales stay upstream's. |
 | Sound library (`raw.githubusercontent.com/concatapp/assets`, and that repository's releases) | fetches the list of free sounds when a person opens the Audio page's shelf and presses Load; a sound when one is picked | **Kept, unchanged**, for the same reason. |
 | Telemetry, analytics, crash upload, a "what's new" fetch, an update check at start | | **None found.** Nothing is sent anywhere without a press; the crash handler writes a local log only. |
 
@@ -431,6 +431,11 @@ Plain bug fixes, standalone as well as embedded; each could go upstream as it is
   `concat-project/src/lib.rs` (0.14-1.30 and 1.30-1.94 share a lane; a real
   overlap still gets its own). Projects made before keep their lanes until
   they are made again.
+  **Since v0.2.13** upstream's concat-doc (which replaced concat-project)
+  places on whole ticks (705,600,000 a second), each time rounded from the
+  seconds it was given, so a start plus a length lands on the next start
+  exactly and the tolerance has nothing left to absorb; the patch went with
+  the crate.
 
 Not fixed here: characters typed as `VK_PACKET` (a key-down and key-up with
 `KEYEVENTF_UNICODE`, as some automation, remote-control and on-screen
@@ -439,6 +444,26 @@ drops a `WM_CHAR` that arrives after its key's key-up
 (`platform_impl/windows/keyboard.rs`, the "probably IME" branch), and a child
 window shares the host's input queue, which makes that order likely. A
 physical keyboard never sends `VK_PACKET`; the fix belongs in winit.
+
+## 10. No voice models
+
+Clips Kitty ships no voice model and downloads none (the owner's rule of
+2026-11-12). Concat's text to speech is Chatterbox Turbo, fetched from
+Hugging Face when a person presses Download in Settings > Speech, and read
+with four stock voices carried in the program (`concat-speech/voices/`).
+This build leaves both out:
+
+- `src/crates/concat/Cargo.toml` turns on `concat-speech` with `beats` and
+  `isolate` only, not `chatterbox`. Without the feature the Chatterbox
+  module (its download addresses included) and the stock voices are not
+  compiled in; a read answers "The studio voice is not part of this build".
+- `concat-speech/src/tts.rs`, `offered`: Chatterbox is offered only in a
+  build with the feature, so Settings > Speech lists no model to download
+  (upstream offered it whatever the build; its download then failed).
+  Its test reads `cfg!(feature = "chatterbox")`.
+
+Speech to text (whisper), voice isolation (DeepFilterNet, carried in the
+program) and beats are not voices and stay.
 
 ## Updating from Concat
 

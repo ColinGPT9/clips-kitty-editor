@@ -1008,7 +1008,8 @@ impl SettingsPane {
                     self.server_error = error;
                 }
             }
-            return;
+            // Not the switch's to turn off: the page says why.
+            return Ok(());
         }
         let prefs = &studio.prefs.server;
         if !prefs.enabled {

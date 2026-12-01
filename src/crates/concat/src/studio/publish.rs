@@ -301,13 +301,12 @@ impl Studio {
         // Embedded: the top lane with something on it, for the pane to
         // scroll to once each time a project opens (embed::opened).
         if crate::embed::active() {
-            let first = timeline
-                .clips
-                .iter()
-                .map(|clip| self.row_of(&clip.track_id))
-                .filter(|row| *row >= 0)
+            let doc = self.doc();
+            let first = doc_view::items(doc)
+                .into_iter()
+                .filter_map(|(_, item)| doc_view::row_of(doc, item.lane))
                 .min()
-                .unwrap_or(-1);
+                .map_or(-1, |row| row as i32);
             editor.set_timeline_first_row(first);
             editor.set_timeline_open_seq(crate::embed::opened());
         }
