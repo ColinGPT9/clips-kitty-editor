@@ -32,7 +32,10 @@
 //! - `host.input {events}`: test input, fed straight into the editor's
 //!   scene with no real pointer or keyboard; there only when the process
 //!   started with `CLIPS_KITTY_TEST_INPUT=1`, and otherwise answered as an
-//!   unknown method. See [`test_input`].
+//!   unknown method. See [`test_input`];
+//! - `host.live_read {path, what}` and `host.live_apply {path, rev, job,
+//!   command}`: Clips Kitty's live edits on the project on screen, one undo
+//!   step each (`crate::kitty_live`, PATCHES.md section 16).
 //!
 //! `--export-dir` and `--export-name` (or `host.open_project`) say where
 //! the Export sheet writes and what the file is called to begin with; the
@@ -781,7 +784,9 @@ fn state(
     let saving = SAVES.load(Ordering::SeqCst) > 0;
     json!({
         "hostApi": HOST_API,
-        "features": ["languages"],
+        // Clips Kitty: "live" is host.live_read and host.live_apply
+        // (kitty_live.rs, PATCHES.md section 16).
+        "features": ["languages", "live"],
         "asks": asks,
         "version": env!("CARGO_PKG_VERSION"),
         "pid": std::process::id(),
@@ -796,6 +801,8 @@ fn state(
             "path": as_given(told.given.as_deref(), path),
             "name": name,
             "dirty": told.seen.dirty || saving,
+            // Clips Kitty: the revision a live edit is made against.
+            "rev": crate::kitty_live::revision(),
         })),
         "export": {
             "running": told.seen.exporting,
@@ -1611,12 +1618,16 @@ mod imp {
             }
             "host.open_project" => super::open_project(params),
             "host.languages" => crate::kitty_langs::host_message(params),
+            // Clips Kitty: live edits on the project on screen (kitty_live.rs).
+            "host.live_read" | "host.live_apply" => {
+                Ok(crate::kitty_live::host_message(method, params))
+            }
             // Off unless the process started with the test switch: then it
             // falls through to the answer any unknown method gets, word
             // for word.
             "host.input" if super::test_input::on() => super::test_input::call(params),
             other => Err(format!(
-                "{other} is not a host method: host.set_bounds, host.set_visible, host.focus, host.blur, host.close, host.info, host.state, host.open_project or host.languages"
+                "{other} is not a host method: host.set_bounds, host.set_visible, host.focus, host.blur, host.close, host.info, host.state, host.open_project, host.languages, host.live_read or host.live_apply"
             )),
         }
     }
@@ -2211,7 +2222,7 @@ mod tests {
             assert!(empty.get(key).is_some(), "{key} is missing");
         }
         assert_eq!(empty["hostApi"], 3);
-        assert_eq!(empty["features"], serde_json::json!(["languages"]));
+        assert_eq!(empty["features"], serde_json::json!(["languages", "live"]));
         assert!(empty["asks"].is_array());
         assert!(empty["project"].is_null());
         assert_eq!(empty["export"]["running"], false);
@@ -2234,6 +2245,7 @@ mod tests {
         assert_eq!(busy["project"]["path"], "Projects/My clip");
         assert_eq!(busy["project"]["name"], "My clip");
         assert_eq!(busy["project"]["dirty"], true);
+        assert!(busy["project"]["rev"].is_u64(), "the live edits' revision");
         assert_eq!(busy["export"]["running"], true);
         assert_eq!(busy["export"]["fraction"], 0.5);
         assert_eq!(busy["visible"], true);

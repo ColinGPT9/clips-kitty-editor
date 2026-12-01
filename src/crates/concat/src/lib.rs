@@ -50,6 +50,8 @@ mod kitty_i18n;
 mod kitty_langs;
 #[cfg(test)]
 mod kitty_langs_tests;
+// Clips Kitty: live edits on the project on screen (PATCHES.md, section 16).
+mod kitty_live;
 // Clips Kitty: languages named in the interface's language, then their own
 // (PATCHES.md, section 13).
 mod language_names;

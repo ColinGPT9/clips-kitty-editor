@@ -613,6 +613,15 @@ impl Api {
 
     /// [`Request::EditApply`].
     pub fn apply(&mut self, path: &str, command: Command) -> Result<EditorView, ApiError> {
+        // Clips Kitty: a `kittyPatch` is only for the app's own changes to
+        // the project on screen, through `host.live_apply` (PATCHES.md,
+        // section 16), never for a caller of the API.
+        if concat_project::kitty_patch::names_patch(&command) {
+            return Err(ApiError::new(
+                ErrorCode::Refused,
+                "kittyPatch is only for Clips Kitty's own changes to the project on screen",
+            ));
+        }
         self.session_mut(path)?.apply(command).map_err(refused)
     }
 

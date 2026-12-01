@@ -1007,6 +1007,20 @@ pub enum Command {
         /// Which beats, or None for none.
         marks: Option<BeatMarks>,
     },
+    /// Clips Kitty: a structural change - lanes and pieces taken off and
+    /// put whole, new files added to the bin - as one undo step, for the
+    /// app's own layout and animation changes to the project on screen
+    /// (`crate::kitty_patch`, PATCHES.md section 16). `new:` refs are
+    /// minted here. No link expansion: the patch is the whole result.
+    KittyPatch {
+        /// New files for the bin, each under the `new:` ref the patch
+        /// names it by.
+        #[serde(default)]
+        media: Vec<crate::kitty_patch::PatchMedia>,
+        /// What changes on each timeline.
+        #[serde(default)]
+        timelines: Vec<crate::kitty_patch::PatchTimeline>,
+    },
 }
 
 /// What a command produced, beyond the new state: the ids it minted, so the
@@ -1065,6 +1079,13 @@ pub enum CommandError {
     /// one stored would poison every duration and key that touched it.
     #[error("A number in that edit is not finite.")]
     NotANumber,
+    /// Clips Kitty: a `kittyPatch` that does not fit the project, in its
+    /// own sentence (kitty_patch.rs).
+    #[error("{reason}")]
+    Patch {
+        /// What does not fit.
+        reason: String,
+    },
 }
 
 /// Mints ids. Owned by the editor so restored projects advance it past every
@@ -1443,5 +1464,9 @@ pub fn apply(
         | Command::RenameTimeline { .. }
         | Command::SelectTimeline { .. }
         | Command::MoveTimeline { .. }) => timelines::apply(project, mint, command),
+        // Clips Kitty (PATCHES.md, section 16).
+        Command::KittyPatch { media, timelines } => {
+            crate::kitty_patch::apply(project, mint, media, timelines)
+        }
     }
 }

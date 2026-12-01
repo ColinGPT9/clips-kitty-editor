@@ -1586,8 +1586,9 @@ fn package_art(
 
 /// Whether two project paths name one folder: the same string, or the same
 /// folder once both are resolved, so a path spelled another way is not
-/// mistaken for another project.
-fn same_folder(a: &str, b: &str) -> bool {
+/// mistaken for another project. Clips Kitty: the crate's, for
+/// `crate::kitty_live` (as Concat's live-mode pull request #601 has it).
+pub(crate) fn same_folder(a: &str, b: &str) -> bool {
     a == b
         || matches!(
             (std::fs::canonicalize(a), std::fs::canonicalize(b)),
@@ -2084,6 +2085,8 @@ fn command_kind(command: &Command) -> &'static str {
         Command::SetMediaColorRange { .. } => "Colour range",
         Command::SetMediaBeats { marks: None, .. } => "Beats off",
         Command::SetMediaBeats { .. } => "Beats",
+        // Clips Kitty (PATCHES.md, section 16).
+        Command::KittyPatch { .. } => "Clips Kitty lanes",
     }
 }
 
