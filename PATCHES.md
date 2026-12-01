@@ -9,7 +9,7 @@ this one does. Concat's name is kept where it is a fact: the credit in
 Settings > About, the licence and notice files, this file, and the source.
 
 - Source of this build: https://github.com/ColinGPT9/clips-kitty-editor (branch `kitty/embed`)
-- Built from: https://github.com/jub0t/Concat (release `v0.2.12`, 995b2054, merged in on 2026-11-20; see "Updating from Concat")
+- Built from: https://github.com/jub0t/Concat (release `v0.2.13`, 0fab8e2f, merged in on 2026-11-30; see "Updating from Concat")
 - Licence: AGPL-3.0-or-later, unchanged. [LICENSE](LICENSE) and
   [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) ship with every build, with this file.
 
@@ -215,7 +215,7 @@ and the window need not be in front or have the focus.
 `host.state` (every key always present; `project` is null on the empty screen):
 
 ```json
-{"hostApi": 2, "version": "0.2.12", "pid": 1234,
+{"hostApi": 2, "version": "0.2.13", "pid": 1234,
  "visible": true, "focused": false,
  "graphics": {"software": false, "adapter": "<name>", "backend": "Direct3D 12"},
  "project": {"path": "<dir>", "name": "My clip", "dirty": false},
