@@ -473,6 +473,16 @@ on Actions, and try it inside Clips Kitty (open a clip, type in a caption,
 split, delete, export). `upstream-check.yml` (section 8) tries the merge and
 the build weekly and says when one is waiting.
 
+### Updated to v0.2.13 (2026-11-30, branch `kitty/concat-embed`)
+
+| | |
+|---|---|
+| Upstream taken | `v0.2.13` (0fab8e2f, 2026-11-27): 179 commits, 862 files. The big one: `concat-project` is gone; every crate reads `concat-doc`'s document (whole ticks, typed ids), saved as `project.concat` beside a `concat.json` that now holds only the name and frame. A project of an earlier build is imported on open (its manifest kept as `concat.earlier.json`), Clips Kitty's own clip keys (`kittyRole`, `kittyTimeLink`, `kittyLookLink`, `kittyBlend`) carried over as unread fields |
+| Conflicted | 15 files on `kitty/embed`: 12 content (session, lib, export, settings, start, platform, prefs, edit, keyframes, project_files, speech.slint, start.slint) and 3 of ours in the removed `concat-project` (the caption lane tolerance, which concat-doc's ticks make unneeded: section 9) |
+| Also changed | the launch screen's new "Concat Hub" card hidden (section 5); concat-doc's and the import's messages naming Concat say this build's name (section 1); Chatterbox left out (section 10); two compile fixes the merge needed (`publish.rs`, the embedded server's start in `settings.rs`) |
+| Wall time | about 25 minutes for the merge and the resolutions; 2 builds on Actions (the first stopped on 3 compile errors, 11 minutes; run 46576103778 at aae81039 green, 68 minutes with its tests and the smoke run); a headless smoke run of Clips Kitty's own build path (make a clip's project, open it, split, change a volume, export: passed) |
+| Not done | `kitty/combined`'s feature branches (linked clips, display-gamma layers, reframe, phone preview, Other languages) are written against `concat-project` and must be ported to `concat-doc` before they can sit on v0.2.13; and the Clips Kitty app reads and writes `concat.json`'s timelines itself, which v0.2.13 no longer keeps there. See `D:/clips_research/kitty-editor/concat-0.2.13/REPORT.md` on the owner's PC |
+
 ### First trial: v0.2.12 (2026-11-20)
 
 | | |
