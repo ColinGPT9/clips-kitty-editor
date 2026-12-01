@@ -227,6 +227,9 @@ impl Studio {
     /// event of a scrub, a drag, a trim or a knob.
     pub fn publish_lanes(&self, app: &App, models: &Models) {
         let editor = app.global::<Editor>();
+        // Clips Kitty: the snap guide; see studio/kitty_snap.rs.
+        editor.set_snap_shown(self.snap_hit.is_some());
+        editor.set_snap_at(self.snap_hit.unwrap_or(0.0));
         let beats = self.beats_shown();
         editor.set_beats_shown(beats.shown);
         editor.set_beats_tempo(beats.tempo.into());

@@ -61,6 +61,7 @@ mod ghost;
 mod inspector;
 mod keyboard;
 mod keyframes;
+mod kitty_snap;
 mod menus;
 #[cfg(test)]
 mod merge_words_tests;
@@ -1177,6 +1178,10 @@ pub struct Studio {
     pub gesture: Gesture,
     /// The snap lines of a stage move in flight; empty between moves.
     pub stage_guides: Vec<StageGuideData>,
+    /// Clips Kitty: where a trim or move on the lanes last snapped or was
+    /// stopped, drawn as a line across the lanes; None between gestures.
+    /// See studio/kitty_snap.rs.
+    pub snap_hit: Option<f32>,
     /// Clips Kitty's Phone preview: the file Clips Kitty placed, and the
     /// open project's hint; see src/phone.rs.
     pub phone: crate::phone::Phone,
@@ -3217,6 +3222,7 @@ impl Studio {
             divider_press: None,
             gesture: Gesture::None,
             stage_guides: Vec::new(),
+            snap_hit: None,
             phone,
             inspector_jump: (0, "", ""),
             media_jump: 0,

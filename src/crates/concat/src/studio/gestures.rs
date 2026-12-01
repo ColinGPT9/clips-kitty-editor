@@ -22,6 +22,7 @@ impl Studio {
         // change would look for it on the newly selected clip and lose it.
         self.flush_commit();
         self.end_audition();
+        self.snap_hit = None;
         // A press on a transition's seam or handles selects the transition,
         // not the clip it rides into; a drag there still sets its length.
         if edge == 2
@@ -121,7 +122,31 @@ impl Studio {
                     })
                     .flatten()
                     .collect();
-                let shift = seconds + self.snap_shift(&edges, threshold, &moving);
+                let (pull, mut hit) = self.snap_shift_at(&edges, threshold, &moving);
+                let mut shift = seconds + pull;
+                // Clips Kitty: animation layers moved on their own stop at
+                // the program's end, and the guide shows where.
+                if !origins.is_empty()
+                    && origins.iter().all(|origin| {
+                        self.clip(&origin.clip)
+                            .is_some_and(kitty_snap::is_animation)
+                    })
+                {
+                    let ends: Vec<f32> = origins
+                        .iter()
+                        .filter_map(|origin| {
+                            let clip = self.clip(&origin.clip)?;
+                            Some((origin.start + clip.duration) as f32)
+                        })
+                        .collect();
+                    let end = kitty_snap::program_end(&self.timeline().clips);
+                    if let Some(room) = kitty_snap::move_room(&ends, end)
+                        && shift > room
+                    {
+                        shift = room;
+                        hit = end;
+                    }
+                }
                 let rows = nearest_row(lanes, row_top(lanes, anchor.row) + pixels) - anchor.row;
                 let count = self.timeline().tracks.len() as i32;
                 // Every start moves by the one shift, in f64 and from the
@@ -152,7 +177,9 @@ impl Studio {
                 // the drag: the echo shows where the clips will land, in the
                 // nearest gap rather than on top of a clip, or back where
                 // they started when they would cover each other.
-                let landed = self.timeline().resolve_moves(&moves).unwrap_or_else(|| {
+                let resolved = self.timeline().resolve_moves(&moves);
+                self.snap_hit = if resolved.is_some() { hit } else { None };
+                let landed = resolved.unwrap_or_else(|| {
                     origins
                         .iter()
                         .filter_map(|origin| {
@@ -197,7 +224,7 @@ impl Studio {
                 if edge == Edge::Start {
                     // The head cannot pass the tail, and cannot pull material
                     // out of a file that has none before the in-point.
-                    let wanted = self.snapped(start + seconds, threshold, &id);
+                    let (wanted, hit) = self.snapped_at(start + seconds, threshold, &id);
                     let limit = start + duration - MIN_DURATION;
                     let at = wanted.clamp(
                         (start - source_start / speed.max(0.01))
@@ -205,6 +232,7 @@ impl Studio {
                             .min(limit),
                         limit,
                     );
+                    self.snap_hit = hit.filter(|target| (target - at).abs() < 1e-3);
                     let delta = at - start;
                     if let Some(clip) = self.echo_clip_mut(&id) {
                         clip.start = f64::from(at);
@@ -216,8 +244,21 @@ impl Studio {
                         self.seek(at);
                     }
                 } else {
-                    let wanted = self.snapped(start + duration + seconds, threshold, &id);
+                    let (wanted, hit) = self.snapped_at(start + duration + seconds, threshold, &id);
+                    // Clips Kitty: an animation layer's end stops at its
+                    // file's end and at the program's end, so it never holds
+                    // an empty last frame; the guide shows the stop.
+                    let cap = self.clip(&id).and_then(|clip| {
+                        kitty_snap::animation_end_cap(
+                            clip,
+                            &self.project().media,
+                            &self.timeline().clips,
+                        )
+                    });
+                    let (wanted, held) =
+                        kitty_snap::capped_end(wanted, start, start + duration, cap, MIN_DURATION);
                     let at = wanted.min(ceiling).max(start + MIN_DURATION);
+                    self.snap_hit = held.or(hit).filter(|target| (target - at).abs() < 1e-3);
                     if let Some(clip) = self.echo_clip_mut(&id) {
                         clip.duration = f64::from(at - start);
                     }
@@ -267,6 +308,7 @@ impl Studio {
     /// The pointer let go: the whole gesture becomes one command.
     pub fn clip_released(&mut self) {
         let gesture = std::mem::replace(&mut self.gesture, Gesture::None);
+        self.snap_hit = None;
         let Some(echo) = self.echo.as_ref() else {
             return;
         };

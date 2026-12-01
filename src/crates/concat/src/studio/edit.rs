@@ -278,9 +278,17 @@ impl Studio {
     /// when nothing is in reach. A drag used to snap only the dragged
     /// clip's start, so an end never met the next clip (reported on
     /// Reddit), and a group could snap to where its own clips had been.
-    pub fn snap_shift(&self, edges: &[f32], threshold: f32, moving: &[&str]) -> f32 {
+    ///
+    /// Clips Kitty: also the target the edge landed on when one pulled,
+    /// where the lanes draw the snap guide; see kitty_snap.rs.
+    pub fn snap_shift_at(
+        &self,
+        edges: &[f32],
+        threshold: f32,
+        moving: &[&str],
+    ) -> (f32, Option<f32>) {
         if !self.lanes.snap {
-            return 0.0;
+            return (0.0, None);
         }
         let mut targets = vec![0.0, self.playhead];
         for clip in &self.timeline().clips {
@@ -290,47 +298,32 @@ impl Studio {
             targets.push(clip.start as f32);
             targets.push((clip.start + clip.duration) as f32);
         }
-        let mut best = 0.0;
-        let mut best_distance = threshold;
-        for &edge in edges {
-            for &target in &targets {
-                let distance = (target - edge).abs();
-                if distance < best_distance {
-                    best = target - edge;
-                    best_distance = distance;
-                }
-            }
-        }
-        best
+        kitty_snap::nearest_shift(edges, threshold, &targets)
     }
 
     pub fn snapped(&self, time: f32, threshold: f32, exclude: &str) -> f32 {
+        self.snapped_at(time, threshold, exclude).0
+    }
+
+    /// `snapped`, and the target it snapped to when one pulled: where the
+    /// lanes draw the snap guide. Clips Kitty; see kitty_snap.rs.
+    pub fn snapped_at(&self, time: f32, threshold: f32, exclude: &str) -> (f32, Option<f32>) {
         if !self.lanes.snap {
-            return time;
+            return (time, None);
         }
-        let mut best = time;
-        let mut best_distance = threshold;
-        let mut consider = |target: f32| {
-            let distance = (target - time).abs();
-            if distance < best_distance {
-                best = target;
-                best_distance = distance;
-            }
-        };
-        consider(0.0);
-        consider(self.playhead);
+        let mut targets = vec![0.0, self.playhead];
         for clip in &self.timeline().clips {
             if clip.id == exclude {
                 continue;
             }
-            consider(clip.start as f32);
-            consider((clip.start + clip.duration) as f32);
+            targets.push(clip.start as f32);
+            targets.push((clip.start + clip.duration) as f32);
         }
         // The song's beats, so a cut lands on the beat.
         for beat in self.timeline_beats() {
-            consider(beat as f32);
+            targets.push(beat as f32);
         }
-        best
+        kitty_snap::nearest(time, threshold, &targets)
     }
 
     // ── changing the edit ──

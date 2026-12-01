@@ -1327,6 +1327,11 @@ export component Lanes inherits Rectangle {
     /// and the monitor shows the frame under it. Off, the lanes say nothing
     /// about where the pointer is.
     in property <bool> preview-axis: false;
+    /// Clips Kitty: the snap guide. While a trim or move snaps to a time,
+    /// or an animation layer's end is stopped, a line in the accent runs
+    /// across the lanes there, as other editors draw it.
+    in property <float> snap-at;
+    in property <bool> snap-shown: false;
     /// The zoom: seconds covered by one pixel.
     in property <float> seconds-per-pixel: 0.05;
     in property <length> track-scroll;
@@ -2189,6 +2194,19 @@ export component Lanes inherits Rectangle {
         if root.tool == TimelineTool.split && root.hover-on: Rectangle {
             x: root.at(Math.round(root.seconds-at(root.hover-x) * root.frame-rate)
                 / Math.max(1, root.frame-rate));
+            y: 0;
+            width: 1px;
+            height: root.height;
+            background: Theme.accent;
+            visible: self.x >= 0px && self.x <= root.width;
+        }
+
+        // ── the snap guide (Clips Kitty) ─────────────────────────────────
+        //
+        // Where the edge in flight snapped or was stopped: a 1 px line in
+        // the accent across the lanes and the ruler. Under the playhead.
+        if root.snap-shown: Rectangle {
+            x: root.at(root.snap-at);
             y: 0;
             width: 1px;
             height: root.height;

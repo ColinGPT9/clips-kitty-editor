@@ -582,6 +582,11 @@ export global Editor {
     /// A library card dragged onto the lanes. See DropData in the timeline's
     /// model: the ghost is Rust's answer to the hover, not the panel's guess.
     in-out property <DropData> drop;
+    /// Clips Kitty: where the trim or move in flight snapped, or where an
+    /// animation layer's end was stopped. The lanes draw a line there while
+    /// `snap-shown`. Rust's `Studio::snap_hit`; see studio/kitty_snap.rs.
+    in property <float> snap-at;
+    in property <bool> snap-shown;
     callback drag-hovered(payload: string, seconds: float, y: length);
     callback dropped(payload: string, seconds: float, y: length);
     callback track-flag-changed(index: int, visible: bool, muted: bool, locked: bool);
