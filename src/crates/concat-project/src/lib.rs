@@ -27,6 +27,10 @@ pub mod commands;
 mod consolidate_tests;
 pub mod doc;
 pub mod editor;
+// Clips Kitty: a structural change as one undo step (PATCHES.md, section 16).
+pub mod kitty_patch;
+#[cfg(test)]
+mod kitty_patch_tests;
 pub mod links;
 #[cfg(test)]
 mod links_tests;

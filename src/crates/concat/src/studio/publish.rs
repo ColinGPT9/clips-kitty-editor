@@ -36,6 +36,9 @@ impl Studio {
         if !crate::embed::active() {
             return;
         }
+        // Clips Kitty: the revision `host.state` reports (PATCHES.md,
+        // section 16).
+        crate::kitty_live::note_revision(self.revision);
         crate::embed::tell(crate::embed::Seen {
             project: self
                 .session

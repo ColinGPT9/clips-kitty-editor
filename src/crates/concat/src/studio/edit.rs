@@ -370,6 +370,26 @@ impl Studio {
     }
 
     pub fn apply(&mut self, command: Command) -> Option<String> {
+        match self.try_apply(command)? {
+            Ok(view) => view.created_id,
+            Err(error) => {
+                self.notify(&error, true);
+                None
+            }
+        }
+    }
+
+    /// [`Studio::apply`] with the edit layer's no handed back rather than
+    /// shown: for an edit the host makes to the project on screen, the
+    /// host being the one to tell (`crate::kitty_live`). `None` with no
+    /// project open.
+    ///
+    /// Clips Kitty: split out of `apply` as Concat's live-mode pull request
+    /// (#601, by Irvingouj) does (PATCHES.md, section 16).
+    pub(crate) fn try_apply(
+        &mut self,
+        command: Command,
+    ) -> Option<Result<concat_host::session::EditorView, String>> {
         // An edit ends whatever burst the view was in.
         self.end_burst();
         let words = command_words(&command);
@@ -382,21 +402,28 @@ impl Studio {
         let session = self.session.as_mut()?;
         let chosen = matches!(command, Command::SetTimelineVideo { .. });
         let before = session.video().color_space;
-        match session.apply(command) {
-            Ok(view) => {
+        let applied = session.apply(command);
+        match &applied {
+            Ok(_) => {
                 let after = session.video().color_space;
                 self.after_change();
                 if !chosen {
                     self.tell_of_hdr(before, after);
                 }
-                view.created_id
             }
             Err(error) => {
                 log::warn!("edit: {words} was asked for and refused: {error}; nothing changed");
-                self.notify(&error, true);
-                None
             }
         }
+        Some(applied)
+    }
+
+    /// Counts every change to the document - each edit, undo and redo, and
+    /// each project opened or closed - for `host.live_*` (Clips Kitty,
+    /// PATCHES.md section 16): an edit made for one revision is refused at
+    /// another.
+    pub(crate) fn revision(&self) -> u64 {
+        self.revision
     }
 
     /// [`Studio::apply`] as one move of an inspector gesture: the same

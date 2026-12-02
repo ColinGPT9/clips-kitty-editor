@@ -242,8 +242,9 @@ fn settle_timeline(mut timeline: Timeline) -> Timeline {
 }
 
 /// One clip settled: the fields its kind does not have cleared - titles,
-/// layers and shapes have no media - and every number in range.
-fn settle_clip(mut clip: Clip) -> Clip {
+/// layers and shapes have no media - and every number in range. Clips
+/// Kitty: also each piece a `kittyPatch` puts (kitty_patch.rs).
+pub(crate) fn settle_clip(mut clip: Clip) -> Clip {
     use crate::model::ClipKind;
     match clip.kind {
         ClipKind::Text

@@ -1,0 +1,727 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Clips Kitty contributors
+
+//! Clips Kitty: live edits on the project on screen (PATCHES.md, section
+//! 16): `host.live_read` and `host.live_apply`, two of the host's own
+//! methods (embed.rs), so only the embedding host, which holds the embed
+//! token, can call them.
+//!
+//! Clips Kitty changes the project it shows - a new layout from its Layout
+//! picker, later its animations and its panels' edits - without closing
+//! the editor: the change lands on screen, as ONE step of the editor's own
+//! undo history, with the person's unsaved edits kept.
+//!
+//! The API's server answers on a thread of its own and the window's state
+//! never leaves the event loop's thread, so a call is handed to the event
+//! loop with `slint::invoke_from_event_loop` and its answer comes back over
+//! a channel while the server's thread waits, at most [`PATIENCE`]. That
+//! hop is Concat's live-mode pull request's (#601, by Irvingouj, its
+//! `live.rs`), as are `Studio::try_apply`, `Session::snapshot` and
+//! `Editor::from_project`, which this uses.
+//!
+//! `host.live_apply {path, rev, job, command}`: one Concat command (a
+//! `batch`, or Clips Kitty's `kittyPatch`) applied to the project on
+//! screen. In order, it is refused:
+//!
+//! 1. `not_shown` when the project on screen is not `path`;
+//! 2. `export` while an export runs;
+//! 3. `sheet` while a sheet or dialog is up (Export, Settings, the project
+//!    sheet, relink, a confirmation, the Captions sheet);
+//! 4. `drag` while a pointer gesture is in flight (a clip drag or trim, a
+//!    stage move, a divider, a drop from the bin);
+//!
+//! then whatever is still being typed in a field lands (`commit_typing`),
+//! and then:
+//!
+//! 5. a `job` id already applied (one of the last [`JOBS_KEPT`]) answers as
+//!    it did then and applies nothing, so a resend is safe;
+//! 6. `conflict`, with the editor's `rev`, when `rev` is not the editor's
+//!    revision;
+//! 7. `failed`, in the edit layer's own sentence, when the editor refuses
+//!    the command.
+//!
+//! Otherwise it is applied, the window published, and the answer is
+//! `{rev_before, rev_after, created_id, can_undo, ui_micros}`. A refusal is
+//! an answer too: `{code, message, rev?}`. A command that does not read
+//! as one is `not_allowed` before anything is handed to the window.
+//! `{"$probe": "<path>"}` in place of a file is probed here, on the
+//! server's thread, as `media.import` probes one.
+//!
+//! No notice is raised for these edits: Clips Kitty says what it did in
+//! its own window.
+//!
+//! `host.live_read {path, what}`: `what` lists `document`, `playhead` and
+//! `selection` (all three when left out). On the event loop only the cheap
+//! part runs - a snapshot of the session (its timelines shared, not
+//! copied), the revision, the playhead and the selection - and the
+//! document is written out back on the server's thread. Reads are allowed
+//! during an export, a sheet or a drag. The answer is `{rev, ui_micros,
+//! jobs, document?, playhead?, selection?}`, `jobs` being the ids of the
+//! last edits applied.
+//!
+//! `ui_micros` is how long the call held the event loop's thread.
+
+#![cfg_attr(not(windows), allow(dead_code))]
+
+use std::collections::VecDeque;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::{Mutex, MutexGuard, OnceLock};
+use std::time::{Duration, Instant};
+
+use concat_project::Command;
+use serde_json::{Map, Value, json};
+
+use crate::host::Shell;
+use crate::studio::{Gesture, Studio, same_folder};
+
+/// How long a caller waits for the window to answer.
+const PATIENCE: Duration = Duration::from_secs(10);
+
+/// How many applied jobs are remembered, so a resend is answered and not
+/// applied twice.
+pub(crate) const JOBS_KEPT: usize = 32;
+
+/// The window's revision as it last published (studio/publish.rs), for
+/// `host.state`.
+static REVISION: AtomicU64 = AtomicU64::new(0);
+
+/// The window published at revision `revision`.
+pub(crate) fn note_revision(revision: u64) {
+    REVISION.store(revision, Ordering::Relaxed);
+}
+
+/// The revision `host.state` reports.
+pub(crate) fn revision() -> u64 {
+    REVISION.load(Ordering::Relaxed)
+}
+
+/// Why a live call was refused: a code the host matches on, words for the
+/// log, and for a conflict the editor's revision.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Refusal {
+    pub code: &'static str,
+    pub message: String,
+    pub rev: Option<u64>,
+}
+
+impl Refusal {
+    fn new(code: &'static str, message: impl Into<String>) -> Refusal {
+        Refusal {
+            code,
+            message: message.into(),
+            rev: None,
+        }
+    }
+
+    /// The refusal as the host is answered.
+    pub(crate) fn answer(&self) -> Value {
+        let mut answer = json!({ "code": self.code, "message": self.message });
+        if let Some(rev) = self.rev {
+            answer["rev"] = json!(rev);
+        }
+        answer
+    }
+}
+
+fn not_shown(path: &str) -> Refusal {
+    Refusal::new("not_shown", format!("{path} is not the project on screen"))
+}
+
+fn closing() -> Refusal {
+    Refusal::new("failed", "the window is closing")
+}
+
+/// What the window is doing, as the guards see it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Window {
+    /// The project on screen is the one asked about.
+    pub shown: bool,
+    /// An export is running.
+    pub exporting: bool,
+    /// A sheet or dialog is up.
+    pub sheet: bool,
+    /// A pointer gesture is in flight.
+    pub drag: bool,
+}
+
+/// The guards, in order: `writes` for an edit; a read needs only the
+/// project to be the one on screen.
+pub(crate) fn guard(window: Window, path: &str, writes: bool) -> Result<(), Refusal> {
+    if !window.shown {
+        return Err(not_shown(path));
+    }
+    if !writes {
+        return Ok(());
+    }
+    if window.exporting {
+        return Err(Refusal::new("export", "an export is running"));
+    }
+    if window.sheet {
+        return Err(Refusal::new("sheet", "a sheet or dialog is open"));
+    }
+    if window.drag {
+        return Err(Refusal::new("drag", "something is being dragged"));
+    }
+    Ok(())
+}
+
+/// An edit made for revision `asked` lands only at that revision; none
+/// asked means any.
+pub(crate) fn check_rev(asked: Option<u64>, now: u64) -> Result<(), Refusal> {
+    match asked {
+        Some(asked) if asked != now => Err(Refusal {
+            code: "conflict",
+            message: format!("the editor is at rev {now}; this change was made for rev {asked}"),
+            rev: Some(now),
+        }),
+        _ => Ok(()),
+    }
+}
+
+/// The jobs applied lately and what each was answered.
+#[derive(Default)]
+pub(crate) struct Jobs {
+    kept: VecDeque<(String, Value)>,
+}
+
+impl Jobs {
+    /// What `job` was answered, when it was applied lately.
+    pub(crate) fn answer_for(&self, job: &str) -> Option<Value> {
+        self.kept
+            .iter()
+            .find(|(id, _)| id == job)
+            .map(|(_, answer)| answer.clone())
+    }
+
+    /// `job` was applied and answered `answer`.
+    pub(crate) fn remember(&mut self, job: &str, answer: Value) {
+        self.kept.push_back((job.to_owned(), answer));
+        while self.kept.len() > JOBS_KEPT {
+            self.kept.pop_front();
+        }
+    }
+
+    /// The jobs remembered, oldest first.
+    pub(crate) fn ids(&self) -> Vec<String> {
+        self.kept.iter().map(|(id, _)| id.clone()).collect()
+    }
+}
+
+fn jobs() -> MutexGuard<'static, Jobs> {
+    static JOBS: OnceLock<Mutex<Jobs>> = OnceLock::new();
+    JOBS.get_or_init(|| Mutex::new(Jobs::default()))
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// A `host.live_apply`, read.
+#[derive(Debug)]
+pub(crate) struct Apply {
+    pub path: String,
+    pub rev: Option<u64>,
+    pub job: Option<String>,
+    pub command: Command,
+}
+
+fn path_of(params: &Value) -> Result<String, Refusal> {
+    params
+        .get("path")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|path| !path.is_empty())
+        .map(str::to_owned)
+        .ok_or_else(|| Refusal::new("not_allowed", "path is the project's folder"))
+}
+
+/// Reads a `host.live_apply`'s params; `probe` describes a file named by
+/// `{"$probe": path}`. Nothing here touches the window.
+pub(crate) fn parse_apply(
+    params: &Value,
+    probe: impl Fn(&str) -> Result<Value, String>,
+) -> Result<Apply, Refusal> {
+    let path = path_of(params)?;
+    let rev = match params.get("rev") {
+        None | Some(Value::Null) => None,
+        Some(rev) => Some(
+            rev.as_u64()
+                .ok_or_else(|| Refusal::new("not_allowed", "rev is a whole number"))?,
+        ),
+    };
+    let job = match params.get("job") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(job)) if !job.is_empty() => Some(job.clone()),
+        Some(_) => return Err(Refusal::new("not_allowed", "job is a name")),
+    };
+    let mut command = match params.get("command") {
+        Some(command @ Value::Object(_)) => command.clone(),
+        _ => {
+            return Err(Refusal::new(
+                "not_allowed",
+                "command is one of the editor's commands",
+            ));
+        }
+    };
+    resolve_probes(&mut command, &probe).map_err(|why| Refusal::new("failed", why))?;
+    let command = serde_json::from_value::<Command>(command).map_err(|error| {
+        Refusal::new(
+            "not_allowed",
+            format!("that is not a command the editor knows: {error}"),
+        )
+    })?;
+    Ok(Apply {
+        path,
+        rev,
+        job,
+        command,
+    })
+}
+
+/// Puts the probed file in place of every `{"$probe": path}`.
+pub(crate) fn resolve_probes(
+    value: &mut Value,
+    probe: &impl Fn(&str) -> Result<Value, String>,
+) -> Result<(), String> {
+    match value {
+        Value::Object(fields) => {
+            if let Some(path) = fields.get("$probe") {
+                let path = match (path, fields.len()) {
+                    (Value::String(path), 1) => path.clone(),
+                    _ => return Err("$probe stands alone, naming a file".to_owned()),
+                };
+                *value = probe(&path)?;
+                return Ok(());
+            }
+            for field in fields.values_mut() {
+                resolve_probes(field, probe)?;
+            }
+            Ok(())
+        }
+        Value::Array(items) => {
+            for item in items {
+                resolve_probes(item, probe)?;
+            }
+            Ok(())
+        }
+        _ => Ok(()),
+    }
+}
+
+/// What a `host.live_read` asks for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Wanted {
+    pub document: bool,
+    pub playhead: bool,
+    pub selection: bool,
+}
+
+/// Reads a `host.live_read`'s params.
+pub(crate) fn parse_read(params: &Value) -> Result<(String, Wanted), Refusal> {
+    let path = path_of(params)?;
+    let wanted = match params.get("what") {
+        None | Some(Value::Null) => Wanted {
+            document: true,
+            playhead: true,
+            selection: true,
+        },
+        Some(Value::Array(what)) => {
+            let has = |name: &str| what.iter().any(|item| item.as_str() == Some(name));
+            if what
+                .iter()
+                .any(|item| !matches!(item.as_str(), Some("document" | "playhead" | "selection")))
+            {
+                return Err(Refusal::new(
+                    "not_allowed",
+                    "what lists document, playhead and selection",
+                ));
+            }
+            Wanted {
+                document: has("document"),
+                playhead: has("playhead"),
+                selection: has("selection"),
+            }
+        }
+        Some(_) => {
+            return Err(Refusal::new(
+                "not_allowed",
+                "what lists document, playhead and selection",
+            ));
+        }
+    };
+    Ok((path, wanted))
+}
+
+/// `host.live_read` and `host.live_apply`, answered on the server's
+/// thread. A refusal is an answer, not an error.
+pub(crate) fn host_message(method: &str, params: &Value) -> Value {
+    let answered = match method {
+        "host.live_read" => read(params),
+        _ => apply(params),
+    };
+    answered.unwrap_or_else(|refusal| {
+        log::info!(
+            "live: {method} refused, {}: {}",
+            refusal.code,
+            refusal.message
+        );
+        refusal.answer()
+    })
+}
+
+/// A file described as `media.import` describes one.
+fn probe_file(path: &str) -> Result<Value, String> {
+    let item = concat_host::media::probe(path)?.to_new_media();
+    serde_json::to_value(item).map_err(|error| error.to_string())
+}
+
+/// Runs `body` on the event loop, and waits for its answer.
+fn on_window<T: Send + 'static>(
+    body: impl FnOnce() -> Result<T, Refusal> + Send + 'static,
+) -> Result<T, Refusal> {
+    let (reply, answer) = mpsc::channel();
+    slint::invoke_from_event_loop(move || {
+        // The receiver gone means the caller stopped waiting; nobody is
+        // left to tell.
+        let _ = reply.send(body());
+    })
+    .map_err(|_| closing())?;
+    match answer.recv_timeout(PATIENCE) {
+        Ok(result) => result,
+        Err(RecvTimeoutError::Timeout) => Err(Refusal::new(
+            "timeout",
+            format!("the window did not answer within {} s", PATIENCE.as_secs()),
+        )),
+        Err(RecvTimeoutError::Disconnected) => Err(closing()),
+    }
+}
+
+/// The window as the guards see it, for the project at `path`.
+fn window_of(studio: &Studio, path: &str) -> Window {
+    let exporting =
+        studio.host.exporter.is_busy() || studio.export.phase == crate::ui::ExportPhase::Running;
+    Window {
+        shown: studio
+            .session
+            .as_ref()
+            .is_some_and(|session| same_folder(session.path(), path)),
+        exporting,
+        sheet: studio.export.open
+            || studio.settings.open
+            || studio.relink.open
+            || studio.project_sheet.open
+            || studio.captions.open
+            || studio.confirm.is_some(),
+        drag: !matches!(studio.gesture, Gesture::None)
+            || !studio.stage_guides.is_empty()
+            || studio.divider_press.is_some()
+            || studio.drop.is_some(),
+    }
+}
+
+fn micros(since: Instant) -> u64 {
+    u64::try_from(since.elapsed().as_micros()).unwrap_or(u64::MAX)
+}
+
+fn apply(params: &Value) -> Result<Value, Refusal> {
+    let Apply {
+        path,
+        rev,
+        job,
+        command,
+    } = parse_apply(params, probe_file)?;
+    on_window(move || {
+        let began = Instant::now();
+        // The guards first, with nothing changed.
+        let mut checked = Err(closing());
+        Shell::with(|shell, _| {
+            checked = guard(window_of(&shell.studio.borrow(), &path), &path, true);
+        });
+        checked?;
+        // Words still in a field land first, as before the host's close;
+        // with the studio not borrowed, since the fields' commits borrow it.
+        crate::embed::commit_typing();
+        let mut outcome = Err(closing());
+        Shell::with(|shell, app| {
+            let landed = {
+                let mut studio = shell.studio.borrow_mut();
+                land(&mut studio, &path, rev, job.as_deref(), command)
+            };
+            if landed.is_ok() {
+                shell.studio.borrow().publish(&app, &shell.models);
+            }
+            outcome = landed;
+        });
+        let mut answer = outcome?;
+        answer["ui_micros"] = json!(micros(began));
+        Ok(answer)
+    })
+}
+
+/// The edit itself, on the event loop: the job memory, the revision, then
+/// the command as one step.
+fn land(
+    studio: &mut Studio,
+    path: &str,
+    rev: Option<u64>,
+    job: Option<&str>,
+    command: Command,
+) -> Result<Value, Refusal> {
+    // Again: the field's commit runs the window's own handlers.
+    guard(window_of(studio, path), path, true)?;
+    if let Some(job) = job
+        && let Some(mut again) = jobs().answer_for(job)
+    {
+        again["again"] = json!(true);
+        return Ok(again);
+    }
+    let before = studio.revision();
+    check_rev(rev, before)?;
+    let view = studio
+        .try_apply(command)
+        .ok_or_else(|| not_shown(path))?
+        .map_err(|why| Refusal::new("failed", why))?;
+    let answer = json!({
+        "rev_before": before,
+        "rev_after": studio.revision(),
+        "created_id": view.created_id,
+        "can_undo": view.can_undo,
+        "ui_micros": 0,
+    });
+    if let Some(job) = job {
+        jobs().remember(job, answer.clone());
+    }
+    log::info!(
+        "live: an edit landed on the project on screen, rev {before} to {}",
+        studio.revision()
+    );
+    Ok(answer)
+}
+
+/// What a read takes on the event loop.
+struct Taken {
+    session: Option<concat_host::Session>,
+    rev: u64,
+    playhead: f32,
+    selection: Vec<String>,
+    ui_micros: u64,
+}
+
+fn read(params: &Value) -> Result<Value, Refusal> {
+    let (path, wanted) = parse_read(params)?;
+    let taken = on_window(move || {
+        let began = Instant::now();
+        let mut taken = Err(closing());
+        Shell::with(|shell, _| {
+            let studio = shell.studio.borrow();
+            taken = guard(window_of(&studio, &path), &path, false).and_then(|()| {
+                let session = studio.session.as_ref().ok_or_else(|| not_shown(&path))?;
+                Ok(Taken {
+                    session: wanted.document.then(|| session.snapshot()),
+                    rev: studio.revision(),
+                    playhead: studio.playhead,
+                    selection: studio.selection.clone(),
+                    ui_micros: 0,
+                })
+            });
+        });
+        let mut taken = taken?;
+        taken.ui_micros = micros(began);
+        Ok(taken)
+    })?;
+    let mut answer = Map::new();
+    answer.insert("rev".to_owned(), json!(taken.rev));
+    answer.insert("ui_micros".to_owned(), json!(taken.ui_micros));
+    answer.insert("jobs".to_owned(), json!(jobs().ids()));
+    if let Some(session) = &taken.session {
+        // Written out here, on the server's thread, not on the window's.
+        answer.insert("document".to_owned(), session.document());
+    }
+    if wanted.playhead {
+        answer.insert("playhead".to_owned(), json!(taken.playhead));
+    }
+    if wanted.selection {
+        answer.insert("selection".to_owned(), json!(taken.selection));
+    }
+    Ok(Value::Object(answer))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn no_probe(path: &str) -> Result<Value, String> {
+        Err(format!("{path} was not to be probed"))
+    }
+
+    #[test]
+    fn kitty_live_guards_refuse_in_order() {
+        let all = Window {
+            shown: true,
+            exporting: true,
+            sheet: true,
+            drag: true,
+        };
+        let code = |window: Window| guard(window, "P", true).err().map(|refusal| refusal.code);
+        assert_eq!(
+            code(Window {
+                shown: false,
+                ..all
+            }),
+            Some("not_shown")
+        );
+        assert_eq!(code(all), Some("export"));
+        assert_eq!(
+            code(Window {
+                exporting: false,
+                ..all
+            }),
+            Some("sheet")
+        );
+        assert_eq!(
+            code(Window {
+                exporting: false,
+                sheet: false,
+                ..all
+            }),
+            Some("drag")
+        );
+        assert_eq!(
+            code(Window {
+                shown: true,
+                ..Window::default()
+            }),
+            None
+        );
+        // A read is allowed through an export, a sheet and a drag, but not
+        // on another project.
+        assert!(guard(all, "P", false).is_ok());
+        assert_eq!(
+            guard(Window::default(), "P", false).unwrap_err().code,
+            "not_shown"
+        );
+    }
+
+    #[test]
+    fn kitty_live_an_edit_lands_only_at_its_revision() {
+        assert!(check_rev(Some(7), 7).is_ok());
+        assert!(check_rev(None, 7).is_ok(), "no revision asked: any");
+        let conflict = check_rev(Some(6), 7).unwrap_err();
+        assert_eq!(conflict.code, "conflict");
+        assert_eq!(conflict.rev, Some(7));
+        assert_eq!(conflict.answer()["rev"], 7);
+        assert!(conflict.message.contains("rev 7"));
+    }
+
+    #[test]
+    fn kitty_live_remembers_the_last_jobs() {
+        let mut jobs = Jobs::default();
+        assert_eq!(jobs.answer_for("j-1"), None);
+        for n in 0..40 {
+            jobs.remember(&format!("j-{n}"), json!({ "rev_after": n }));
+        }
+        assert_eq!(jobs.ids().len(), JOBS_KEPT);
+        assert_eq!(jobs.answer_for("j-39"), Some(json!({ "rev_after": 39 })));
+        assert_eq!(jobs.answer_for("j-8"), Some(json!({ "rev_after": 8 })));
+        assert_eq!(jobs.answer_for("j-7"), None, "the oldest are let go");
+    }
+
+    #[test]
+    fn kitty_live_refusals_answer_with_their_code() {
+        let refusal = Refusal::new("sheet", "a sheet or dialog is open");
+        assert_eq!(
+            refusal.answer(),
+            json!({ "code": "sheet", "message": "a sheet or dialog is open" })
+        );
+        assert!(refusal.answer().get("rev").is_none());
+    }
+
+    #[test]
+    fn kitty_live_reads_an_apply() {
+        let asked = parse_apply(
+            &json!({
+                "path": "D:/p/x",
+                "rev": 41,
+                "job": "j-17",
+                "command": {"op": "batch", "commands": [{"op": "addTrack", "bottom": false}]}
+            }),
+            no_probe,
+        )
+        .expect("reads");
+        assert_eq!(asked.path, "D:/p/x");
+        assert_eq!(asked.rev, Some(41));
+        assert_eq!(asked.job.as_deref(), Some("j-17"));
+        assert!(matches!(asked.command, Command::Batch { .. }));
+        let open = parse_apply(
+            &json!({"path": "D:/p/x", "rev": null, "command": {"op": "kittyPatch"}}),
+            no_probe,
+        )
+        .expect("rev and job may be left out");
+        assert_eq!(open.rev, None);
+        assert!(matches!(open.command, Command::KittyPatch { .. }));
+    }
+
+    #[test]
+    fn kitty_live_bad_calls_are_refused_before_the_window() {
+        let cases = [
+            json!({"rev": 1, "command": {"op": "addTrack", "bottom": false}}),
+            json!({"path": "", "rev": 1, "command": {"op": "addTrack", "bottom": false}}),
+            json!({"path": "P", "rev": -1, "command": {"op": "addTrack", "bottom": false}}),
+            json!({"path": "P", "rev": "1", "command": {"op": "addTrack", "bottom": false}}),
+            json!({"path": "P", "rev": 1, "job": 5, "command": {"op": "addTrack", "bottom": false}}),
+            json!({"path": "P", "rev": 1}),
+            json!({"path": "P", "rev": 1, "command": "addTrack"}),
+            json!({"path": "P", "rev": 1, "command": {"op": "noSuchThing"}}),
+            json!({"path": "P", "rev": 1, "command": {"op": "addClip"}}),
+        ];
+        for params in cases {
+            let refused = parse_apply(&params, no_probe).expect_err("refused");
+            assert_eq!(refused.code, "not_allowed", "{params}");
+        }
+    }
+
+    #[test]
+    fn kitty_live_a_probe_stands_in_for_the_file() {
+        let probed = |path: &str| -> Result<Value, String> {
+            Ok(json!({
+                "path": path, "name": "cam.mp4", "duration": 10.0, "kind": "video",
+                "width": 1920, "height": 1080, "frameRate": 30.0, "frameRateFraction": "30/1",
+                "videoCodec": "h264", "audioCodec": null, "hasAudio": false
+            }))
+        };
+        let asked = parse_apply(
+            &json!({"path": "P", "rev": 1, "command": {"op": "addMedia", "item": {"$probe": "D:/p/cam.mp4"}}}),
+            probed,
+        )
+        .expect("reads");
+        match asked.command {
+            Command::AddMedia { item } => assert_eq!(item.path, "D:/p/cam.mp4"),
+            other => panic!("not addMedia: {other:?}"),
+        }
+        let failed = parse_apply(
+            &json!({"path": "P", "rev": 1, "command": {"op": "addMedia", "item": {"$probe": "D:/gone.mp4"}}}),
+            no_probe,
+        )
+        .expect_err("a file that will not probe");
+        assert_eq!(failed.code, "failed");
+        let mut crowded = json!({"$probe": "D:/a.mp4", "name": "x"});
+        assert!(resolve_probes(&mut crowded, &probed).is_err());
+    }
+
+    #[test]
+    fn kitty_live_reads_what_a_read_wants() {
+        let (path, all) = parse_read(&json!({"path": "P"})).expect("reads");
+        assert_eq!(path, "P");
+        assert!(all.document && all.playhead && all.selection);
+        let (_, some) = parse_read(&json!({"path": "P", "what": ["playhead"]})).expect("reads");
+        assert_eq!(
+            some,
+            Wanted {
+                document: false,
+                playhead: true,
+                selection: false
+            }
+        );
+        assert!(parse_read(&json!({"path": "P", "what": ["everything"]})).is_err());
+        assert!(parse_read(&json!({"what": ["document"]})).is_err());
+    }
+}

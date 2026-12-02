@@ -157,6 +157,7 @@ with small hooks in `launch.rs`, `main.rs`, `lib.rs`, `platform.rs`,
 | `host.state` | what the host polls (below) |
 | `host.open_project {path, exportDir, exportName, destination}` | another project, opened as File > Open does: the open project is saved and closed first. Answers `{}` once it is on screen. Refused with a sentence starting `busy:` while an export runs. A folder that is not a project, or that another process holds, is refused before the open project is touched, so it stays open; if the new project fails later than that, the one that was open is opened again |
 | `host.languages {project, kind, ...}` | the host's answers to the Other languages page's asks (section 12). Refused with `not the open project`, `unknown kind` or `bad message: <field>` |
+| `host.live_read {path, what}`, `host.live_apply {path, rev, job, command}` | Clips Kitty's live edits on the project on screen, one undo step each (section 16) |
 | `host.input {events}` | **tests only**: clicks, drags, the wheel, keys and typing fed straight into the editor's scene (below). There only when the process started with `CLIPS_KITTY_TEST_INPUT=1`; otherwise answered word for word as an unknown method |
 
 #### `host.input`, for tests
@@ -229,7 +230,8 @@ and the window need not be in front or have the focus.
 ```
 
 - `hostApi` is 3 since `features`, `asks` and `host.languages` (section 12);
-  2 before. `phone` (section 14) is additive and left it at 3.
+  2 before. `phone` (section 14) is additive and left it at 3, as are
+  `"live"` in `features` and `project.rev` (section 16).
 
 - `project.path` and an export's `project` are spelled exactly as the host
   gave the folder (`--project`, `host.open_project`), so the host can compare
@@ -1003,6 +1005,98 @@ plain clip trimming past the end as before), and small hooks:
 close), `ui/editor.slint`, `ui/workspace/seat.slint`,
 `ui/workspace/timeline-pane.slint`, `ui/phone/editor.slint`,
 `ui/timeline/lanes.slint`. No words a person sees, so no locale lines.
+
+## 16. Live edits on the project on screen (KL)
+
+Clips Kitty changes the project it shows (a new layout from its Layout
+picker; later its animations and its panels' edits) without closing the
+editor. Before this, it closed the editor, edited `concat.json` and opened
+it again: the undo history was lost, the window flickered, and it was slow.
+Now the change lands on screen as ONE step of the editor's own undo
+history (Ctrl+Z takes it back), with the person's unsaved edits kept.
+Nothing outside the window could reach that project before: the API calls
+it "open in the window" and refuses it.
+
+- **Two host methods** (`src/crates/concat/src/kitty_live.rs`), so only
+  the embedding host, which holds the embed token, can call them:
+  - `host.live_apply {path, rev, job, command}`: one Concat command (a
+    `batch`, or `kittyPatch` below) applied to the project on screen, on
+    the event loop's thread, through `Studio::try_apply`: one undo step,
+    the caches and the monitor brought up to date, the window published.
+    Refused, in this order, with an answer `{code, message, rev?}`:
+    `not_shown` (the project on screen is not `path`), `export` (an export
+    is running: the shared export slot or the Export sheet), `sheet` (the
+    Export sheet, Settings, the project sheet, relink, a confirmation or
+    the Captions sheet is up), `drag` (a clip drag or trim, a stage move, a
+    divider or a drop from the bin is in flight); then what is still being
+    typed in a field lands (`embed::commit_typing`); then a `job` id seen
+    among the last 32 applied answers as it did and applies nothing (a safe
+    resend); `conflict` with the editor's `rev` when `rev` is not the
+    editor's revision; `failed` with the edit layer's own sentence when
+    the editor refuses the command. A command that does not read as one is
+    `not_allowed` before anything reaches the window. `{"$probe": path}` in
+    place of a file is probed on the server's thread, as `media.import`
+    probes one. Answer: `{rev_before, rev_after, created_id, can_undo,
+    ui_micros}`. No notice is raised: Clips Kitty says what it did.
+  - `host.live_read {path, what}`: on the event loop only a snapshot of
+    the session (timelines shared, not copied), the revision, the playhead
+    and the selection; the document is written out on the server's
+    thread. Allowed during an export, a sheet or a drag. Answer: `{rev,
+    ui_micros, jobs, document?, playhead?, selection?}`, `jobs` being the
+    last ids applied.
+  - `ui_micros` is how long the call held the event loop's thread.
+- **`host.state`** lists `"live"` in `features` and gives the project's
+  `rev` (written each time the window publishes). `hostApi` stays 3: both
+  are additions.
+- **`kittyPatch`** (`src/crates/concat-project/src/kitty_patch.rs`), a
+  command of our own: a structural change as one undo step. None of
+  Concat's commands writes the `kitty*` keys (`kittyRole`, the links,
+  `kittyAnimation`, `kittyBlend`), and a batch cannot name an id it minted,
+  so a layout's section lanes or an animation's layers cannot be rebuilt
+  with Concat's own commands in one step. A patch carries the result:
+  `media` (new files under `new:` refs; a path already in the bin is that
+  item), and per timeline `tracks` and `clips`, each `remove` (ids) and
+  `put` (whole lanes, with their `index` in the lane list, and whole
+  pieces, as the document stores them). `new:` refs are minted (lanes
+  "t", pieces "c") and resolved in `id`, `trackId`, `mediaId` and a
+  medium's `ref` only. Order: media, removals (pieces, then lanes), lane
+  puts by index, piece puts; all or nothing on a staged copy. No link
+  expansion: the patch is the whole result. Each piece is settled as the
+  document reader settles one; a lane may carry only `kittyRole` of the
+  `kitty*` keys; unknown lanes, media and refs are refused, as is a piece
+  left on a lane that is gone. The API's `edit.apply` refuses it (and a
+  batch holding one): it is only for Clips Kitty's own layout and
+  animation changes through `host.live_apply`.
+- **From upstream** (Concat pull request #601, "live mode", by Irvingouj,
+  for issue #337; not merged upstream when this was written): its
+  window-side core, ported as it is: `Session::snapshot` and its test,
+  `Editor::from_project`, `Studio::try_apply` (`Studio::apply` is now a
+  wrapper; our `flush_commit`, `echo` and `last_commit` lines stay at its
+  top), and `studio::same_folder` made `pub(crate)`. The hop to the event
+  loop in `kitty_live.rs` follows its `live.rs`. **Not taken:** its
+  `WindowLink` in concat-api, its Settings switch and `host.live` flag,
+  its "A script is editing this project" notice and its locale lines.
+- **When upstream ships live mode** (#601, or #916's "lend the project"):
+  delete the ported pieces, keep `kitty_live.rs` and `kittyPatch` on top of
+  upstream's, and recheck the export guard: once exports run in a process
+  of their own (v0.2.13's crash isolation), "an export is running" must be
+  read from the shared export slot, not the sheet (it already reads both).
+
+Files: `src/crates/concat/src/kitty_live.rs` (ours: the two methods, the
+guards, the job memory, tests), `src/crates/concat-project/src/kitty_patch.rs`
+and `kitty_patch_tests.rs` (ours), and small hooks:
+`concat-project/src/commands/mod.rs` (the `KittyPatch` variant, its arm in
+`apply`, `CommandError::Patch`), `concat-project/src/lib.rs` (the modules),
+`concat-project/src/doc.rs` (`settle_clip` made `pub(crate)`),
+`concat-project/src/editor.rs` (`Editor::from_project`),
+`concat-host/src/session.rs` (`Session::snapshot` and its test),
+`concat-api/src/lib.rs` (`edit.apply` refuses a patch),
+`concat/src/studio/edit.rs` (`try_apply`, `revision()`),
+`concat/src/studio.rs` (`same_folder`, the activity trail's name for a
+patch), `concat/src/studio/publish.rs` (the revision for `host.state`),
+`concat/src/embed.rs` (the two methods' dispatch, `features`, `rev`),
+`concat/src/lib.rs` (the module), and `.github/workflows/build-windows.yml`
+(the new tests). No words a person sees, so no locale lines.
 
 ## Updating from Concat
 
