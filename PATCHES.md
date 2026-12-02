@@ -1098,6 +1098,124 @@ patch), `concat/src/studio/publish.rs` (the revision for `host.state`),
 `concat/src/lib.rs` (the module), and `.github/workflows/build-windows.yml`
 (the new tests). No words a person sees, so no locale lines.
 
+## 17. Animations by hand (a Library tab of its own)
+
+Clips Kitty renders HyperFrames' ready-made blocks (and its own templates,
+the GG pop first) as animation layers. AI Chat could already pick one; this
+tab lets a person do it by hand, with no AI: browse the blocks, see a
+preview, fill the block's settings, and add it at the playhead as a layer of
+its own. A selected animation layer opens on the tab to be changed or
+deleted. Concat has nothing that renders such blocks (its Effects are shader
+effects on a clip, its Templates are project templates), so nothing here
+copies a Concat feature; the controls are Concat's own (`SearchField`,
+`ColourField`, `Field`, `Select`). The work stays in the app: the editor only
+asks, as on the Translate page (section 12).
+
+- **Where.** A Library tab "Animations" (`Glyph.wand`) after Stickers and
+  before Transitions, index 90 (far from upstream's 0-8). It is there only
+  while the host offers it for the open project; when the offer goes while
+  it is up, the Library goes back to Media. The sidebar lists five groups
+  with their counts: Clips Kitty, Over the video, Text and cards, Other
+  blocks, Can't be added (the host's `group`, by id or English name; a block
+  that cannot be added is always in the last group, with its reason in the
+  row's tooltip).
+- **The page** (`ui/dialogs/kitty-animations.slint`, `KittyAnimationsForm`):
+  the "Selected layer" band (and, for a layer AI Chat wrote from scratch,
+  "its settings can't be changed here"), a hint, the not-ready line, a search
+  across every group, the list (one Tab stop; Up and Down pick the row above
+  or below, Delete deletes the selected layer; each row a list item named
+  "<title>, <group>"), then for the picked block its preview (the poster and
+  frames the app made from the catalog's own preview files, played as a loop
+  by a Slint `Timer`, with Play/Pause), its settings (text, colour, number,
+  choice, switch; a picture setting is not set here: "Uses the block's own
+  picture."), Reset, Start (the playhead when a block is picked, "Use
+  playhead") and Length (the block's own, or "Until the end"). Start is held
+  inside the program (one frame before its end) and the length never runs
+  past the end or 120 s. The program's end is `kitty_snap::program_end`
+  (section 16, now `pub(crate)`). The foot (`KittyAnimationsFooter`, pinned
+  under the scroll like Translate's) has the error line, the progress (the
+  app's stage worded by the page, "About 12 s left", a real bar when the app
+  gives a fraction), what the last make did ("Added GG pop at 12.40 s."), and
+  Add; while a layer of the picked block is selected, Update and "Add as
+  new"; Delete while a layer is selected.
+- **The state** is in Rust (`src/kitty_anim.rs`), a reducer with the clock
+  and the timeline (`Ctx`: playhead, program end, frame, the one selected
+  animation layer) passed in, kept for the life of the process. Nothing is
+  written to disk. Another project (`host.open_project`) resets it. While
+  the tab is up, a 250 ms clock reads the timeline's selection: one clip
+  with `kittyAnimation` asks for that layer; none (a click elsewhere, or an
+  undo that took it away) clears the band. A drag of the selected layer
+  moves the form's start and length with it.
+- **The bridge.** The asks go in `host.state`'s `asks`, the same list and
+  numbering as Translate's (`kitty_langs::push_ask`), so the host reads one
+  list in order:
+  - `animations.catalog {locale}` when the tab first shows and on Try again
+    (30 s); `animations.effect {name}` and `animations.preview {name}` on a
+    pick (15 s, 30 s; the preview only for a template or a block with
+    `has_preview`); `animations.layer {file}` when a layer is selected
+    (15 s);
+  - `animations.add {effect, variables, start, duration}`: every setting but
+    pictures, its value or its default (the engine leaves a text it is not
+    sent empty); `animations.update {file, start?, duration?, variables?}`:
+    only what changed against the layer (variables whole when any changed);
+    `animations.delete {file}`. Each is answered `accepted` in 30 s (then no
+    limit) or `done` / `failed`.
+  - `host.animations {project, kind, ...}`: the host's answers, one a call,
+    answered `{}` (applied on the event loop's thread). Kinds: `offer
+    {available, ready?: {ok, text}}`, `catalog {re, items: [{name, kind,
+    group, title, description, tags, duration, default_length (a number or
+    "whole"), addable, reason, text (a flag or the text ids), has_preview,
+    poster}]}`, `preview {re, name, poster, frames} | {re, name, error}`,
+    `effect {re, name, variables: [{id, type, label, description, default,
+    options, min, max, maxLength}], duration, default_length}`, `layer {re,
+    file, editable, effect, title, values, variables?, start, duration}`,
+    `accepted {re}`, `progress {re?, stage, fraction, eta_s}`, `done {re,
+    action, file, name, start}`, `failed {re?, text}`. Refused: a `project`
+    that is not the open project's folder, an unknown kind, a wrong type, a
+    string over 2000 characters, more than 300 items, 64 settings or 64
+    tags, options or frames (`bad message: <field>`).
+  - Pictures (posters, frames) are read only from paths under the app's
+    data folder (three folders up from the project's,
+    `<data>/editor/projects/<id>`), plain (no `..`); anything else is
+    dropped. Nothing on the page downloads anything.
+  - `done` of an add or an update selects the new layer on the timeline (the
+    clip whose `kittyAnimation` names that file), so the band shows it. The
+    host puts the layer in through `host.live_apply` (section 16), so each
+    Add, Update and Delete is one undo step in the open editor.
+  - An ask with no answer in its time shows "Clips Kitty did not answer.
+    Try again."; a later answer is ignored, as is an answer for a layer no
+    longer selected.
+  - `host.state` says `"features": ["languages", "live", "animations"]`.
+- **Words.** `kitty.anim.*` in `locales-kitty/<code>.json` (56 lines; en is
+  the inventory, the other 25 AI-made). The page has no literal words.
+- **Tests.** `src/kitty_anim_tests.rs`: every message kind parsed and every
+  refusal; another project refused; the catalog asked once and grouped (GG
+  pop first); search; a pick's asks, start and length; Up and Down; the form
+  from each setting type and each kind's checks; start and length held in
+  the program; Add's params, accepted, progress, done (and the layer
+  selected), a late or another make's message; a failed add and its
+  timeout; not ready and can't be added; a selected layer filling the form,
+  Update's params, Delete; a layer AI Chat wrote; an undo clearing the band
+  and a drag following it; a late layer answer; preview paths outside the
+  data folder dropped and a failed preview tried again; an unanswered ask; a
+  project switch; the asks' numbering; and source checks of the Library and
+  the page. `embed` tests: `features`. `kitty_langs_tests`: the pinned
+  scroll's height with both feet.
+
+Files: `src/kitty_anim.rs`, `src/kitty_anim_tests.rs`,
+`ui/dialogs/kitty-animations.slint` (all ours), and small hooks:
+`src/kitty_langs.rs` (`push_ask`), `src/embed.rs` (`features`,
+`host.animations`, the reset on `open_project`), `src/lib.rs` (the modules,
+`kitty_anim::wire`), `src/studio.rs` (`kitty_snap` is `pub(crate)`),
+`ui/editor.slint`, `ui/app.slint` (the structs), `ui/workspace/seat.slint`,
+`ui/workspace/media-pane.slint` (the tab, the groups, the page, the pinned
+foot), `ui/dialogs/kitty-languages.slint` (`KittyAction` and `KittySwitch`
+exported), `locales-kitty/*.json`.
+
+Not in this round: the Inspector's "Edit animation" row (the tab opens a
+selected layer by itself while it is up), Cancel while a block renders (the
+engine has none), and picture settings.
+
 ## Updating from Concat
 
 How the fork takes Concat's fixes: merge the release tag into `kitty/embed`

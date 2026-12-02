@@ -78,7 +78,7 @@ export struct KittyLangsData {
 // A press that the keyboard can make too: a Button with a focus of its own
 // (Space and Enter press it), a ring when Tab reached it, and a tooltip
 // that shows while it is off and says why.
-component KittyAction inherits Rectangle {
+export component KittyAction inherits Rectangle {
     in property <string> label;
     in property <Glyph> glyph;
     in property <bool> primary;
@@ -373,7 +373,7 @@ component KittyLangLine inherits Rectangle {
 
 // A switch that keeps no state of its own: it draws `checked` and asks
 // through `toggled`, so the data stays the one truth. Space switches it.
-component KittySwitch inherits Rectangle {
+export component KittySwitch inherits Rectangle {
     in property <string> label;
     in property <string> tip;
     in property <bool> checked;

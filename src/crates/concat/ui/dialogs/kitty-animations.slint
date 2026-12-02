@@ -1,0 +1,692 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Clips Kitty contributors
+
+import { I18n } from "../i18n.slint";
+import { Theme } from "../theme/theme.slint";
+import { Glyph, Icon } from "../icons.slint";
+import { DialogSection, Field, Progress } from "../primitives/modal.slint";
+import { Select } from "../primitives/select.slint";
+import { Tip } from "../primitives/tooltip.slint";
+import { ColourField, SearchField } from "../inspector/controls.slint";
+import { KittyAction, KittySwitch } from "kitty-languages.slint";
+
+// Animations by hand (Clips Kitty): the Library's Animations tab. A person
+// picks a ready-made block (HyperFrames' catalog, or Clips Kitty's own with
+// the GG pop first), fills its settings, and adds it as a layer of its own.
+//
+// The page only asks: the Clips Kitty app renders the block and puts the
+// layer in (src/kitty_anim.rs; PATCHES.md, section 17). Everything it shows
+// comes from Rust in one `KittyAnimData`; every press goes back through a
+// callback.
+
+/// One block in the list.
+export struct KittyAnimRow {
+    name: string,
+    title: string,
+    /// Its group's name, shown only while searching across the groups.
+    group: string,
+    /// Its description, its own length and, when it cannot be added, why.
+    tip: string,
+    addable: bool,
+    /// It has words to type.
+    text: bool,
+    poster: image,
+    has-poster: bool,
+    /// The first letter of its title, for a tile when it has no picture.
+    letter: string,
+    picked: bool,
+    /// What a screen reader says: "<title>, <group>" (and why it can't be
+    /// added).
+    label: string,
+}
+
+/// One group of the sidebar.
+export struct KittyAnimGroup {
+    label: string,
+    count: int,
+    /// The group of blocks that cannot be added.
+    off: bool,
+}
+
+/// One of the picked block's settings.
+export struct KittyAnimField {
+    id: string,
+    /// 0 text, 1 colour, 2 number, 3 choice, 4 switch, 5 picture
+    kind: int,
+    label: string,
+    tip: string,
+    /// A text's or a number's value, as typed.
+    text: string,
+    max-length: int,
+    colour: color,
+    number: float,
+    minimum: float,
+    maximum: float,
+    step: float,
+    options: [string],
+    option: int,
+    on: bool,
+}
+
+/// The page, as Rust last set it.
+export struct KittyAnimData {
+    /// The catalog has not come yet.
+    loading: bool,
+    ready: bool,
+    ready-text: string,
+    groups: [KittyAnimGroup],
+    group: int,
+    search: string,
+    searching: bool,
+    no-match: bool,
+    rows: [KittyAnimRow],
+    picked: bool,
+    picked-title: string,
+    picked-description: string,
+    /// Why the picked block cannot be added; empty when it can.
+    picked-reason: string,
+    /// 0 nothing yet, 1 getting it, 2 shown, 3 none, 4 could not get it
+    preview-state: int,
+    poster: image,
+    has-poster: bool,
+    frames: [image],
+    playing: bool,
+    fields-loading: bool,
+    fields: [KittyAnimField],
+    /// The block has a picture setting, which is not set here.
+    has-picture: bool,
+    start: string,
+    length: string,
+    until-end: bool,
+    /// An animation layer is selected on the timeline.
+    layer: bool,
+    layer-title: string,
+    /// Its settings are known, so it can be changed here.
+    layer-editable: bool,
+    /// The picked block is the selected layer's: Update is offered.
+    editing: bool,
+    busy: bool,
+    stage: string,
+    eta: string,
+    /// 0..1, or negative when the app does not say.
+    fraction: float,
+    /// What the last make did.
+    status: string,
+    error: string,
+    retry: bool,
+    can-add: bool,
+    /// Why Add is off.
+    add-tip: string,
+    can-update: bool,
+    can-delete: bool,
+}
+
+// The words over a setting, with its description on hover.
+component KittyAnimLabel inherits Rectangle {
+    in property <string> text;
+    in property <string> tip;
+
+    min-height: words.preferred-height;
+
+    words := Text {
+        width: parent.width;
+        text: root.text;
+        color: Theme.fg-muted;
+        font-size: Theme.fs-sm;
+        overflow: elide;
+    }
+
+    touch := TouchArea { }
+
+    Tip {
+        text: root.tip;
+        active: touch.has-hover && root.tip != "";
+    }
+}
+
+// One block in the list: its picture or a letter tile, its title, a "Text"
+// badge, and its group while searching. Greyed when it cannot be added.
+component KittyAnimLine inherits Rectangle {
+    in property <KittyAnimRow> item;
+    in property <int> index;
+    in property <int> count;
+
+    callback picked();
+
+    height: 46px;
+    border-radius: Theme.r-sm;
+    background: root.item.picked ? Theme.accent-soft
+        : touch.has-hover ? Theme.field
+        : Colors.transparent;
+    opacity: root.item.addable ? 1.0 : 0.5;
+    accessible-role: AccessibleRole.list-item;
+    accessible-label: root.item.label;
+    accessible-description: root.item.tip;
+    accessible-item-selectable: true;
+    accessible-item-selected: root.item.picked;
+    accessible-item-index: root.index;
+    accessible-item-count: root.count;
+    accessible-action-default => { root.picked(); }
+
+    HorizontalLayout {
+        padding: 4px;
+        spacing: 8px;
+
+        Rectangle {
+            width: 64px;
+            height: 36px;
+            border-radius: Theme.r-xs;
+            background: Theme.field;
+            clip: true;
+
+            if root.item.has-poster: Image {
+                width: parent.width;
+                height: parent.height;
+                source: root.item.poster;
+                image-fit: cover;
+            }
+            if !root.item.has-poster: Text {
+                width: parent.width;
+                height: parent.height;
+                text: root.item.letter;
+                color: Theme.fg-muted;
+                font-size: Theme.fs;
+                font-weight: 700;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            spacing: 2px;
+
+            Text {
+                text: root.item.title;
+                color: Theme.fg;
+                font-size: Theme.fs;
+                overflow: elide;
+            }
+            if root.item.group != "": Text {
+                text: root.item.group;
+                color: Theme.fg-dim;
+                font-size: Theme.fs-xs;
+                overflow: elide;
+            }
+        }
+
+        if root.item.text: VerticalLayout {
+            alignment: center;
+            Rectangle {
+                height: 18px;
+                border-radius: Theme.r-xs;
+                background: Theme.field;
+
+                HorizontalLayout {
+                    padding-left: 6px;
+                    padding-right: 6px;
+                    Text {
+                        text: I18n.t("kitty.anim.textBadge");
+                        color: Theme.fg-muted;
+                        font-size: Theme.fs-xs;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.picked(); }
+    }
+
+    Tip {
+        text: root.item.tip;
+        active: touch.has-hover && root.item.tip != "";
+    }
+}
+
+/// The page itself, on the right of the Library's Animations tab.
+export component KittyAnimationsForm inherits VerticalLayout {
+    in property <KittyAnimData> data;
+
+    callback search(text: string);
+    callback pick(name: string);
+    callback step(by: int);
+    callback text-changed(id: string, text: string);
+    callback colour-changed(id: string, colour: color);
+    callback number-changed(id: string, text: string);
+    callback choice-changed(id: string, index: int);
+    callback switch-changed(id: string, on: bool);
+    callback reset();
+    callback start-changed(text: string);
+    callback use-playhead();
+    callback length-changed(text: string);
+    callback until-end(on: bool);
+    callback play(on: bool);
+    callback delete();
+    callback try-again();
+
+    property <int> frame;
+    property <bool> list-ring;
+
+    // The selected layer: what it is, and whether it can be changed here.
+    if root.data.layer: Rectangle {
+        background: Theme.accent-soft;
+
+        VerticalLayout {
+            padding: 10px;
+            spacing: 4px;
+
+            Text {
+                text: I18n.t1("kitty.anim.selectedLayer", root.data.layer-title);
+                color: Theme.fg;
+                font-size: Theme.fs;
+                wrap: word-wrap;
+                accessible-role: AccessibleRole.text;
+                accessible-label: self.text;
+            }
+            if !root.data.layer-editable: Text {
+                text: I18n.t("kitty.anim.writtenByChat");
+                color: Theme.fg-muted;
+                font-size: Theme.fs-sm;
+                wrap: word-wrap;
+                accessible-role: AccessibleRole.text;
+                accessible-label: self.text;
+            }
+        }
+    }
+
+    DialogSection {
+        first: true;
+        title: I18n.t("kitty.anim.tab");
+
+        Text {
+            text: I18n.t("kitty.anim.hint");
+            color: Theme.fg-muted;
+            font-size: Theme.fs-sm;
+            wrap: word-wrap;
+        }
+
+        if root.data.loading && root.data.error == "": Text {
+            text: I18n.t("kitty.anim.loading");
+            color: Theme.fg-muted;
+            font-size: Theme.fs-sm;
+            accessible-role: AccessibleRole.text;
+            accessible-label: self.text;
+        }
+
+        if !root.data.loading && !root.data.ready && root.data.ready-text != "": Text {
+            text: I18n.t1("kitty.anim.notReady", root.data.ready-text);
+            color: Theme.warn;
+            font-size: Theme.fs-sm;
+            wrap: word-wrap;
+            accessible-role: AccessibleRole.text;
+            accessible-label: self.text;
+        }
+
+        SearchField {
+            text: root.data.search;
+            placeholder: I18n.t("kitty.anim.search");
+            edited(text) => { root.search(text); }
+        }
+
+        if root.data.no-match: Text {
+            text: I18n.t("kitty.anim.noMatch");
+            color: Theme.fg-muted;
+            font-size: Theme.fs-sm;
+            accessible-role: AccessibleRole.text;
+            accessible-label: self.text;
+        }
+
+        // The list: one stop for Tab; Up and Down pick the row above or
+        // below, Delete deletes the selected layer.
+        list := Rectangle {
+            min-height: rows.preferred-height;
+            accessible-role: AccessibleRole.list;
+            accessible-label: I18n.t("kitty.anim.tab");
+
+            scope := FocusScope {
+                focus-gained(reason) => { root.list-ring = reason == FocusReason.tab-navigation; }
+                focus-lost(reason) => { root.list-ring = false; }
+                key-pressed(event) => {
+                    if (event.text == Key.UpArrow) {
+                        root.step(-1);
+                        return EventResult.accept;
+                    }
+                    if (event.text == Key.DownArrow) {
+                        root.step(1);
+                        return EventResult.accept;
+                    }
+                    if (event.text == Key.Delete && root.data.can-delete) {
+                        root.delete();
+                        return EventResult.accept;
+                    }
+                    return EventResult.reject;
+                }
+            }
+
+            rows := VerticalLayout {
+                spacing: 1px;
+                for row[i] in root.data.rows: KittyAnimLine {
+                    item: row;
+                    index: i;
+                    count: root.data.rows.length;
+                    picked => {
+                        scope.focus();
+                        root.pick(row.name);
+                    }
+                }
+            }
+
+            if root.list-ring: Rectangle {
+                border-radius: Theme.r-sm;
+                border-width: 2px;
+                border-color: Theme.accent;
+            }
+        }
+    }
+
+    if root.data.picked: DialogSection {
+        title: root.data.picked-title;
+
+        if root.data.picked-description != "": Text {
+            text: root.data.picked-description;
+            color: Theme.fg-muted;
+            font-size: Theme.fs-sm;
+            wrap: word-wrap;
+        }
+
+        if root.data.picked-reason != "": Text {
+            text: I18n.t1("kitty.anim.cantAdd", root.data.picked-reason);
+            color: Theme.warn;
+            font-size: Theme.fs-sm;
+            wrap: word-wrap;
+            accessible-role: AccessibleRole.text;
+            accessible-label: self.text;
+        }
+
+        // The preview: the catalog's own picture and frames, played as a
+        // loop.
+        if root.data.preview-state == 2: VerticalLayout {
+            spacing: 6px;
+
+            Rectangle {
+                height: 150px;
+                border-radius: Theme.r;
+                background: #000000;
+                clip: true;
+                accessible-role: AccessibleRole.image;
+                accessible-label: I18n.t1("kitty.anim.previewOf", root.data.picked-title);
+
+                // The frames as a loop, while playing.
+                Timer {
+                    interval: 110ms;
+                    running: root.data.playing && root.data.frames.length > 1;
+                    triggered => { root.frame = Math.mod(root.frame + 1, Math.max(1, root.data.frames.length)); }
+                }
+
+                if root.data.frames.length > 0: Image {
+                    width: parent.width;
+                    height: parent.height;
+                    source: root.data.frames[Math.mod(root.frame, Math.max(1, root.data.frames.length))];
+                    image-fit: contain;
+                }
+                if root.data.frames.length == 0 && root.data.has-poster: Image {
+                    width: parent.width;
+                    height: parent.height;
+                    source: root.data.poster;
+                    image-fit: contain;
+                }
+            }
+
+            if root.data.frames.length > 1: HorizontalLayout {
+                alignment: start;
+                KittyAction {
+                    ghost: true;
+                    glyph: root.data.playing ? Glyph.pause : Glyph.play;
+                    label: root.data.playing ? I18n.t("kitty.anim.pause") : I18n.t("kitty.anim.play");
+                    clicked => { root.play(!root.data.playing); }
+                }
+            }
+        }
+
+        if root.data.preview-state == 1: Text {
+            text: I18n.t("kitty.anim.previewLoading");
+            color: Theme.fg-muted;
+            font-size: Theme.fs-sm;
+        }
+        if root.data.preview-state == 3: Text {
+            text: I18n.t("kitty.anim.noPreview");
+            color: Theme.fg-muted;
+            font-size: Theme.fs-sm;
+        }
+        if root.data.preview-state == 4: Text {
+            text: I18n.t("kitty.anim.previewFailed");
+            color: Theme.fg-muted;
+            font-size: Theme.fs-sm;
+            wrap: word-wrap;
+        }
+
+        if root.data.fields-loading: Text {
+            text: I18n.t("kitty.anim.loadingSettings");
+            color: Theme.fg-muted;
+            font-size: Theme.fs-sm;
+        }
+
+        for field in root.data.fields: VerticalLayout {
+            spacing: 4px;
+
+            if field.kind == 0 || field.kind == 2 || field.kind == 3: KittyAnimLabel {
+                text: field.label;
+                tip: field.tip;
+            }
+            if field.kind == 0: Field {
+                value: field.text;
+                max-length: field.max-length;
+                edited(text) => { root.text-changed(field.id, text); }
+            }
+            if field.kind == 2: Field {
+                value: field.text;
+                technical: true;
+                edited(text) => { root.number-changed(field.id, text); }
+            }
+            if field.kind == 3: Select {
+                options: field.options;
+                current: field.option;
+                changed(index) => { root.choice-changed(field.id, index); }
+            }
+            if field.kind == 1: ColourField {
+                padding-left: 0px;
+                padding-right: 0px;
+                label: field.label;
+                value: field.colour;
+                changed(value) => { root.colour-changed(field.id, value); }
+            }
+            if field.kind == 4: KittySwitch {
+                label: field.label;
+                tip: field.tip;
+                checked: field.on;
+                toggled(on) => { root.switch-changed(field.id, on); }
+            }
+        }
+
+        if root.data.has-picture: Text {
+            text: I18n.t("kitty.anim.ownPicture");
+            color: Theme.fg-dim;
+            font-size: Theme.fs-sm;
+            wrap: word-wrap;
+        }
+
+        if root.data.fields.length > 0: HorizontalLayout {
+            alignment: start;
+            KittyAction {
+                ghost: true;
+                glyph: Glyph.reset;
+                label: I18n.t("kitty.anim.reset");
+                enabled: !root.data.busy;
+                clicked => { root.reset(); }
+            }
+        }
+
+        // When, and for how long.
+        KittyAnimLabel {
+            text: I18n.t("kitty.anim.start");
+            tip: I18n.t("kitty.anim.startTip");
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            Field {
+                value: root.data.start;
+                technical: true;
+                edited(text) => { root.start-changed(text); }
+            }
+            KittyAction {
+                ghost: true;
+                label: I18n.t("kitty.anim.usePlayhead");
+                clicked => { root.use-playhead(); }
+            }
+        }
+        KittyAnimLabel {
+            text: I18n.t("kitty.anim.length");
+            tip: I18n.t("kitty.anim.lengthTip");
+        }
+        Field {
+            value: root.data.length;
+            technical: true;
+            edited(text) => { root.length-changed(text); }
+        }
+        KittySwitch {
+            label: I18n.t("kitty.anim.untilEnd");
+            tip: I18n.t("kitty.anim.untilEndTip");
+            checked: root.data.until-end;
+            toggled(on) => { root.until-end(on); }
+        }
+    }
+}
+
+/// The page's foot: what went wrong, how far a make is, what it did, and
+/// Add, Update and Delete. Pinned under the scrolling page by the media pane,
+/// so Add is never cut off.
+export component KittyAnimationsFooter inherits VerticalLayout {
+    in property <KittyAnimData> data;
+
+    callback add();
+    callback update();
+    callback delete();
+    callback try-again();
+
+    Rectangle {
+        height: 1px;
+        background: Theme.line;
+    }
+
+    VerticalLayout {
+        padding: 14px;
+        spacing: 10px;
+
+        if root.data.error != "": VerticalLayout {
+            spacing: 6px;
+            Rectangle {
+                border-radius: Theme.r;
+                background: Theme.danger-soft;
+
+                HorizontalLayout {
+                    padding: 10px;
+                    spacing: 8px;
+
+                    VerticalLayout {
+                        alignment: start;
+                        Icon { glyph: Glyph.alert; size: 13px; tint: Theme.danger; }
+                    }
+
+                    Text {
+                        horizontal-stretch: 1;
+                        text: root.data.error;
+                        color: Theme.danger;
+                        font-size: Theme.fs-sm;
+                        wrap: word-wrap;
+                        accessible-role: AccessibleRole.text;
+                        accessible-label: self.text;
+                        accessible-live-region: assertive;
+                    }
+                }
+            }
+            if root.data.retry: HorizontalLayout {
+                alignment: start;
+                KittyAction {
+                    label: I18n.t("kitty.anim.tryAgain");
+                    glyph: Glyph.reset;
+                    enabled: !root.data.busy;
+                    clicked => { root.try-again(); }
+                }
+            }
+        }
+
+        if root.data.busy: VerticalLayout {
+            spacing: 8px;
+
+            Text {
+                text: root.data.eta == "" ? root.data.stage : root.data.stage + ". " + root.data.eta;
+                color: Theme.fg;
+                font-size: Theme.fs;
+                wrap: word-wrap;
+                accessible-role: AccessibleRole.text;
+                accessible-label: self.text;
+            }
+
+            // A real bar when the app says how far; else a creep that never
+            // claims to be done.
+            Progress {
+                value: root.data.fraction >= 0 ? root.data.fraction : 0;
+                ceiling: root.data.fraction >= 0 ? root.data.fraction : 0.9;
+                step: root.data.fraction >= 0 ? 0ms : 60s;
+                live: true;
+            }
+        }
+
+        if root.data.status != "" && !root.data.busy: Text {
+            text: root.data.status;
+            color: Theme.fg;
+            font-size: Theme.fs;
+            wrap: word-wrap;
+            accessible-role: AccessibleRole.text;
+            accessible-label: self.text;
+        }
+
+        if root.data.editing: KittyAction {
+            block: true;
+            primary: true;
+            large: true;
+            glyph: Glyph.reset;
+            label: I18n.t("kitty.anim.update");
+            enabled: root.data.can-update;
+            tip: root.data.busy ? I18n.t("kitty.anim.waitTip") : I18n.t("kitty.anim.updateTip");
+            clicked => { root.update(); }
+        }
+
+        KittyAction {
+            block: true;
+            primary: !root.data.editing;
+            ghost: root.data.editing;
+            large: !root.data.editing;
+            glyph: Glyph.plus;
+            label: root.data.editing ? I18n.t("kitty.anim.addAsNew") : I18n.t("kitty.anim.add");
+            enabled: root.data.can-add;
+            tip: root.data.add-tip;
+            clicked => { root.add(); }
+        }
+
+        if root.data.layer: KittyAction {
+            block: true;
+            ghost: true;
+            glyph: Glyph.trash;
+            label: I18n.t("kitty.anim.delete");
+            enabled: root.data.can-delete;
+            tip: I18n.t("kitty.anim.waitTip");
+            clicked => { root.delete(); }
+        }
+    }
+}

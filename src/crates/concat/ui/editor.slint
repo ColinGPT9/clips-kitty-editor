@@ -12,6 +12,7 @@ import {
 import { MediaFilter, MediaItemData, TextPresetData } from "workspace/media-pane.slint";
 import { CaptionsSheetData } from "dialogs/captions.slint";
 import { KittyLangsData } from "dialogs/kitty-languages.slint";
+import { KittyAnimData } from "dialogs/kitty-animations.slint";
 import { DockDivider, DockSide, SeatBox } from "dock.slint";
 import { PaneKind } from "workspace/pane-switcher.slint";
 import { MenuItemData } from "primitives/context-menu.slint";
@@ -522,6 +523,35 @@ export global Editor {
     callback kitty-langs-model(action: string);
     callback kitty-langs-make();
     callback kitty-langs-try-again();
+    /// Clips Kitty: Animations by hand, the Library's Animations tab, which
+    /// asks the host to render a ready-made block as a layer of its own
+    /// (src/kitty_anim.rs). Offered only while the host says so for the
+    /// open project.
+    in-out property <bool> kitty-anim-offered;
+    in-out property <KittyAnimData> kitty-anim;
+    /// Bumped when the library should turn to the Animations tab: a
+    /// selected animation layer opened on it.
+    in-out property <int> kitty-anim-jump-token;
+    callback kitty-anim-shown(shown: bool);
+    callback kitty-anim-group(index: int);
+    callback kitty-anim-search(text: string);
+    callback kitty-anim-pick(name: string);
+    callback kitty-anim-step(by: int);
+    callback kitty-anim-text(id: string, text: string);
+    callback kitty-anim-colour(id: string, colour: color);
+    callback kitty-anim-number(id: string, text: string);
+    callback kitty-anim-choice(id: string, index: int);
+    callback kitty-anim-switch(id: string, on: bool);
+    callback kitty-anim-reset();
+    callback kitty-anim-start(text: string);
+    callback kitty-anim-use-playhead();
+    callback kitty-anim-length(text: string);
+    callback kitty-anim-until-end(on: bool);
+    callback kitty-anim-play(on: bool);
+    callback kitty-anim-add();
+    callback kitty-anim-update();
+    callback kitty-anim-delete();
+    callback kitty-anim-try-again();
     in-out property <bool> speech-open;
     in-out property <bool> voiceover-open;
     /// The microphone while the voiceover panel is open, as positions

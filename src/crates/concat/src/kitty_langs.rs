@@ -740,6 +740,24 @@ impl Langs {
         seq
     }
 
+    /// Clips Kitty: an ask of another page (Animations, kitty_anim.rs) in
+    /// the same list and numbering, so the host reads one list in order.
+    /// That page waits for its own answers.
+    pub fn push_shared(&mut self, project: &str, kind: &'static str, params: Value) -> u64 {
+        self.seq += 1;
+        let seq = self.seq;
+        self.asks.push_back(Ask {
+            seq,
+            project: project.to_owned(),
+            kind,
+            params,
+        });
+        while self.asks.len() > ASKS_KEPT {
+            self.asks.pop_front();
+        }
+        seq
+    }
+
     /// The languages a make just added, once: what the notice names.
     pub fn take_announce(&mut self) -> Option<Vec<String>> {
         self.announce.take()
@@ -1263,6 +1281,12 @@ pub(crate) fn tab_language_in(page: &Page, id: &str, name: &str) -> Option<Strin
                     .is_some_and(|language| language.name == name)
         })
         .cloned()
+}
+
+/// Clips Kitty: an ask of the Animations page (kitty_anim.rs), put in the
+/// process's list; its `seq`.
+pub(crate) fn push_ask(project: &str, kind: &'static str, params: Value) -> u64 {
+    langs().push_shared(project, kind, params)
 }
 
 /// The process's asks, for `host.state`.

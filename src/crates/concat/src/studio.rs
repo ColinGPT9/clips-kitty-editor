@@ -61,7 +61,8 @@ mod ghost;
 mod inspector;
 mod keyboard;
 mod keyframes;
-mod kitty_snap;
+// Clips Kitty: the Animations page reads `program_end` (kitty_anim.rs).
+pub(crate) mod kitty_snap;
 mod menus;
 #[cfg(test)]
 mod merge_words_tests;

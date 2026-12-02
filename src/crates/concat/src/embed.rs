@@ -785,8 +785,9 @@ fn state(
     json!({
         "hostApi": HOST_API,
         // Clips Kitty: "live" is host.live_read and host.live_apply
-        // (kitty_live.rs, PATCHES.md section 16).
-        "features": ["languages", "live"],
+        // (kitty_live.rs, PATCHES.md section 16); "animations" the
+        // Animations page and host.animations (kitty_anim.rs, section 17).
+        "features": ["languages", "live", "animations"],
         "asks": asks,
         "version": env!("CARGO_PKG_VERSION"),
         "pid": std::process::id(),
@@ -882,6 +883,7 @@ fn open_project(params: &serde_json::Value) -> Result<serde_json::Value, String>
             // Another project: the Other languages page is offered again
             // only when the host says so for this one.
             crate::kitty_langs::project_switched();
+            crate::kitty_anim::project_switched();
             Ok(serde_json::json!({}))
         }
         Ok(Err(why)) => Err(why),
@@ -1618,6 +1620,8 @@ mod imp {
             }
             "host.open_project" => super::open_project(params),
             "host.languages" => crate::kitty_langs::host_message(params),
+            // Clips Kitty: the Animations page's answers (kitty_anim.rs).
+            "host.animations" => crate::kitty_anim::host_message(params),
             // Clips Kitty: live edits on the project on screen (kitty_live.rs).
             "host.live_read" | "host.live_apply" => {
                 Ok(crate::kitty_live::host_message(method, params))
@@ -1627,7 +1631,7 @@ mod imp {
             // for word.
             "host.input" if super::test_input::on() => super::test_input::call(params),
             other => Err(format!(
-                "{other} is not a host method: host.set_bounds, host.set_visible, host.focus, host.blur, host.close, host.info, host.state, host.open_project, host.languages, host.live_read or host.live_apply"
+                "{other} is not a host method: host.set_bounds, host.set_visible, host.focus, host.blur, host.close, host.info, host.state, host.open_project, host.languages, host.animations, host.live_read or host.live_apply"
             )),
         }
     }
@@ -2222,7 +2226,10 @@ mod tests {
             assert!(empty.get(key).is_some(), "{key} is missing");
         }
         assert_eq!(empty["hostApi"], 3);
-        assert_eq!(empty["features"], serde_json::json!(["languages", "live"]));
+        assert_eq!(
+            empty["features"],
+            serde_json::json!(["languages", "live", "animations"])
+        );
         assert!(empty["asks"].is_array());
         assert!(empty["project"].is_null());
         assert_eq!(empty["export"]["running"], false);

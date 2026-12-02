@@ -131,6 +131,29 @@ export component Seat inherits Rectangle {
             kitty-langs-model(action) => { Editor.kitty-langs-model(action); }
             kitty-langs-make => { Editor.kitty-langs-make(); }
             kitty-langs-try-again => { Editor.kitty-langs-try-again(); }
+            kitty-anim-offered: Editor.kitty-anim-offered;
+            kitty-anim: Editor.kitty-anim;
+            kitty-anim-jump-token: Editor.kitty-anim-jump-token;
+            kitty-anim-shown(shown) => { Editor.kitty-anim-shown(shown); }
+            kitty-anim-group(index) => { Editor.kitty-anim-group(index); }
+            kitty-anim-search(text) => { Editor.kitty-anim-search(text); }
+            kitty-anim-pick(name) => { Editor.kitty-anim-pick(name); }
+            kitty-anim-step(by) => { Editor.kitty-anim-step(by); }
+            kitty-anim-text(id, text) => { Editor.kitty-anim-text(id, text); }
+            kitty-anim-colour(id, colour) => { Editor.kitty-anim-colour(id, colour); }
+            kitty-anim-number(id, text) => { Editor.kitty-anim-number(id, text); }
+            kitty-anim-choice(id, index) => { Editor.kitty-anim-choice(id, index); }
+            kitty-anim-switch(id, on) => { Editor.kitty-anim-switch(id, on); }
+            kitty-anim-reset => { Editor.kitty-anim-reset(); }
+            kitty-anim-start(text) => { Editor.kitty-anim-start(text); }
+            kitty-anim-use-playhead => { Editor.kitty-anim-use-playhead(); }
+            kitty-anim-length(text) => { Editor.kitty-anim-length(text); }
+            kitty-anim-until-end(on) => { Editor.kitty-anim-until-end(on); }
+            kitty-anim-play(on) => { Editor.kitty-anim-play(on); }
+            kitty-anim-add => { Editor.kitty-anim-add(); }
+            kitty-anim-update => { Editor.kitty-anim-update(); }
+            kitty-anim-delete => { Editor.kitty-anim-delete(); }
+            kitty-anim-try-again => { Editor.kitty-anim-try-again(); }
 
             import-media => { Editor.import-media(); }
             filter-changed(filter) => { Editor.media-filter-changed(filter); }
