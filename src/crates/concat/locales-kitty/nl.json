@@ -36,6 +36,7 @@
   "kitty.languages.useClipping": "Toch het knipmodel gebruiken",
   "kitty.languages.useIt": "Gebruiken voor vertalen",
   "kitty.languages.voice": "Stem",
+  "kitty.outside.changed": "Een AI-app heeft dit project gewijzigd. Ctrl+Z maakt het ongedaan.",
   "kitty.phone.caption": "Ondertitel",
   "kitty.phone.gameUi": "Game-UI",
   "kitty.phone.label": "Telefoonvoorbeeld",

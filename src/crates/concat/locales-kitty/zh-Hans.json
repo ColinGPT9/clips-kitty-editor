@@ -36,6 +36,7 @@
   "kitty.languages.useClipping": "改用剪辑模型",
   "kitty.languages.useIt": "用于翻译",
   "kitty.languages.voice": "声音",
+  "kitty.outside.changed": "一个 AI 应用更改了此项目。按 Ctrl+Z 可撤销。",
   "kitty.phone.caption": "字幕",
   "kitty.phone.gameUi": "游戏界面",
   "kitty.phone.label": "手机预览",

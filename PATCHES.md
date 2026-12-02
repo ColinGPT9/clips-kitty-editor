@@ -130,7 +130,9 @@ with small hooks in `launch.rs`, `main.rs`, `lib.rs`, `platform.rs`,
   shows a dialog for this, never mints a token, never prints one.
 - **No `automation.json`** is written while embedded: the address and token
   stay between the host and the editor, so no other program on the PC finds
-  the embedded editor's API.
+  the embedded editor's API. The one exception is a second server the
+  person turns on in Clips Kitty's Settings for their own AI apps (section
+  17); the host's own server is never listed.
 - `--hidden`: the window is created outside the host's visible area and hidden
   before its first frame; it shows when the host calls `host.set_visible`.
   Without `--hidden` it is created at `--bounds`, at that size.
@@ -1052,6 +1054,107 @@ patch), `concat/src/studio/publish.rs` (the revision for `host.state`),
 `concat/src/embed.rs` (the two methods' dispatch, `features`, `rev`),
 `concat/src/lib.rs` (the module), and `.github/workflows/build-windows.yml`
 (the new tests). No words a person sees, so no locale lines.
+
+## 17. AI apps on this PC edit the project on screen (K6)
+
+Clips Kitty has a switch in its Settings, "Let AI apps edit the open
+project", off by default. While it is on, an AI app the person runs on
+their own PC (Claude Code, Claude Desktop, Codex or any app that starts MCP
+servers) can edit the project open on Clips Kitty's Editor page through
+Concat's own MCP, `clips-kitty-editor --mcp window`. Before this the
+embedded editor served nothing to other programs (section 6), and even
+Concat's own window mode refuses the project on screen ("open in the
+window").
+
+- **`host.set_outside {on, roots}`** (`src/crates/concat/src/kitty_outside.rs`),
+  a host method, so only the embedding host can turn it on. ON starts a
+  SECOND `concat_server::Server` in the editor, beside the host's:
+  - `127.0.0.1` and an ephemeral port; the server mints the token; it
+    refuses to run off loopback;
+  - listed in Concat's own `automation.json` (`AppDirs::locate().config`,
+    owner-only, written by Concat's `discovery` code and removed when the
+    server stops), which is how `--mcp window` finds a window;
+  - no `host.*` methods; at most 2 callers at once;
+  - the API's writes confined to `roots` (the project's own folder and
+    Clips Kitty's clips folder, as the host names them);
+  - a gate (below) on every call;
+  - an API that runs every request naming the project on screen in the
+    window (`WindowLink`, below).
+
+  Before ON, a listing written by another editor whose server still
+  answers is left alone and the answer is `{on: false, reason: "taken"}`
+  (a standalone Clips Kitty Editor with Settings > Automation on owns it);
+  a listing whose server is gone is replaced. OFF, `host.close` (before it
+  closes) and the editor ending stop the server, which removes the
+  listing; at every embedded start a listing whose server is gone is
+  removed (an editor that crashed with the switch on). The answer is
+  `{on, reason}` (`serving`, `taken`, `failed`, `off`), never the address
+  or the token. `host.state` lists `"outside"` in `features` and gives
+  `outside: {on, reason}`.
+- **Nothing while OFF:** the second server never starts and nothing is
+  listed, so `--mcp window` exits with Concat's own "not serving" message,
+  as before. The host's own server is unchanged (still `discovery: None`).
+- **`WindowLink`**, ported from Concat's live-mode pull request #601 (by
+  Irvingouj, still open upstream when this was written): the trait,
+  `Held`, `Api::share_window`, the `project.live` capability and the
+  routing of `project.open`/`get`/`document`, `preview.frame`,
+  `edit.apply`/`undo`/`redo`, `project.save` and `project.setVideo` to the
+  window, with its tests (`src/crates/concat-api/src/lib.rs`). Our
+  `OutsideLink` (kitty_outside.rs) is #601's `live.rs` link, but every edit
+  first passes Clips Kitty's own guards (`kitty_live::guard`: the project
+  on screen, no export, no sheet, no drag) and lands what is still being
+  typed, as `host.live_apply` does. #601 ends a drag in progress; we
+  refuse. `project.setVideo` is refused (a new frame size breaks a gaming
+  clip's layout). Each `edit.apply` is one `Studio::try_apply`: one undo
+  step.
+- **The notice:** every change an AI app makes (an edit, or an undo or a
+  redo that did something) raises the editor's own notice,
+  `kitty.outside.changed`: "An AI app changed this project. Ctrl+Z takes it
+  back." The notice is one slot, so changes close together replace it.
+  Clips Kitty's own host calls raise nothing, as before.
+- **The gate** (`Config::gate` in concat-server: a check every JSON-RPC
+  line passes after the token and before the host's methods and the API,
+  `None` everywhere else, so every other server behaves as before; and
+  `Config::max_connections`, `None` = 64 as before). The outside gate:
+  - allowed: `version`, `catalogue.list`, `template.list`;
+    `project.list` answers the project on screen only; `project.close` is
+    answered ok and does nothing (the project is the person's);
+  - the project on screen only (any other `path` is refused: "only the
+    project open on the Clips Kitty Editor page can be used"):
+    `project.open`, `project.get`, `project.document`, `preview.frame`,
+    `edit.apply`, `edit.undo`, `edit.redo`, `media.import`, `project.save`;
+  - `edit.apply`: every command, through batches (8 deep at most), must be
+    on Clips Kitty's list (`src/crates/concat/src/kitty-allowed-ops.txt`,
+    the same as the app's `kitty_editor/ops.py` `ALLOWED_OPS`, without
+    `kittyPatch`), no `$probe`, every `path` inside `roots`;
+  - files (`media.probe`, `media.import`'s `file`): inside `roots`, once
+    links and junctions are resolved; `..` and relative paths refused;
+  - everything else (`project.create`, `template.instantiate` and
+    `template.save`, `project.setVideo`, `export.*`, `host.*`, anything
+    unknown, a line that is not one call): "Clips Kitty lets AI apps edit
+    the open project only. Export from the editor's Export button."
+  - the pace: edits (`edit.*`, `media.import`, `project.save`) 5 a second
+    with a burst of 10 and 300 a minute; reads 20 a second. Over it: "too
+    many changes at once - wait a moment". Wrong tokens keep Concat's own
+    throttle.
+- **`host.live_undo {path, rev}`** (kitty_live.rs): the window's own undo,
+  one step, for AI Chat's "undo that": the same guards as
+  `host.live_apply`, refused with `conflict` unless `rev` is the editor's
+  revision (so a change made by hand since is never undone from the chat),
+  `failed` when there is nothing to undo. Answer: `{rev_before, rev_after,
+  can_undo, can_redo, ui_micros}`.
+- **Gaming:** an AI app's split, trim or delete on a main-lane piece goes
+  through Concat's commands, so the link expansion of section 10 takes
+  every section and the captions with it, in the same step. No extra code.
+- **Tests:** `kitty_outside` (the gate's method table, the op list
+  through batches, `$probe`, paths and roots, the pace, a live, a stale
+  and a foreign listing), concat-server's gate and seat cap, `host.state`'s
+  `outside`, `host.live_undo`'s refusals before the window, and #601's
+  `WindowLink` tests (`build-windows.yml` runs them).
+- **Updating from Concat:** when #601 lands, drop our copy of its
+  concat-api part and keep `OutsideLink`, the gate and the host methods.
+  If #916 ("lend the project") lands instead, keep this: #916 closes and
+  reopens the project, which would break one-step undo.
 
 ## Updating from Concat
 

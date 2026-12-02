@@ -36,6 +36,7 @@
   "kitty.languages.useClipping": "Использовать модель нарезки",
   "kitty.languages.useIt": "Использовать для перевода",
   "kitty.languages.voice": "Голос",
+  "kitty.outside.changed": "ИИ-приложение изменило этот проект. Ctrl+Z отменяет изменение.",
   "kitty.phone.caption": "Субтитры",
   "kitty.phone.gameUi": "Интерфейс игры",
   "kitty.phone.label": "Превью телефона",

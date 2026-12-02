@@ -36,6 +36,7 @@
   "kitty.languages.useClipping": "Use the clipping model instead",
   "kitty.languages.useIt": "Use it for translation",
   "kitty.languages.voice": "Voice",
+  "kitty.outside.changed": "An AI app changed this project. Ctrl+Z takes it back.",
   "kitty.phone.caption": "Caption",
   "kitty.phone.gameUi": "Game UI",
   "kitty.phone.label": "Phone preview",

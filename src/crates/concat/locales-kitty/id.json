@@ -36,6 +36,7 @@
   "kitty.languages.useClipping": "Pakai model klip saja",
   "kitty.languages.useIt": "Pakai untuk terjemahan",
   "kitty.languages.voice": "Suara",
+  "kitty.outside.changed": "Aplikasi AI mengubah proyek ini. Ctrl+Z membatalkannya.",
   "kitty.phone.caption": "Teks",
   "kitty.phone.gameUi": "Antarmuka game",
   "kitty.phone.label": "Pratinjau ponsel",

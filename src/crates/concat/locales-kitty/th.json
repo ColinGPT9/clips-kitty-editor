@@ -36,6 +36,7 @@
   "kitty.languages.useClipping": "ใช้โมเดลตัดคลิปแทน",
   "kitty.languages.useIt": "ใช้สำหรับการแปล",
   "kitty.languages.voice": "เสียง",
+  "kitty.outside.changed": "แอป AI เปลี่ยนโปรเจกต์นี้ กด Ctrl+Z เพื่อย้อนกลับ",
   "kitty.phone.caption": "คำบรรยาย",
   "kitty.phone.gameUi": "UI ของเกม",
   "kitty.phone.label": "ตัวอย่างบนโทรศัพท์",

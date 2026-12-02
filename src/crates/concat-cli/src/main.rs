@@ -224,6 +224,8 @@ fn serve(
         // address and token for whoever started it.
         discovery: None,
         host: None,
+        gate: None,
+        max_connections: None,
     };
     let server = concat_server::Server::start(config, concat_api::Api::new)?;
     if let Some(address) = server.json_addr() {

@@ -36,6 +36,7 @@
   "kitty.languages.useClipping": "استخدم نموذج المقاطع بدلًا من ذلك",
   "kitty.languages.useIt": "استخدمه للترجمة",
   "kitty.languages.voice": "الصوت",
+  "kitty.outside.changed": "غيّر تطبيق ذكاء اصطناعي هذا المشروع. اضغط Ctrl+Z للتراجع.",
   "kitty.phone.caption": "ترجمة",
   "kitty.phone.gameUi": "واجهة اللعبة",
   "kitty.phone.label": "معاينة الهاتف",

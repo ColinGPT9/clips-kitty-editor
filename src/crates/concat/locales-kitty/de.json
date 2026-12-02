@@ -36,6 +36,7 @@
   "kitty.languages.useClipping": "Stattdessen das Schnittmodell verwenden",
   "kitty.languages.useIt": "Zum Übersetzen verwenden",
   "kitty.languages.voice": "Stimme",
+  "kitty.outside.changed": "Eine KI-App hat dieses Projekt geändert. Mit Strg+Z machst du es rückgängig.",
   "kitty.phone.caption": "Untertitel",
   "kitty.phone.gameUi": "Spiel-UI",
   "kitty.phone.label": "Handy-Vorschau",

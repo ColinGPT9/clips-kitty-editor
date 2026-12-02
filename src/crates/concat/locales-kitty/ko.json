@@ -36,6 +36,7 @@
   "kitty.languages.useClipping": "클립용 모델 사용",
   "kitty.languages.useIt": "번역에 사용",
   "kitty.languages.voice": "음성",
+  "kitty.outside.changed": "AI 앱이 이 프로젝트를 변경했습니다. Ctrl+Z로 되돌릴 수 있습니다.",
   "kitty.phone.caption": "자막",
   "kitty.phone.gameUi": "게임 UI",
   "kitty.phone.label": "휴대폰 미리보기",

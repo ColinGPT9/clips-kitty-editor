@@ -36,6 +36,7 @@
   "kitty.languages.useClipping": "Bunun yerine kırpma modelini kullan",
   "kitty.languages.useIt": "Çeviri için kullan",
   "kitty.languages.voice": "Ses",
+  "kitty.outside.changed": "Bir yapay zeka uygulaması bu projeyi değiştirdi. Ctrl+Z ile geri alabilirsin.",
   "kitty.phone.caption": "Altyazı",
   "kitty.phone.gameUi": "Oyun arayüzü",
   "kitty.phone.label": "Telefon önizlemesi",

@@ -226,6 +226,9 @@ pub fn set(embed: Embed) -> Result<(), String> {
             );
         }
         imp::watch_parent(parent);
+        // Clips Kitty K6: a listing for AI apps left by an editor that
+        // ended with the switch on goes (kitty_outside.rs).
+        crate::kitty_outside::clear_stale_soon();
         Ok(())
     }
     #[cfg(not(windows))]
@@ -785,8 +788,10 @@ fn state(
     json!({
         "hostApi": HOST_API,
         // Clips Kitty: "live" is host.live_read and host.live_apply
-        // (kitty_live.rs, PATCHES.md section 16).
-        "features": ["languages", "live"],
+        // (kitty_live.rs, PATCHES.md section 16); "outside" is
+        // host.set_outside and host.live_undo (kitty_outside.rs, section 17).
+        "features": ["languages", "live", "outside"],
+        "outside": crate::kitty_outside::state(),
         "asks": asks,
         "version": env!("CARGO_PKG_VERSION"),
         "pid": std::process::id(),
@@ -1602,6 +1607,9 @@ mod imp {
                 Ok(json!({}))
             }
             "host.close" => {
+                // Clips Kitty K6: AI apps lose the editor first, and its
+                // listing goes (kitty_outside.rs).
+                crate::kitty_outside::turn_off();
                 close("as the host asked");
                 Ok(json!({}))
             }
@@ -1619,15 +1627,18 @@ mod imp {
             "host.open_project" => super::open_project(params),
             "host.languages" => crate::kitty_langs::host_message(params),
             // Clips Kitty: live edits on the project on screen (kitty_live.rs).
-            "host.live_read" | "host.live_apply" => {
+            "host.live_read" | "host.live_apply" | "host.live_undo" => {
                 Ok(crate::kitty_live::host_message(method, params))
             }
+            // Clips Kitty K6: AI apps on this PC edit the project on
+            // screen (kitty_outside.rs, PATCHES.md section 17).
+            "host.set_outside" => crate::kitty_outside::host_message(params),
             // Off unless the process started with the test switch: then it
             // falls through to the answer any unknown method gets, word
             // for word.
             "host.input" if super::test_input::on() => super::test_input::call(params),
             other => Err(format!(
-                "{other} is not a host method: host.set_bounds, host.set_visible, host.focus, host.blur, host.close, host.info, host.state, host.open_project, host.languages, host.live_read or host.live_apply"
+                "{other} is not a host method: host.set_bounds, host.set_visible, host.focus, host.blur, host.close, host.info, host.state, host.open_project, host.languages, host.live_read, host.live_apply, host.live_undo or host.set_outside"
             )),
         }
     }
@@ -2222,7 +2233,12 @@ mod tests {
             assert!(empty.get(key).is_some(), "{key} is missing");
         }
         assert_eq!(empty["hostApi"], 3);
-        assert_eq!(empty["features"], serde_json::json!(["languages", "live"]));
+        assert_eq!(
+            empty["features"],
+            serde_json::json!(["languages", "live", "outside"])
+        );
+        assert_eq!(empty["outside"]["on"], false, "AI apps are off until asked");
+        assert_eq!(empty["outside"]["reason"], "off");
         assert!(empty["asks"].is_array());
         assert!(empty["project"].is_null());
         assert_eq!(empty["export"]["running"], false);

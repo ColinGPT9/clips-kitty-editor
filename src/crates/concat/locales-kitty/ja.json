@@ -36,6 +36,7 @@
   "kitty.languages.useClipping": "切り抜き用のモデルを使う",
   "kitty.languages.useIt": "翻訳に使う",
   "kitty.languages.voice": "音声",
+  "kitty.outside.changed": "AI アプリがこのプロジェクトを変更しました。Ctrl+Z で元に戻せます。",
   "kitty.phone.caption": "字幕",
   "kitty.phone.gameUi": "ゲームUI",
   "kitty.phone.label": "スマホプレビュー",

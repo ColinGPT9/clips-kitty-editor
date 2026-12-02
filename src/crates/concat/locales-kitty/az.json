@@ -36,6 +36,7 @@
   "kitty.languages.useClipping": "Əvəzinə kəsmə modelindən istifadə et",
   "kitty.languages.useIt": "Tərcümə üçün istifadə et",
   "kitty.languages.voice": "Səs",
+  "kitty.outside.changed": "Bir AI tətbiqi bu layihəni dəyişdi. Ctrl+Z onu geri qaytarır.",
   "kitty.phone.caption": "Altyazı",
   "kitty.phone.gameUi": "Oyun interfeysi",
   "kitty.phone.label": "Telefon önizləməsi",

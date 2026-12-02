@@ -36,6 +36,7 @@
   "kitty.languages.useClipping": "Użyj modelu do klipów",
   "kitty.languages.useIt": "Użyj do tłumaczenia",
   "kitty.languages.voice": "Głos",
+  "kitty.outside.changed": "Aplikacja AI zmieniła ten projekt. Ctrl+Z cofa zmianę.",
   "kitty.phone.caption": "Napis",
   "kitty.phone.gameUi": "Interfejs gry",
   "kitty.phone.label": "Podgląd telefonu",

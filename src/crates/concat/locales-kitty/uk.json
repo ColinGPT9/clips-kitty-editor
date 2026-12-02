@@ -36,6 +36,7 @@
   "kitty.languages.useClipping": "Використати модель нарізки",
   "kitty.languages.useIt": "Використати для перекладу",
   "kitty.languages.voice": "Голос",
+  "kitty.outside.changed": "ШІ-застосунок змінив цей проєкт. Ctrl+Z скасовує зміну.",
   "kitty.phone.caption": "Субтитри",
   "kitty.phone.gameUi": "Інтерфейс гри",
   "kitty.phone.label": "Перегляд телефона",

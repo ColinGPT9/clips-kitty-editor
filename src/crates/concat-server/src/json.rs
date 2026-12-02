@@ -129,6 +129,10 @@ pub(crate) struct Door {
     pub(crate) next_id: Arc<AtomicU64>,
     /// The program's own `host.*` methods, when it has any.
     pub(crate) host: Option<crate::HostMethod>,
+    /// Clips Kitty: the check every call passes first, when there is one.
+    pub(crate) gate: Option<crate::Gate>,
+    /// Clips Kitty: how many callers may be connected at once.
+    pub(crate) max_connections: usize,
 }
 
 /// One of a counted number of places, given back when dropped.
@@ -274,12 +278,12 @@ fn connection<S: Socket>(mut stream: S, door: Door, id: u64, peer: Peer, pending
     }
     door.throttle.succeeded(peer);
     drop(pending);
-    let Some(_seat) = Place::take(&door.seats, MAX_CONNECTIONS) else {
+    let Some(_seat) = Place::take(&door.seats, door.max_connections) else {
         refuse(
             stream,
             call,
             ErrorCode::Busy,
-            format!("{MAX_CONNECTIONS} callers are connected already"),
+            format!("{} callers are connected already", door.max_connections),
         );
         return;
     };
@@ -334,11 +338,15 @@ fn connection<S: Socket>(mut stream: S, door: Door, id: u64, peer: Peer, pending
         if line.trim().is_empty() {
             continue;
         }
-        let (id, response) = match host_call(&line, door.host.as_ref()) {
+        let gated = door.gate.as_ref().and_then(|gate| gate_call(&line, gate));
+        let (id, response) = match gated {
             Some(answered) => answered,
-            None => match Call::parse(&line) {
-                Ok(call) => (call.id, door.hub.call(call.request)),
-                Err((id, error)) => (id, Response::Error(error)),
+            None => match host_call(&line, door.host.as_ref()) {
+                Some(answered) => answered,
+                None => match Call::parse(&line) {
+                    Ok(call) => (call.id, door.hub.call(call.request)),
+                    Err((id, error)) => (id, Response::Error(error)),
+                },
             },
         };
         if !outbox.send(Message::Reply { id, response }) {
@@ -349,6 +357,45 @@ fn connection<S: Socket>(mut stream: S, door: Door, id: u64, peer: Peer, pending
     outbox.close();
     // The caller sees EOF even where its own end is still open.
     reader.into_inner().into_inner().1.hang_up();
+}
+
+/// Clips Kitty (PATCHES.md, section 17): a call the gate answers or
+/// refuses; `None` for one it lets through. A line that does not read as
+/// one call with a method is refused, since the gate cannot rule on it.
+pub(crate) fn gate_call(line: &str, gate: &crate::Gate) -> Option<(Option<Id>, Response)> {
+    let Ok(Value::Object(mut object)) = serde_json::from_str::<Value>(line) else {
+        return Some((
+            None,
+            Response::Error(ApiError::new(
+                ErrorCode::Refused,
+                "refused: one call per line".to_owned(),
+            )),
+        ));
+    };
+    let id = match object.remove("id") {
+        Some(id @ (Value::String(_) | Value::Number(_) | Value::Null)) => Some(id),
+        _ => None,
+    };
+    let Some(method) = object.get("method").and_then(Value::as_str).map(str::to_owned) else {
+        return Some((
+            id,
+            Response::Error(ApiError::new(
+                ErrorCode::Refused,
+                "refused: a call names its method".to_owned(),
+            )),
+        ));
+    };
+    let params = match object.remove("params") {
+        None | Some(Value::Null) => Value::Object(serde_json::Map::new()),
+        Some(params) => params,
+    };
+    match gate(&method, &params) {
+        crate::Verdict::Pass => None,
+        crate::Verdict::Answer(value) => Some((id, Response::Result(Reply::Document(value)))),
+        crate::Verdict::Refuse(why) => {
+            Some((id, Response::Error(ApiError::new(ErrorCode::Refused, why))))
+        }
+    }
 }
 
 /// A `host.*` call, answered by the program's own methods without going
@@ -873,5 +920,64 @@ mod tests {
             assert_eq!(event["params"]["frame"], frame, "{event}");
         }
         assert!(client.closed());
+    }
+
+    /// Clips Kitty (PATCHES.md, section 17): a server with a gate.
+    fn gated(max_connections: Option<usize>) -> (crate::Server, tempfile::TempDir) {
+        let scratch = tempfile::tempdir().expect("scratch");
+        let dirs = concat_api::AppDirs {
+            config: scratch.path().join("config"),
+            data: scratch.path().join("data"),
+        };
+        let config = crate::Config {
+            json: Some("127.0.0.1:0".parse().expect("an address")),
+            roots: vec![scratch.path().to_path_buf()],
+            gate: Some(crate::Gates::new(|method, params| match method {
+                "version" => crate::Verdict::Pass,
+                "project.list" => crate::Verdict::Answer(serde_json::json!([{"asked": params}])),
+                _ => crate::Verdict::Refuse(format!("refused: {method} is not for you")),
+            })),
+            max_connections,
+            ..crate::Config::default()
+        };
+        let server = crate::Server::start(config, move |events| {
+            Ok(concat_api::Api::with_dirs(dirs, events))
+        })
+        .expect("starts");
+        (server, scratch)
+    }
+
+    #[test]
+    fn kitty_gate_passes_answers_and_refuses() {
+        let (server, _scratch) = gated(None);
+        let mut client = Client::connect(&server);
+        let version = client.ask(r#"{"jsonrpc":"2.0","id":1,"method":"version"}"#);
+        assert!(version.get("result").is_some(), "passed: {version}");
+        let listed = client.ask(r#"{"jsonrpc":"2.0","id":2,"method":"project.list","params":{"x":1}}"#);
+        assert_eq!(listed["result"][0]["asked"]["x"], 1, "answered: {listed}");
+        assert_eq!(listed["id"], 2);
+        let refused =
+            client.ask(r#"{"jsonrpc":"2.0","id":3,"method":"project.create","params":{}}"#);
+        assert!(
+            refused["error"]["message"]
+                .as_str()
+                .is_some_and(|message| message.contains("is not for you")),
+            "refused: {refused}"
+        );
+        let host = client.ask(r#"{"jsonrpc":"2.0","id":4,"method":"host.state"}"#);
+        assert!(host.get("error").is_some(), "a host line is ruled on too: {host}");
+        let odd = client.ask(r#"[{"jsonrpc":"2.0","id":5,"method":"version"}]"#);
+        assert!(odd.get("error").is_some(), "a line the gate cannot read is refused: {odd}");
+    }
+
+    #[test]
+    fn kitty_max_connections_caps_the_seats() {
+        let (server, _scratch) = gated(Some(2));
+        let _one = Client::connect(&server);
+        let _two = Client::connect(&server);
+        assert!(eventually(|| server.connections() == 2));
+        let mut third = Client::reach(&server);
+        let refused = third.auth(server.token());
+        assert!(refused.get("error").is_some(), "a third caller is refused: {refused}");
     }
 }

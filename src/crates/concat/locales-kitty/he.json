@@ -36,6 +36,7 @@
   "kitty.languages.useClipping": "להשתמש במודל הקליפים במקום",
   "kitty.languages.useIt": "להשתמש בו לתרגום",
   "kitty.languages.voice": "קול",
+  "kitty.outside.changed": "אפליקציית AI שינתה את הפרויקט הזה. Ctrl+Z מבטל את השינוי.",
   "kitty.phone.caption": "כתובית",
   "kitty.phone.gameUi": "ממשק המשחק",
   "kitty.phone.label": "תצוגת טלפון",

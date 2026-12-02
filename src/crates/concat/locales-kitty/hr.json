@@ -36,6 +36,7 @@
   "kitty.languages.useClipping": "Koristi model za isječke",
   "kitty.languages.useIt": "Koristi ga za prijevod",
   "kitty.languages.voice": "Glas",
+  "kitty.outside.changed": "AI aplikacija promijenila je ovaj projekt. Ctrl+Z to poništava.",
   "kitty.phone.caption": "Titl",
   "kitty.phone.gameUi": "Sučelje igre",
   "kitty.phone.label": "Pregled na mobitelu",

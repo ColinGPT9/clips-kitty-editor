@@ -356,6 +356,8 @@ pub(crate) fn parse_read(params: &Value) -> Result<(String, Wanted), Refusal> {
 pub(crate) fn host_message(method: &str, params: &Value) -> Value {
     let answered = match method {
         "host.live_read" => read(params),
+        // Clips Kitty K6 (PATCHES.md, section 17).
+        "host.live_undo" => undo(params),
         _ => apply(params),
     };
     answered.unwrap_or_else(|refusal| {
@@ -396,7 +398,7 @@ fn on_window<T: Send + 'static>(
 }
 
 /// The window as the guards see it, for the project at `path`.
-fn window_of(studio: &Studio, path: &str) -> Window {
+pub(crate) fn window_of(studio: &Studio, path: &str) -> Window {
     let exporting =
         studio.host.exporter.is_busy() || studio.export.phase == crate::ui::ExportPhase::Running;
     Window {
@@ -495,6 +497,68 @@ fn land(
         studio.revision()
     );
     Ok(answer)
+}
+
+/// `host.live_undo {path, rev}` (PATCHES.md, section 17): the window's
+/// own undo, one step, for AI Chat's "undo that". The same guards as an
+/// apply, and only at revision `rev` - the one AI Chat's own change left -
+/// so an edit made by hand since is never undone from the chat.
+fn undo(params: &Value) -> Result<Value, Refusal> {
+    let path = path_of(params)?;
+    let rev = params
+        .get("rev")
+        .and_then(Value::as_u64)
+        .ok_or_else(|| Refusal::new("not_allowed", "rev is the revision the undo is for"))?;
+    on_window(move || {
+        let began = Instant::now();
+        let mut checked = Err(closing());
+        Shell::with(|shell, _| {
+            checked = guard(window_of(&shell.studio.borrow(), &path), &path, true);
+        });
+        checked?;
+        crate::embed::commit_typing();
+        let mut outcome = Err(closing());
+        Shell::with(|shell, app| {
+            let undone = {
+                let mut studio = shell.studio.borrow_mut();
+                step_back(&mut studio, &path, rev)
+            };
+            if undone.is_ok() {
+                shell.studio.borrow().publish(&app, &shell.models);
+            }
+            outcome = undone;
+        });
+        let mut answer = outcome?;
+        answer["ui_micros"] = json!(micros(began));
+        Ok(answer)
+    })
+}
+
+/// The undo itself, on the event loop.
+fn step_back(studio: &mut Studio, path: &str, rev: u64) -> Result<Value, Refusal> {
+    guard(window_of(studio, path), path, true)?;
+    let before = studio.revision();
+    check_rev(Some(rev), before)?;
+    if !studio
+        .session
+        .as_ref()
+        .is_some_and(|session| session.can_undo())
+    {
+        return Err(Refusal::new("failed", "there is nothing to undo"));
+    }
+    studio.undo();
+    let session = studio.session.as_ref().ok_or_else(|| not_shown(path))?;
+    log::info!(
+        "live: an undo landed on the project on screen, rev {before} to {}",
+        studio.revision()
+    );
+    Ok(json!({
+        "rev_before": before,
+        "rev_after": studio.revision(),
+        "can_undo": session.can_undo(),
+        "can_redo": session.can_redo(),
+        "ui_micros": 0,
+    }))
 }
 
 /// What a read takes on the event loop.
@@ -658,6 +722,16 @@ mod tests {
         .expect("rev and job may be left out");
         assert_eq!(open.rev, None);
         assert!(matches!(open.command, Command::KittyPatch { .. }));
+    }
+
+    #[test]
+    fn kitty_live_an_undo_needs_its_path_and_rev() {
+        let refused = undo(&json!({"rev": 3})).expect_err("no path");
+        assert_eq!(refused.code, "not_allowed");
+        let refused = undo(&json!({"path": "C:/p"})).expect_err("no rev");
+        assert_eq!(refused.code, "not_allowed");
+        // Only at the revision AI Chat's change left.
+        assert_eq!(check_rev(Some(4), 5).expect_err("moved on").code, "conflict");
     }
 
     #[test]

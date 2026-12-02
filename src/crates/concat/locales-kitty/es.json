@@ -36,6 +36,7 @@
   "kitty.languages.useClipping": "Usar el modelo de recorte",
   "kitty.languages.useIt": "Usarlo para traducir",
   "kitty.languages.voice": "Voz",
+  "kitty.outside.changed": "Una app de IA cambió este proyecto. Ctrl+Z lo deshace.",
   "kitty.phone.caption": "Subtítulo",
   "kitty.phone.gameUi": "Interfaz del juego",
   "kitty.phone.label": "Vista de móvil",

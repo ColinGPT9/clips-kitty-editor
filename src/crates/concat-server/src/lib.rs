@@ -130,6 +130,45 @@ pub struct Config {
     /// JSON-RPC lines only, behind the same token. `None` refuses them as
     /// unknown methods, as before.
     pub host: Option<HostMethods>,
+    /// Clips Kitty (PATCHES.md, section 17): a check every JSON-RPC line
+    /// passes after the token and before the program's own methods and
+    /// the API. It lets the call through, answers it itself, or refuses
+    /// it. `None` lets every call through, as before.
+    pub gate: Option<Gates>,
+    /// Clips Kitty (PATCHES.md, section 17): how many callers may be
+    /// connected at once. `None` is [`json::MAX_CONNECTIONS`].
+    pub max_connections: Option<usize>,
+}
+
+/// What a [`Gate`] says about one call.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Verdict {
+    /// The call goes on to the program's methods or the API.
+    Pass,
+    /// The call is answered with this result, and goes no further.
+    Answer(serde_json::Value),
+    /// The call is refused with this sentence, and goes no further.
+    Refuse(String),
+}
+
+/// A gate's verdict on `(method, params)`; see [`Config::gate`].
+pub type Gate = Arc<dyn Fn(&str, &serde_json::Value) -> Verdict + Send + Sync>;
+
+/// The gate of a [`Config`]; see [`Config::gate`].
+#[derive(Clone)]
+pub struct Gates(pub Gate);
+
+impl Gates {
+    /// A gate that rules with `rule`.
+    pub fn new(rule: impl Fn(&str, &serde_json::Value) -> Verdict + Send + Sync + 'static) -> Self {
+        Gates(Arc::new(rule))
+    }
+}
+
+impl std::fmt::Debug for Gates {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("Gates")
+    }
 }
 
 /// A host method's answer to `(method, params)`: its result, or the
@@ -265,6 +304,11 @@ impl Server {
             throttle: Arc::clone(&throttle),
             next_id: Arc::new(AtomicU64::new(1)),
             host: config.host.clone().map(|methods| methods.0),
+            gate: config.gate.clone().map(|gate| gate.0),
+            max_connections: config
+                .max_connections
+                .unwrap_or(json::MAX_CONNECTIONS)
+                .clamp(1, json::MAX_CONNECTIONS),
         };
         // Built before the first bind, so a bind that fails drops a server
         // that shuts down what it had already started.

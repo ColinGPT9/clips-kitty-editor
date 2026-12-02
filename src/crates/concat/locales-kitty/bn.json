@@ -36,6 +36,7 @@
   "kitty.languages.useClipping": "এর বদলে ক্লিপিং মডেল ব্যবহার করুন",
   "kitty.languages.useIt": "অনুবাদের জন্য ব্যবহার করুন",
   "kitty.languages.voice": "কণ্ঠ",
+  "kitty.outside.changed": "একটি AI অ্যাপ এই প্রজেক্ট বদলেছে। Ctrl+Z চাপলে আগের মতো হবে।",
   "kitty.phone.caption": "ক্যাপশন",
   "kitty.phone.gameUi": "গেমের UI",
   "kitty.phone.label": "ফোন প্রিভিউ",
