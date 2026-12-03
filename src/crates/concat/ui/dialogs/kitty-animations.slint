@@ -251,6 +251,9 @@ component KittyAnimLine inherits Rectangle {
 /// The page itself, on the right of the Library's Animations tab.
 export component KittyAnimationsForm inherits VerticalLayout {
     in property <KittyAnimData> data;
+    /// The settings, as their own model (Editor.kitty-anim-fields): its rows
+    /// change in place, so a Field is never rebuilt under the typing.
+    in property <[KittyAnimField]> fields;
 
     callback search(text: string);
     callback pick(name: string);
@@ -476,7 +479,7 @@ export component KittyAnimationsForm inherits VerticalLayout {
             font-size: Theme.fs-sm;
         }
 
-        for field in root.data.fields: VerticalLayout {
+        for field in root.fields: VerticalLayout {
             spacing: 4px;
 
             if field.kind == 0 || field.kind == 2 || field.kind == 3: KittyAnimLabel {
@@ -520,7 +523,7 @@ export component KittyAnimationsForm inherits VerticalLayout {
             wrap: word-wrap;
         }
 
-        if root.data.fields.length > 0: HorizontalLayout {
+        if root.fields.length > 0: HorizontalLayout {
             alignment: start;
             KittyAction {
                 ghost: true;

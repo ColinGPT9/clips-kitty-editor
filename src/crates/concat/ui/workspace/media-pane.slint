@@ -18,7 +18,7 @@ import { SourcePreview } from "source-preview.slint";
 import { Sounds, SoundList, VoiceList } from "audio-page.slint";
 import { CaptionsForm, CaptionsSheetData } from "../dialogs/captions.slint";
 import { KittyLanguagesFooter, KittyLanguagesForm, KittyLangsData } from "../dialogs/kitty-languages.slint";
-import { KittyAnimationsFooter, KittyAnimationsForm, KittyAnimData } from "../dialogs/kitty-animations.slint";
+import { KittyAnimationsFooter, KittyAnimationsForm, KittyAnimData, KittyAnimField } from "../dialogs/kitty-animations.slint";
 
 export { SourcePreview }
 
@@ -1786,6 +1786,7 @@ export component MediaPane inherits Rectangle {
     /// the host offers it.
     in property <bool> kitty-anim-offered;
     in property <KittyAnimData> kitty-anim;
+    in property <[KittyAnimField]> kitty-anim-fields;
     /// See Editor.kitty-anim-jump-token: turn to the Animations tab.
     in property <int> kitty-anim-jump-token;
     changed kitty-anim-jump-token => {
@@ -2979,6 +2980,7 @@ export component MediaPane inherits Rectangle {
                     KittyAnimationsForm {
                         horizontal-stretch: 1;
                         data: root.kitty-anim;
+                        fields: root.kitty-anim-fields;
                         search(text) => { root.kitty-anim-search(text); }
                         pick(name) => { root.kitty-anim-pick(name); }
                         step(by) => { root.kitty-anim-step(by); }

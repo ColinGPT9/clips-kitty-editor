@@ -1027,8 +1027,9 @@ it "open in the window" and refuses it.
     `not_shown` (the project on screen is not `path`), `export` (an export
     is running: the shared export slot or the Export sheet), `sheet` (the
     Export sheet, Settings, the project sheet, relink, a confirmation or
-    the Captions sheet is up), `drag` (a clip drag or trim, a stage move, a
-    divider or a drop from the bin is in flight); then what is still being
+    the Captions sheet is up), `drag` (a clip drag or trim, a stage move or a
+    drop from the bin is in flight; a panel divider is not counted: upstream
+    keeps `divider_press` after the release); then what is still being
     typed in a field lands (`embed::commit_typing`); then a `job` id seen
     among the last 32 applied answers as it did and applies nothing (a safe
     resend); `conflict` with the editor's `rev` when `rev` is not the
@@ -1175,9 +1176,10 @@ asks, as on the Translate page (section 12).
     string over 2000 characters, more than 300 items, 64 settings or 64
     tags, options or frames (`bad message: <field>`).
   - Pictures (posters, frames) are read only from paths under the app's
-    data folder (three folders up from the project's,
-    `<data>/editor/projects/<id>`), plain (no `..`); anything else is
-    dropped. Nothing on the page downloads anything.
+    data folder (what comes before the last `editor/projects` or
+    `clips/projects` pair of the project's folder, which is
+    `<data>/editor/projects/<id>/p/<name>`), plain (no `..`); anything else
+    is dropped. Nothing on the page downloads anything.
   - `done` of an add or an update selects the new layer on the timeline (the
     clip whose `kittyAnimation` names that file), so the band shows it. The
     host puts the layer in through `host.live_apply` (section 16), so each
@@ -1215,6 +1217,21 @@ exported), `locales-kitty/*.json`.
 Not in this round: the Inspector's "Edit animation" row (the tab opens a
 selected layer by itself while it is up), Cancel while a block renders (the
 engine has none), and picture settings.
+
+### 17a. Black-box fix round 1
+
+- Previews: the data folder was taken three folders up from the project
+  folder, but the Concat project sits in `<id>/p/<name>`, so every preview
+  picture was dropped ("No preview for this one."). `data_root` now finds
+  the `editor/projects` pair.
+- Typing in a setting kept one key: the settings were a model inside
+  `KittyAnimData`, set anew on every change, so the repeater rebuilt every
+  Field and the one typed in lost its focus. They now have their own model,
+  `Editor.kitty-anim-fields`, made once and changed row by row
+  (`kitty_anim::sync_fields`).
+- Section 16's `drag` guard no longer counts `divider_press`: upstream never
+  clears it after a panel divider is let go, so after one divider drag every
+  live edit was refused.
 
 ## Updating from Concat
 

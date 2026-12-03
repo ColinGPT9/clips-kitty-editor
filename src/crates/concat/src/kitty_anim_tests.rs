@@ -973,6 +973,13 @@ fn file_names_folders_and_times() {
         data_root("D:/Data/clips/projects/p1/").as_deref(),
         Some(ROOT)
     );
+    // The Concat project sits deeper, in <id>/p/<name>: still the data folder.
+    assert_eq!(
+        data_root("D:\\Data\\editor\\projects\\p1\\p\\speech_vertical_20s").as_deref(),
+        Some(ROOT)
+    );
+    assert_eq!(data_root("D:/Data/editor/projects"), None);
+    assert_eq!(data_root("D:/Data/p1/p/name"), None);
     assert_eq!(data_root("p1"), None);
     assert_eq!(data_root("D:/../editor/projects/p1"), None);
     assert!(inside(ROOT, "D:\\Data\\animations\\previews\\a.png"));
@@ -1091,4 +1098,33 @@ fn the_stage_words_and_groups_are_kitty_lines() {
     let mut anim = Anim::default();
     anim.answer(message, &ctx(), Some(PROJECT), Instant::now());
     assert!(!anim.page.error.as_ref().unwrap().0.starts_with("kitty."));
+}
+
+/// Typing in a setting changes its row in place: the Field is not rebuilt,
+/// so it keeps its focus (black-box S2: only the first key was kept).
+#[test]
+fn a_typed_setting_changes_its_row_in_place() {
+    use slint::Model;
+    let field = |id: &str, kind: i32, text: &str| crate::ui::KittyAnimField {
+        id: id.into(),
+        kind,
+        text: text.into(),
+        ..Default::default()
+    };
+    let model = slint::VecModel::from(vec![field("name", 0, ""), field("role", 0, "")]);
+    crate::kitty_anim::sync_fields(&model, vec![field("name", 0, "C"), field("role", 0, "")]);
+    crate::kitty_anim::sync_fields(&model, vec![field("name", 0, "Cl"), field("role", 0, "")]);
+    assert_eq!(model.row_count(), 2);
+    assert_eq!(model.row_data(0).unwrap().text, "Cl");
+    // Another block's settings replace the rows.
+    crate::kitty_anim::sync_fields(&model, vec![field("text", 0, "GG")]);
+    assert_eq!(model.row_count(), 1);
+    assert_eq!(model.row_data(0).unwrap().id, "text");
+    // The page reads the settings from their own model, never from the
+    // data struct that is set anew on every change.
+    let page = ui("dialogs/kitty-animations.slint");
+    assert!(page.contains("for field in root.fields:"));
+    assert!(!page.contains("root.data.fields"));
+    assert!(ui("workspace/seat.slint").contains("kitty-anim-fields: Editor.kitty-anim-fields;"));
+    assert!(ui("workspace/media-pane.slint").contains("fields: root.kitty-anim-fields;"));
 }

@@ -12,7 +12,7 @@ import {
 import { MediaFilter, MediaItemData, TextPresetData } from "workspace/media-pane.slint";
 import { CaptionsSheetData } from "dialogs/captions.slint";
 import { KittyLangsData } from "dialogs/kitty-languages.slint";
-import { KittyAnimData } from "dialogs/kitty-animations.slint";
+import { KittyAnimData, KittyAnimField } from "dialogs/kitty-animations.slint";
 import { DockDivider, DockSide, SeatBox } from "dock.slint";
 import { PaneKind } from "workspace/pane-switcher.slint";
 import { MenuItemData } from "primitives/context-menu.slint";
@@ -529,6 +529,9 @@ export global Editor {
     /// open project.
     in-out property <bool> kitty-anim-offered;
     in-out property <KittyAnimData> kitty-anim;
+    /// The picked block's settings, kept apart from kitty-anim and changed
+    /// row by row, so a text box keeps its focus while the person types.
+    in-out property <[KittyAnimField]> kitty-anim-fields;
     /// Bumped when the library should turn to the Animations tab: a
     /// selected animation layer opened on it.
     in-out property <int> kitty-anim-jump-token;

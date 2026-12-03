@@ -738,22 +738,31 @@ pub(crate) fn same_file(a: &str, b: &str) -> bool {
     a == b || base(a) == base(b)
 }
 
-/// The app's data folder for a project folder: projects are kept at
-/// `<data>/editor/projects/<id>` (or `<data>/clips/projects/<id>`): three
-/// folders up. `None` for a folder that is not that deep or not plain.
+/// The app's data folder for a project folder. Projects are kept under
+/// `<data>/editor/projects/<id>` (or `<data>/clips/projects/<id>`), and the
+/// Concat project itself sits deeper, in `<id>/p/<name>`: the data folder is
+/// what comes before the last `editor/projects` (or `clips/projects`) pair.
+/// `None` for a folder without that pair, an id after it, or that is not
+/// plain.
 pub(crate) fn data_root(project: &str) -> Option<String> {
     let norm = project.trim().replace('\\', "/");
     let norm = norm.trim_end_matches('/');
-    let mut parts: Vec<&str> = norm.split('/').collect();
-    if parts.len() < 5
-        || parts
-            .iter()
-            .any(|part| part.is_empty() || *part == ".." || *part == ".")
+    let parts: Vec<&str> = norm.split('/').collect();
+    if parts
+        .iter()
+        .any(|part| part.is_empty() || *part == ".." || *part == ".")
     {
         return None;
     }
-    parts.truncate(parts.len() - 3);
-    Some(parts.join("/"))
+    let at = (1..parts.len().saturating_sub(1)).rev().find(|&i| {
+        parts[i].eq_ignore_ascii_case("projects")
+            && (parts[i - 1].eq_ignore_ascii_case("editor")
+                || parts[i - 1].eq_ignore_ascii_case("clips"))
+    })?;
+    if at < 3 {
+        return None;
+    }
+    Some(parts[..at - 1].join("/"))
 }
 
 /// Whether `path` is a file under `root`, written plainly: absolute, with no
@@ -2249,6 +2258,36 @@ pub(crate) fn data(page: &Page) -> crate::ui::KittyAnimData {
     }
 }
 
+thread_local! {
+    /// The settings model the window shows (Editor.kitty-anim-fields).
+    static FIELDS: std::rc::Rc<slint::VecModel<crate::ui::KittyAnimField>> =
+        std::rc::Rc::new(slint::VecModel::default());
+}
+
+/// Brings `model` to `fresh`: the same fields (ids and kinds, in order)
+/// change only the rows that differ, in place; anything else replaces them.
+pub(crate) fn sync_fields(
+    model: &slint::VecModel<crate::ui::KittyAnimField>,
+    fresh: Vec<crate::ui::KittyAnimField>,
+) {
+    use slint::Model;
+    let same = model.row_count() == fresh.len()
+        && fresh.iter().enumerate().all(|(row, field)| {
+            model
+                .row_data(row)
+                .is_some_and(|old| old.id == field.id && old.kind == field.kind)
+        });
+    if !same {
+        model.set_vec(fresh);
+        return;
+    }
+    for (row, field) in fresh.into_iter().enumerate() {
+        if model.row_data(row).as_ref() != Some(&field) {
+            model.set_row_data(row, field);
+        }
+    }
+}
+
 /// Puts the page on the window. On the event loop's thread; the state is
 /// read and let go before the window is touched.
 pub(crate) fn push(app: &crate::ui::App) {
@@ -2259,6 +2298,18 @@ pub(crate) fn push(app: &crate::ui::App) {
     };
     let editor = app.global::<crate::ui::Editor>();
     editor.set_kitty_anim_offered(offered);
+    // The settings go to their own model, changed row by row: a new model
+    // (or a new KittyAnimData read by the repeater) rebuilds every Field, and
+    // the one being typed in loses its focus after one key.
+    FIELDS.with(|model| {
+        use slint::Model;
+        let fresh: Vec<crate::ui::KittyAnimField> = page.fields.iter().collect();
+        sync_fields(model, fresh);
+        if editor.get_kitty_anim_fields().row_count() != model.row_count() {
+            // Not this model yet (the first push): hand it over once.
+            editor.set_kitty_anim_fields(slint::ModelRc::from(model.clone()));
+        }
+    });
     editor.set_kitty_anim(page);
     if editor.get_kitty_anim_jump_token() != jump {
         editor.set_kitty_anim_jump_token(jump);

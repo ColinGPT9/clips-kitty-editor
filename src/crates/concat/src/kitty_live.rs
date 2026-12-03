@@ -28,7 +28,9 @@
 //! 3. `sheet` while a sheet or dialog is up (Export, Settings, the project
 //!    sheet, relink, a confirmation, the Captions sheet);
 //! 4. `drag` while a pointer gesture is in flight (a clip drag or trim, a
-//!    stage move, a divider, a drop from the bin);
+//!    stage move, a drop from the bin; a panel divider is not one: it
+//!    moves no part of the project, and upstream keeps its press after the
+//!    release, so it would refuse every edit after one divider drag);
 //!
 //! then whatever is still being typed in a field lands (`commit_typing`),
 //! and then:
@@ -413,7 +415,6 @@ fn window_of(studio: &Studio, path: &str) -> Window {
             || studio.confirm.is_some(),
         drag: !matches!(studio.gesture, Gesture::None)
             || !studio.stage_guides.is_empty()
-            || studio.divider_press.is_some()
             || studio.drop.is_some(),
     }
 }
