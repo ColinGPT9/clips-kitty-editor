@@ -433,9 +433,52 @@ fn refusal(why: crate::kitty_live::Refusal) -> ApiError {
     ApiError::new(code, format!("{}: {}", why.code, why.message))
 }
 
-/// The notice each change from an AI app raises.
+/// How long the notice stays beside the project's name.
+const NOTE_HOLD: Duration = Duration::from_secs(6);
+
+/// Until when the title bar shows the notice beside the project's name.
+fn note_until() -> MutexGuard<'static, Option<Instant>> {
+    static UNTIL: OnceLock<Mutex<Option<Instant>>> = OnceLock::new();
+    lock(&UNTIL, || None)
+}
+
+/// The words the title bar shows in place of "saved" while an AI app's
+/// change is new, else `None` ([`crate::studio::Studio::publish_status`]).
+pub(crate) fn status_note() -> Option<String> {
+    let until = (*note_until())?;
+    (Instant::now() < until).then(|| crate::i18n::t("kitty.outside.changed"))
+}
+
+/// The notice each change from an AI app raises: the editor's own notice
+/// card, and the same words beside the project's name for a few seconds.
+/// The card alone was never seen in the window Clips Kitty embeds (the
+/// black-box run of 2026-12-02 filmed three changes), while the title bar's
+/// words are.
 fn notice(studio: &mut Studio) {
     studio.notify(&crate::i18n::t("kitty.outside.changed"), false);
+    *note_until() = Some(Instant::now() + NOTE_HOLD);
+    // The title bar goes back to "saved" once the hold is over.
+    std::thread::spawn(|| {
+        std::thread::sleep(NOTE_HOLD + Duration::from_millis(100));
+        let _ = slint::invoke_from_event_loop(|| {
+            Shell::with(|shell, app| shell.studio.borrow().publish_status(&app));
+        });
+    });
+}
+
+/// A title an AI app adds with no lane named goes on a lane above the
+/// picture: Concat's own `title_add` without `above` puts it on the lowest
+/// free lane, under the video, where it is not seen.
+pub(crate) fn lift_titles(command: &mut Command) {
+    match command {
+        Command::AddTextClip {
+            track_id: None,
+            above,
+            ..
+        } => *above = true,
+        Command::Batch { commands } => commands.iter_mut().for_each(lift_titles),
+        _ => {}
+    }
 }
 
 /// Runs `body` on the event loop after the guards (`writes` for an edit),
@@ -523,7 +566,8 @@ impl WindowLink for OutsideLink {
         on_window(path, false, |studio| Ok(session(studio)?.snapshot()))
     }
 
-    fn apply(&self, path: &str, command: Command) -> Result<EditorView, ApiError> {
+    fn apply(&self, path: &str, mut command: Command) -> Result<EditorView, ApiError> {
+        lift_titles(&mut command);
         if concat_project::kitty_patch::names_patch(&command) {
             return Err(ApiError::new(
                 ErrorCode::Refused,
@@ -795,6 +839,25 @@ mod tests {
 
     fn ok(command: Value, roots: &[PathBuf]) -> bool {
         check_command(&command, roots).is_ok()
+    }
+
+    #[test]
+    fn kitty_outside_lifts_a_title_with_no_lane_above_the_picture() {
+        let lifted = |value: Value| {
+            let mut command: Command = serde_json::from_value(value).expect("a command");
+            lift_titles(&mut command);
+            serde_json::to_value(&command).expect("json")
+        };
+        let alone = lifted(json!({ "op": "addTextClip", "trackId": null, "start": 2.0 }));
+        assert_eq!(alone["above"], json!(true), "{alone}");
+        let named = lifted(json!({ "op": "addTextClip", "trackId": "t1", "start": 2.0 }));
+        assert_ne!(named["above"], json!(true), "a lane the app named is kept: {named}");
+        let batch = lifted(json!({ "op": "batch", "commands": [
+            { "op": "addTextClip", "trackId": null, "start": 1.0 },
+            { "op": "batch", "commands": [{ "op": "addTextClip", "start": 3.0 }] }
+        ] }));
+        assert_eq!(batch["commands"][0]["above"], json!(true), "{batch}");
+        assert_eq!(batch["commands"][1]["commands"][0]["above"], json!(true), "{batch}");
     }
 
     #[test]

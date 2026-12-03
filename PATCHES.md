@@ -1092,8 +1092,9 @@ window").
   or the token. `host.state` lists `"outside"` in `features` and gives
   `outside: {on, reason}`.
 - **Nothing while OFF:** the second server never starts and nothing is
-  listed, so `--mcp window` exits with Concat's own "not serving" message,
-  as before. The host's own server is unchanged (still `discovery: None`).
+  listed, so `--mcp window` exits with its "not serving" message. That
+  message (`concat-mcp/src/backend.rs`) names Clips Kitty's switch, not
+  Concat's Settings > Automation, which the embedded editor does not use. The host's own server is unchanged (still `discovery: None`).
 - **`WindowLink`**, ported from Concat's live-mode pull request #601 (by
   Irvingouj, still open upstream when this was written): the trait,
   `Held`, `Api::share_window`, the `project.live` capability and the
@@ -1111,7 +1112,15 @@ window").
   redo that did something) raises the editor's own notice,
   `kitty.outside.changed`: "An AI app changed this project. Ctrl+Z takes it
   back." The notice is one slot, so changes close together replace it.
-  Clips Kitty's own host calls raise nothing, as before.
+  The same words stand in for "saved" beside the project's name for 6 s
+  (`status_note`, read by `Studio::publish_status`; a thread publishes the
+  status again when the hold is over): the notice card was never seen in
+  the window Clips Kitty embeds. Clips Kitty's own host calls raise
+  nothing, as before.
+- **Titles above the picture:** `addTextClip` with no `trackId` from an AI
+  app gets `above: true` (`lift_titles`, batches included), as the window
+  itself adds titles and captions. Concat's `title_add` without `above`
+  put the title on the lowest free lane, under the video, out of sight.
 - **The gate** (`Config::gate` in concat-server: a check every JSON-RPC
   line passes after the token and before the host's methods and the API,
   `None` everywhere else, so every other server behaves as before; and

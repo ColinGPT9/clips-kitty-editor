@@ -86,14 +86,20 @@ impl Studio {
     /// second and a half after every edit was all cost (#622).
     pub fn publish_status(&self, app: &App) {
         self.tell_host();
-        app.set_project_status(
-            if self.dirty {
-                "unsaved changes"
-            } else {
-                "saved"
-            }
-            .into(),
-        );
+        // Clips Kitty (PATCHES.md, section 17): an AI app's change is said
+        // beside the project's name for a few seconds.
+        if let Some(note) = crate::kitty_outside::status_note() {
+            app.set_project_status(note.into());
+        } else {
+            app.set_project_status(
+                if self.dirty {
+                    "unsaved changes"
+                } else {
+                    "saved"
+                }
+                .into(),
+            );
+        }
         app.set_toast(ToastData {
             token: self.toast.token,
             message: self.toast.message.as_str().into(),

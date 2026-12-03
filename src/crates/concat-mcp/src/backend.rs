@@ -110,8 +110,10 @@ fn locate() -> Result<(SocketAddr, String), String> {
     let path = discovery::path_in(&dirs.config);
     match discovery::read(&path)? {
         Some(listing) => Ok((listing.address, listing.token)),
+        // Clips Kitty (PATCHES.md, section 17): the editor serves AI apps only
+        // while Clips Kitty's own switch is on, so the message names it.
         None => Err(
-            "the Concat window is not serving the API: open Concat, then Settings > Automation, and turn on Scripts and apps"
+            "Clips Kitty Editor is not serving AI apps: in Clips Kitty, open Settings, turn on \"Let AI apps edit the open project\" under Connect AI apps, then open a project on the Editor page"
                 .to_owned(),
         ),
     }
