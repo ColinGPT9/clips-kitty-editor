@@ -1165,6 +1165,51 @@ window").
   If #916 ("lend the project") lands instead, keep this: #916 closes and
   reopens the project, which would break one-step undo.
 
+## 18. Animation layers: snap guide and end cap
+
+Two small changes to the timeline, for Clips Kitty's AI Chat animation
+layers (section 15). Found in a click-through: a trimmed edge did snap, but
+nothing on the lanes showed it, and an animation layer's end could be
+dragged past its file, where Concat holds the last frame - for an
+animation, usually an empty one - so the layer "got longer" and showed
+nothing.
+
+- **A snap guide on the lanes (every clip).** `snapped` and `snap_shift`
+  (`studio/edit.rs`) now have `snapped_at` and `snap_shift_at`, which also
+  answer the time they snapped to; the targets and the rule (nearest inside
+  the pull, a target exactly at the pull's edge does not pull) are
+  unchanged. `snap_shift` itself, used only by the move, is replaced by
+  `snap_shift_at`; `snapped` stays for the drop. `gestures.rs` keeps the
+  hit on `Studio::snap_hit` while a trim or move runs (only when the edge
+  really sits on it after the neighbours' limits), and clears it on press,
+  release and project close. `publish_lanes` hands it to
+  `Editor.snap-at` / `Editor.snap-shown`, which `seat.slint`,
+  `timeline-pane.slint` and the phone editor pass to `Lanes`; `lanes.slint`
+  draws a 1 px line in the accent across the lanes and the ruler, under the
+  playhead.
+- **An animation layer's end stops (Kitty-only).** For a clip whose
+  `Clip::extra` has `kittyAnimation`, a trim of its end stops at the
+  earlier of its file's end on the timeline (`start + (file length -
+  in-point) / speed`, when the bin knows the length) and the program's end
+  (the last end of the clips that are not animation layers). A layer
+  already longer than that keeps its length as the most it may have, and
+  can still be shortened. A move of only animation layers stops their ends
+  at the program's end. Reaching a stop shows the guide line. Every other
+  clip trims and moves exactly as before.
+
+Files: `concat/src/studio/kitty_snap.rs` (ours: `nearest`,
+`nearest_shift`, `is_animation`, `program_end`, `animation_end_cap`,
+`capped_end`, `move_room`, and 12 tests - a snap reports its target, clips held in `Arc` as the timeline holds them, the
+cap at the file's end and at the program's end, in-point and speed, an
+unknown file length, a layer already past the cap, the move room, and a
+plain clip trimming past the end as before), and small hooks:
+`concat/src/studio.rs` (the module, `snap_hit`), `studio/edit.rs`
+(`snapped_at`, `snap_shift_at`), `studio/gestures.rs` (the hit, the cap),
+`studio/publish.rs` (two setters), `studio/project_files.rs` (cleared on
+close), `ui/editor.slint`, `ui/workspace/seat.slint`,
+`ui/workspace/timeline-pane.slint`, `ui/phone/editor.slint`,
+`ui/timeline/lanes.slint`. No words a person sees, so no locale lines.
+
 ## Updating from Concat
 
 How the fork takes Concat's fixes: merge the release tag into `kitty/embed`

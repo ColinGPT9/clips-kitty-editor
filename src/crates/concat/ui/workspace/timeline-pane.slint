@@ -43,6 +43,9 @@ export component TimelinePane inherits Rectangle {
     in property <bool> pan-mode: false;
     in property <bool> trim-follow: false;
     in property <bool> preview-axis: false;
+    /// Clips Kitty: the snap guide; see `Editor.snap-at`.
+    in property <float> snap-at;
+    in property <bool> snap-shown;
     in property <bool> preview-axis-audio;
     in property <int> selected-count;
     in property <bool> transition-selected;
@@ -457,6 +460,8 @@ export component TimelinePane inherits Rectangle {
                 ruler-height: root.ruler-height;
                 pan-mode: root.pan-mode;
                 preview-axis: root.preview-axis;
+                snap-at: root.snap-at;
+                snap-shown: root.snap-shown;
 
                 scrubbed(seconds) => { root.scrubbed(seconds); }
                 split-requested => { root.split(); }

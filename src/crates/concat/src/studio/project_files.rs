@@ -457,6 +457,7 @@ impl Studio {
         self.selection.clear();
         self.transition_selected = None;
         self.gesture = Gesture::None;
+        self.snap_hit = None;
         self.handle(crate::panes::Msg::Monitor(
             crate::panes::monitor::MonitorMsg::Closed,
         ));
