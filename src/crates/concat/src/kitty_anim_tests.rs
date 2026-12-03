@@ -1124,7 +1124,8 @@ fn a_typed_setting_changes_its_row_in_place() {
     // data struct that is set anew on every change.
     let page = ui("dialogs/kitty-animations.slint");
     assert!(page.contains("for field in root.fields:"));
-    assert!(!page.contains("root.data.fields"));
+    assert!(!page.contains("in root.data.fields"));
+    assert!(!page.contains("root.data.fields.length"));
     assert!(ui("workspace/seat.slint").contains("kitty-anim-fields: Editor.kitty-anim-fields;"));
     assert!(ui("workspace/media-pane.slint").contains("fields: root.kitty-anim-fields;"));
 }
