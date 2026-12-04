@@ -732,7 +732,10 @@ mod tests {
         let refused = undo(&json!({"path": "C:/p"})).expect_err("no rev");
         assert_eq!(refused.code, "not_allowed");
         // Only at the revision AI Chat's change left.
-        assert_eq!(check_rev(Some(4), 5).expect_err("moved on").code, "conflict");
+        assert_eq!(
+            check_rev(Some(4), 5).expect_err("moved on").code,
+            "conflict"
+        );
     }
 
     #[test]

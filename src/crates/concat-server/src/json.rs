@@ -376,7 +376,11 @@ pub(crate) fn gate_call(line: &str, gate: &crate::Gate) -> Option<(Option<Id>, R
         Some(id @ (Value::String(_) | Value::Number(_) | Value::Null)) => Some(id),
         _ => None,
     };
-    let Some(method) = object.get("method").and_then(Value::as_str).map(str::to_owned) else {
+    let Some(method) = object
+        .get("method")
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+    else {
         return Some((
             id,
             Response::Error(ApiError::new(
@@ -953,7 +957,8 @@ mod tests {
         let mut client = Client::connect(&server);
         let version = client.ask(r#"{"jsonrpc":"2.0","id":1,"method":"version"}"#);
         assert!(version.get("result").is_some(), "passed: {version}");
-        let listed = client.ask(r#"{"jsonrpc":"2.0","id":2,"method":"project.list","params":{"x":1}}"#);
+        let listed =
+            client.ask(r#"{"jsonrpc":"2.0","id":2,"method":"project.list","params":{"x":1}}"#);
         assert_eq!(listed["result"][0]["asked"]["x"], 1, "answered: {listed}");
         assert_eq!(listed["id"], 2);
         let refused =
@@ -965,9 +970,15 @@ mod tests {
             "refused: {refused}"
         );
         let host = client.ask(r#"{"jsonrpc":"2.0","id":4,"method":"host.state"}"#);
-        assert!(host.get("error").is_some(), "a host line is ruled on too: {host}");
+        assert!(
+            host.get("error").is_some(),
+            "a host line is ruled on too: {host}"
+        );
         let odd = client.ask(r#"[{"jsonrpc":"2.0","id":5,"method":"version"}]"#);
-        assert!(odd.get("error").is_some(), "a line the gate cannot read is refused: {odd}");
+        assert!(
+            odd.get("error").is_some(),
+            "a line the gate cannot read is refused: {odd}"
+        );
     }
 
     #[test]
@@ -978,6 +989,9 @@ mod tests {
         assert!(eventually(|| server.connections() == 2));
         let mut third = Client::reach(&server);
         let refused = third.auth(server.token());
-        assert!(refused.get("error").is_some(), "a third caller is refused: {refused}");
+        assert!(
+            refused.get("error").is_some(),
+            "a third caller is refused: {refused}"
+        );
     }
 }

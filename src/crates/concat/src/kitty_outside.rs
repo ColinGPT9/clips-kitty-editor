@@ -364,7 +364,9 @@ pub(crate) fn rule(
     if method == "media.import" {
         let file = params.get("file").and_then(Value::as_str).unwrap_or("");
         if !inside(file, roots) {
-            return Ruling::Refuse("refused: that file is outside this project's folder".to_owned());
+            return Ruling::Refuse(
+                "refused: that file is outside this project's folder".to_owned(),
+            );
         }
     }
     if !limits.take(edits, now) {
@@ -520,8 +522,9 @@ fn in_window<T>(
     let mut checked = Err(closing());
     Shell::with(|shell, _| {
         let studio = shell.studio.borrow();
-        checked = crate::kitty_live::guard(crate::kitty_live::window_of(&studio, path), path, writes)
-            .map_err(refusal);
+        checked =
+            crate::kitty_live::guard(crate::kitty_live::window_of(&studio, path), path, writes)
+                .map_err(refusal);
     });
     checked?;
     if writes {
@@ -851,13 +854,21 @@ mod tests {
         let alone = lifted(json!({ "op": "addTextClip", "trackId": null, "start": 2.0 }));
         assert_eq!(alone["above"], json!(true), "{alone}");
         let named = lifted(json!({ "op": "addTextClip", "trackId": "t1", "start": 2.0 }));
-        assert_ne!(named["above"], json!(true), "a lane the app named is kept: {named}");
+        assert_ne!(
+            named["above"],
+            json!(true),
+            "a lane the app named is kept: {named}"
+        );
         let batch = lifted(json!({ "op": "batch", "commands": [
             { "op": "addTextClip", "trackId": null, "start": 1.0 },
             { "op": "batch", "commands": [{ "op": "addTextClip", "start": 3.0 }] }
         ] }));
         assert_eq!(batch["commands"][0]["above"], json!(true), "{batch}");
-        assert_eq!(batch["commands"][1]["commands"][0]["above"], json!(true), "{batch}");
+        assert_eq!(
+            batch["commands"][1]["commands"][0]["above"],
+            json!(true),
+            "{batch}"
+        );
     }
 
     #[test]
@@ -923,14 +934,24 @@ mod tests {
         let mut limits = Limits::default();
         let now = Instant::now();
         let mut ask = |method: &str, params: Value| {
-            rule(method, &params, Some(shown.as_str()), &roots, &mut limits, now)
+            rule(
+                method,
+                &params,
+                Some(shown.as_str()),
+                &roots,
+                &mut limits,
+                now,
+            )
         };
         assert_eq!(ask("version", json!({})), Ruling::Pass);
         assert_eq!(ask("project.list", json!({})), Ruling::ListShown);
         assert_eq!(ask("project.close", json!({"path": "x"})), Ruling::Close);
         assert_eq!(ask("project.get", json!({"path": shown})), Ruling::Pass);
         assert_eq!(
-            ask("edit.apply", json!({"path": shown, "command": {"op": "addTrack", "bottom": false}})),
+            ask(
+                "edit.apply",
+                json!({"path": shown, "command": {"op": "addTrack", "bottom": false}})
+            ),
             Ruling::Pass
         );
         for method in [
@@ -961,7 +982,10 @@ mod tests {
             );
         }
         assert!(matches!(
-            ask("edit.apply", json!({"path": shown, "command": {"op": "kittyPatch"}})),
+            ask(
+                "edit.apply",
+                json!({"path": shown, "command": {"op": "kittyPatch"}})
+            ),
             Ruling::Refuse(_)
         ));
         assert!(matches!(
@@ -975,7 +999,14 @@ mod tests {
         // Nothing on screen: nothing named a project goes through.
         let mut limits = Limits::default();
         assert!(matches!(
-            rule("project.get", &json!({"path": shown}), None, &roots, &mut limits, now),
+            rule(
+                "project.get",
+                &json!({"path": shown}),
+                None,
+                &roots,
+                &mut limits,
+                now
+            ),
             Ruling::Refuse(_)
         ));
     }
@@ -987,7 +1018,10 @@ mod tests {
         let edits = (0..40).filter(|_| limits.take(true, start)).count();
         assert_eq!(edits, 10, "a burst of 10");
         assert!(!limits.take(true, start));
-        assert!(limits.take(true, start + Duration::from_millis(250)), "5 a second come back");
+        assert!(
+            limits.take(true, start + Duration::from_millis(250)),
+            "5 a second come back"
+        );
         let reads = (0..40).filter(|_| limits.take(false, start)).count();
         assert_eq!(reads, 20);
         // 300 a minute, however they are spread.
