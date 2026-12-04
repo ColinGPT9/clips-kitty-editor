@@ -4,6 +4,7 @@
 import { I18n } from "../i18n.slint";
 import { Theme, Fmt, Glyph, Icon, Payload, Tip } from "../primitives/primitives.slint";
 import { Pane, PaneScroll } from "pane.slint";
+import { ThinScrollbar } from "../primitives/scrollbar.slint";
 import { HairlineSplitter } from "splitter.slint";
 import { PaneKind, PaneSwitcher } from "pane-switcher.slint";
 import { TextAlignment } from "../timeline/model.slint";
@@ -18,6 +19,7 @@ import { SourcePreview } from "source-preview.slint";
 import { Sounds, SoundList, VoiceList } from "audio-page.slint";
 import { CaptionsForm, CaptionsSheetData } from "../dialogs/captions.slint";
 import { KittyLanguagesFooter, KittyLanguagesForm, KittyLangsData } from "../dialogs/kitty-languages.slint";
+import { KittyAnimationsFooter, KittyAnimationsForm, KittyAnimData, KittyAnimField } from "../dialogs/kitty-animations.slint";
 
 export { SourcePreview }
 
@@ -1780,6 +1782,47 @@ export component MediaPane inherits Rectangle {
     property <bool> showing-kitty-langs: root.tab == 1 && root.text-category == 3 && root.kitty-langs-offered;
     changed showing-kitty-langs => { root.kitty-langs-shown(self.showing-kitty-langs); }
     callback kitty-langs-shown(shown: bool);
+    /// Clips Kitty: Animations by hand, a tab of its own (tab 90, far from
+    /// upstream's numbers); see Editor.kitty-anim. The tab shows only while
+    /// the host offers it.
+    in property <bool> kitty-anim-offered;
+    in property <KittyAnimData> kitty-anim;
+    in property <[KittyAnimField]> kitty-anim-fields;
+    /// See Editor.kitty-anim-jump-token: turn to the Animations tab.
+    in property <int> kitty-anim-jump-token;
+    changed kitty-anim-jump-token => {
+        if (root.kitty-anim-offered) {
+            root.tab = 90;
+        }
+    }
+    // The offer went while the tab was up: back to Media.
+    changed kitty-anim-offered => {
+        if (!root.kitty-anim-offered && root.tab == 90) {
+            root.tab = 0;
+        }
+    }
+    property <bool> showing-kitty-anim: root.tab == 90 && root.kitty-anim-offered;
+    changed showing-kitty-anim => { root.kitty-anim-shown(self.showing-kitty-anim); }
+    callback kitty-anim-shown(shown: bool);
+    callback kitty-anim-group(index: int);
+    callback kitty-anim-search(text: string);
+    callback kitty-anim-pick(name: string);
+    callback kitty-anim-step(by: int);
+    callback kitty-anim-text(id: string, text: string);
+    callback kitty-anim-colour(id: string, colour: color);
+    callback kitty-anim-number(id: string, text: string);
+    callback kitty-anim-choice(id: string, index: int);
+    callback kitty-anim-switch(id: string, on: bool);
+    callback kitty-anim-reset();
+    callback kitty-anim-start(text: string);
+    callback kitty-anim-use-playhead();
+    callback kitty-anim-length(text: string);
+    callback kitty-anim-until-end(on: bool);
+    callback kitty-anim-play(on: bool);
+    callback kitty-anim-add();
+    callback kitty-anim-update();
+    callback kitty-anim-delete();
+    callback kitty-anim-try-again();
     callback kitty-langs-toggled(code: string, on: bool);
     callback kitty-langs-dub-toggled(on: bool);
     callback kitty-langs-voice-changed(code: string, index: int);
@@ -2032,6 +2075,14 @@ export component MediaPane inherits Rectangle {
                             label: I18n.t("mediaPane.stickers");
                             current: root.tab == 2;
                             clicked => { root.tab = 2; }
+                        }
+                        // Clips Kitty: Animations, beside Stickers (both are
+                        // laid over the picture), while the host offers it.
+                        if root.kitty-anim-offered: LibraryTab {
+                            glyph: Glyph.wand;
+                            label: I18n.t("kitty.anim.tab");
+                            current: root.tab == 90;
+                            clicked => { root.tab = 90; }
                         }
                         LibraryTab {
                             glyph: Glyph.transition;
@@ -2472,6 +2523,24 @@ export component MediaPane inherits Rectangle {
                         }
                     }
 
+                    // Clips Kitty: the Animations tab's groups, each with
+                    // its count, the blocks that cannot be added last.
+                    if root.tab == 90: VerticalLayout {
+                        spacing: 1px;
+                        CategoryHeading {
+                            height: 26px;
+                            title: I18n.t("kitty.anim.tab");
+                            open: true;
+                        }
+                        for group[index] in root.kitty-anim.groups: CategoryRow {
+                            height: 24px;
+                            label: group.label;
+                            count: group.count;
+                            current: !root.kitty-anim.searching && root.kitty-anim.group == index;
+                            clicked => { root.kitty-anim-group(index); }
+                        }
+                    }
+
                     if root.tab == 6: VerticalLayout {
                         spacing: 1px;
                         CategoryHeading {
@@ -2497,7 +2566,7 @@ export component MediaPane inherits Rectangle {
                 width: Math.max(0px, parent.width - root.sidebar - 1px);
                 // Clips Kitty: the Translate page's foot is pinned under the
                 // scroll, so its Make button is never cut off.
-                height: Math.max(0px, parent.height - kitty-foot.height);
+                height: Math.max(0px, parent.height - kitty-foot.height - kitty-anim-foot.height);
 
                 if root.tab == 0: HorizontalLayout {
                     padding: 8px;
@@ -2912,6 +2981,69 @@ export component MediaPane inherits Rectangle {
                 }
             }
 
+            // Clips Kitty: Animations by hand, beside the shared scroll
+            // rather than in it. A Flickable (not draggable, so no field loses
+            // its press), because Slint lets Tab reach a field a Flickable
+            // has scrolled out of view and scrolls it in; the shared scroll
+            // clips its rows away, and Tab skipped every field below the fold.
+            if root.tab == 90 && root.kitty-anim-offered: Rectangle {
+                x: pages.x;
+                y: 0;
+                width: pages.width;
+                height: pages.height;
+
+                kitty-anim-flick := Flickable {
+                    viewport-width: self.width;
+                    interactive: false;
+                    viewport-height: Math.max(self.height, kitty-anim-form.preferred-height + 4px);
+
+                    kitty-anim-form := KittyAnimationsForm {
+                        y: 4px;
+                        width: kitty-anim-flick.width;
+                        height: self.preferred-height;
+                        data: root.kitty-anim;
+                        fields: root.kitty-anim-fields;
+                        search(text) => { root.kitty-anim-search(text); }
+                        pick(name) => { root.kitty-anim-pick(name); }
+                        step(by) => { root.kitty-anim-step(by); }
+                        text-changed(id, text) => { root.kitty-anim-text(id, text); }
+                        colour-changed(id, colour) => { root.kitty-anim-colour(id, colour); }
+                        number-changed(id, text) => { root.kitty-anim-number(id, text); }
+                        choice-changed(id, index) => { root.kitty-anim-choice(id, index); }
+                        switch-changed(id, on) => { root.kitty-anim-switch(id, on); }
+                        reset => { root.kitty-anim-reset(); }
+                        start-changed(text) => { root.kitty-anim-start(text); }
+                        use-playhead => { root.kitty-anim-use-playhead(); }
+                        length-changed(text) => { root.kitty-anim-length(text); }
+                        until-end(on) => { root.kitty-anim-until-end(on); }
+                        play(on) => { root.kitty-anim-play(on); }
+                        add => { root.kitty-anim-add(); }
+                        delete => { root.kitty-anim-delete(); }
+                        try-again => { root.kitty-anim-try-again(); }
+                    }
+                }
+
+                // The same thin bar the shared scroll shows.
+                ThinScrollbar {
+                    x: parent.width - self.width - 1px;
+                    y: 0;
+                    height: parent.height;
+                    viewport: kitty-anim-flick.height;
+                    content: kitty-anim-flick.viewport-height;
+                    offset: -kitty-anim-flick.viewport-y;
+                    scrolled(to) => { kitty-anim-flick.viewport-y = -to; }
+                }
+
+                // A message that just came (what went wrong) is at the end
+                // of the page: bring it into view.
+                property <string> shown-error: root.kitty-anim.error;
+                changed shown-error => {
+                    if (self.shown-error != "") {
+                        kitty-anim-flick.viewport-y = Math.min(0px, kitty-anim-flick.height - kitty-anim-flick.viewport-height);
+                    }
+                }
+            }
+
             // Clips Kitty: the Other languages page's foot (Make, its
             // progress, what it added), pinned under the page's scroll.
             kitty-foot := Rectangle {
@@ -2932,6 +3064,28 @@ export component MediaPane inherits Rectangle {
                     data: root.kitty-langs;
                     make => { root.kitty-langs-make(); }
                     try-again => { root.kitty-langs-try-again(); }
+                }
+            }
+
+            // Clips Kitty: the Animations tab's foot (Add, Update, Delete,
+            // the progress), pinned under the page's scroll the same way.
+            kitty-anim-foot := Rectangle {
+                property <bool> on: root.tab == 90 && root.kitty-anim-offered;
+
+                x: pages.x;
+                width: pages.width;
+                height: self.on ? Math.min(kitty-anim-foot-page.preferred-height, parent.height / 2) : 0px;
+                y: parent.height - self.height;
+                visible: self.on;
+                clip: true;
+                background: Theme.panel;
+
+                kitty-anim-foot-page := KittyAnimationsFooter {
+                    width: parent.width;
+                    height: parent.height;
+                    data: root.kitty-anim;
+                    add => { root.kitty-anim-add(); }
+                    update => { root.kitty-anim-update(); }
                 }
             }
         }

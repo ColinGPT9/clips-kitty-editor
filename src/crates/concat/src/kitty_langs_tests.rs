@@ -654,7 +654,10 @@ fn the_library_shows_the_page_only_where_it_belongs() {
     let form = ui("dialogs/kitty-languages.slint");
     assert!(form.contains("title: I18n.t(\"kitty.languages.sidebar\");"));
     assert!(!form.contains("kitty.languages.row"));
-    assert!(pane.contains("height: Math.max(0px, parent.height - kitty-foot.height);"));
+    // Clips Kitty's Animations tab pins its own foot the same way.
+    assert!(pane.contains(
+        "height: Math.max(0px, parent.height - kitty-foot.height - kitty-anim-foot.height);"
+    ));
     assert!(pane.contains("root.tab == 1 && root.text-category == 3 && root.kitty-langs-offered"));
     let seat = ui("workspace/seat.slint");
     for line in [

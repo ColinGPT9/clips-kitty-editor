@@ -789,8 +789,10 @@ fn state(
         "hostApi": HOST_API,
         // Clips Kitty: "live" is host.live_read and host.live_apply
         // (kitty_live.rs, PATCHES.md section 16); "outside" is
-        // host.set_outside and host.live_undo (kitty_outside.rs, section 17).
-        "features": ["languages", "live", "outside"],
+        // host.set_outside and host.live_undo (kitty_outside.rs, section 17);
+        // "animations" the Animations page and host.animations (kitty_anim.rs,
+        // section 19).
+        "features": ["languages", "live", "outside", "animations"],
         "outside": crate::kitty_outside::state(),
         "asks": asks,
         "version": env!("CARGO_PKG_VERSION"),
@@ -887,6 +889,7 @@ fn open_project(params: &serde_json::Value) -> Result<serde_json::Value, String>
             // Another project: the Other languages page is offered again
             // only when the host says so for this one.
             crate::kitty_langs::project_switched();
+            crate::kitty_anim::project_switched();
             Ok(serde_json::json!({}))
         }
         Ok(Err(why)) => Err(why),
@@ -1626,6 +1629,8 @@ mod imp {
             }
             "host.open_project" => super::open_project(params),
             "host.languages" => crate::kitty_langs::host_message(params),
+            // Clips Kitty: the Animations page's answers (kitty_anim.rs).
+            "host.animations" => crate::kitty_anim::host_message(params),
             // Clips Kitty: live edits on the project on screen (kitty_live.rs).
             "host.live_read" | "host.live_apply" | "host.live_undo" => {
                 Ok(crate::kitty_live::host_message(method, params))
@@ -1638,7 +1643,7 @@ mod imp {
             // for word.
             "host.input" if super::test_input::on() => super::test_input::call(params),
             other => Err(format!(
-                "{other} is not a host method: host.set_bounds, host.set_visible, host.focus, host.blur, host.close, host.info, host.state, host.open_project, host.languages, host.live_read, host.live_apply, host.live_undo or host.set_outside"
+                "{other} is not a host method: host.set_bounds, host.set_visible, host.focus, host.blur, host.close, host.info, host.state, host.open_project, host.languages, host.animations, host.live_read, host.live_apply, host.live_undo or host.set_outside"
             )),
         }
     }
@@ -2235,7 +2240,7 @@ mod tests {
         assert_eq!(empty["hostApi"], 3);
         assert_eq!(
             empty["features"],
-            serde_json::json!(["languages", "live", "outside"])
+            serde_json::json!(["languages", "live", "outside", "animations"])
         );
         assert_eq!(empty["outside"]["on"], false, "AI apps are off until asked");
         assert_eq!(empty["outside"]["reason"], "off");
