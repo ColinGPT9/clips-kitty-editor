@@ -1014,8 +1014,10 @@ fn the_library_shows_the_tab_only_while_offered() {
     assert!(pane.contains("if root.tab == 90 && root.kitty-anim-offered: Rectangle {"));
     // Its own Flickable, not dragged: Tab reaches the fields below the fold
     // and Slint scrolls each into view.
-    let page = &pane[pane.find("kitty-anim-flick := Flickable {").expect("the page's scroll")..];
-    assert!(page.chars().take(300).collect::<String>().contains("interactive: false;"));
+    let start = pane.find("kitty-anim-flick := Flickable {");
+    let page = &pane[start.expect("the page's scroll")..];
+    let head: String = page.chars().take(300).collect();
+    assert!(head.contains("interactive: false;"));
     assert!(pane.contains("KittyAnimationsForm {"));
     assert!(pane.contains("kitty-anim-foot-page := KittyAnimationsFooter {"));
     // The foot holds only the main button and the progress: what went
