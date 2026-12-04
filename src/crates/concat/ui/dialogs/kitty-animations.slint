@@ -269,6 +269,7 @@ export component KittyAnimationsForm inherits VerticalLayout {
     callback length-changed(text: string);
     callback until-end(on: bool);
     callback play(on: bool);
+    callback add();
     callback delete();
     callback try-again();
 
@@ -568,25 +569,11 @@ export component KittyAnimationsForm inherits VerticalLayout {
             toggled(on) => { root.until-end(on); }
         }
     }
-}
 
-/// The page's foot: what went wrong, how far a make is, what it did, and
-/// Add, Update and Delete. Pinned under the scrolling page by the media pane,
-/// so Add is never cut off.
-export component KittyAnimationsFooter inherits VerticalLayout {
-    in property <KittyAnimData> data;
-
-    callback add();
-    callback update();
-    callback delete();
-    callback try-again();
-
-    Rectangle {
-        height: 1px;
-        background: Theme.line;
-    }
-
-    VerticalLayout {
+    // The end of the page, scrolled with it: what went wrong, and the
+    // second buttons (Add as new, Delete), so a short window never cuts them
+    // off under the foot.
+    if root.data.error != "" || root.data.editing || root.data.layer: VerticalLayout {
         padding: 14px;
         spacing: 10px;
 
@@ -627,6 +614,48 @@ export component KittyAnimationsFooter inherits VerticalLayout {
                 }
             }
         }
+
+        if root.data.editing: KittyAction {
+            block: true;
+            ghost: true;
+            glyph: Glyph.plus;
+            label: I18n.t("kitty.anim.addAsNew");
+            enabled: root.data.can-add;
+            tip: root.data.add-tip;
+            clicked => { root.add(); }
+        }
+
+        if root.data.layer: KittyAction {
+            block: true;
+            ghost: true;
+            glyph: Glyph.trash;
+            label: I18n.t("kitty.anim.delete");
+            enabled: root.data.can-delete;
+            tip: I18n.t("kitty.anim.waitTip");
+            clicked => { root.delete(); }
+        }
+    }
+}
+
+/// The page's foot: how far a make is, what it did, and the one main button
+/// (Add, or Update while a layer is being changed). Pinned under the
+/// scrolling page by the media pane, so that button is never cut off; what
+/// went wrong, Add as new and Delete scroll with the page instead, so a short
+/// window never cuts them off either.
+export component KittyAnimationsFooter inherits VerticalLayout {
+    in property <KittyAnimData> data;
+
+    callback add();
+    callback update();
+
+    Rectangle {
+        height: 1px;
+        background: Theme.line;
+    }
+
+    VerticalLayout {
+        padding: 14px;
+        spacing: 10px;
 
         if root.data.busy: VerticalLayout {
             spacing: 8px;
@@ -670,26 +699,15 @@ export component KittyAnimationsFooter inherits VerticalLayout {
             clicked => { root.update(); }
         }
 
-        KittyAction {
+        if !root.data.editing: KittyAction {
             block: true;
-            primary: !root.data.editing;
-            ghost: root.data.editing;
-            large: !root.data.editing;
+            primary: true;
+            large: true;
             glyph: Glyph.plus;
-            label: root.data.editing ? I18n.t("kitty.anim.addAsNew") : I18n.t("kitty.anim.add");
+            label: I18n.t("kitty.anim.add");
             enabled: root.data.can-add;
             tip: root.data.add-tip;
             clicked => { root.add(); }
-        }
-
-        if root.data.layer: KittyAction {
-            block: true;
-            ghost: true;
-            glyph: Glyph.trash;
-            label: I18n.t("kitty.anim.delete");
-            enabled: root.data.can-delete;
-            tip: I18n.t("kitty.anim.waitTip");
-            clicked => { root.delete(); }
         }
     }
 }

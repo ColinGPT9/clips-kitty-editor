@@ -4,6 +4,7 @@
 import { I18n } from "../i18n.slint";
 import { Theme, Fmt, Glyph, Icon, Payload, Tip } from "../primitives/primitives.slint";
 import { Pane, PaneScroll } from "pane.slint";
+import { ThinScrollbar } from "../primitives/scrollbar.slint";
 import { HairlineSplitter } from "splitter.slint";
 import { PaneKind, PaneSwitcher } from "pane-switcher.slint";
 import { TextAlignment } from "../timeline/model.slint";
@@ -2974,11 +2975,32 @@ export component MediaPane inherits Rectangle {
                     }
                 }
 
-                // Clips Kitty: Animations by hand.
-                if root.tab == 90 && root.kitty-anim-offered: HorizontalLayout {
-                    padding-top: 4px;
-                    KittyAnimationsForm {
-                        horizontal-stretch: 1;
+                if root.tab == 6: Empty {
+                    glyph: Glyph.slot;
+                    text: I18n.t("mediaPane.noTemplatesYetMark");
+                }
+            }
+
+            // Clips Kitty: Animations by hand, beside the shared scroll
+            // rather than in it. A Flickable (not draggable, so no field loses
+            // its press), because Slint lets Tab reach a field a Flickable
+            // has scrolled out of view and scrolls it in; the shared scroll
+            // clips its rows away, and Tab skipped every field below the fold.
+            if root.tab == 90 && root.kitty-anim-offered: Rectangle {
+                x: pages.x;
+                y: 0;
+                width: pages.width;
+                height: pages.height;
+
+                kitty-anim-flick := Flickable {
+                    viewport-width: self.width;
+                    interactive: false;
+                    viewport-height: Math.max(self.height, kitty-anim-form.preferred-height + 4px);
+
+                    kitty-anim-form := KittyAnimationsForm {
+                        y: 4px;
+                        width: kitty-anim-flick.width;
+                        height: self.preferred-height;
                         data: root.kitty-anim;
                         fields: root.kitty-anim-fields;
                         search(text) => { root.kitty-anim-search(text); }
@@ -2995,14 +3017,30 @@ export component MediaPane inherits Rectangle {
                         length-changed(text) => { root.kitty-anim-length(text); }
                         until-end(on) => { root.kitty-anim-until-end(on); }
                         play(on) => { root.kitty-anim-play(on); }
+                        add => { root.kitty-anim-add(); }
                         delete => { root.kitty-anim-delete(); }
                         try-again => { root.kitty-anim-try-again(); }
                     }
                 }
 
-                if root.tab == 6: Empty {
-                    glyph: Glyph.slot;
-                    text: I18n.t("mediaPane.noTemplatesYetMark");
+                // The same thin bar the shared scroll shows.
+                ThinScrollbar {
+                    x: parent.width - self.width - 1px;
+                    y: 0;
+                    height: parent.height;
+                    viewport: kitty-anim-flick.height;
+                    content: kitty-anim-flick.viewport-height;
+                    offset: -kitty-anim-flick.viewport-y;
+                    scrolled(to) => { kitty-anim-flick.viewport-y = -to; }
+                }
+
+                // A message that just came (what went wrong) is at the end
+                // of the page: bring it into view.
+                property <string> shown-error: root.kitty-anim.error;
+                changed shown-error => {
+                    if (self.shown-error != "") {
+                        kitty-anim-flick.viewport-y = Math.min(0px, kitty-anim-flick.height - kitty-anim-flick.viewport-height);
+                    }
                 }
             }
 
@@ -3048,8 +3086,6 @@ export component MediaPane inherits Rectangle {
                     data: root.kitty-anim;
                     add => { root.kitty-anim-add(); }
                     update => { root.kitty-anim-update(); }
-                    delete => { root.kitty-anim-delete(); }
-                    try-again => { root.kitty-anim-try-again(); }
                 }
             }
         }

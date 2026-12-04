@@ -1133,12 +1133,22 @@ asks, as on the Translate page (section 12).
   playhead") and Length (the block's own, or "Until the end"). Start is held
   inside the program (one frame before its end) and the length never runs
   past the end or 120 s. The program's end is `kitty_snap::program_end`
-  (section 16, now `pub(crate)`). The foot (`KittyAnimationsFooter`, pinned
-  under the scroll like Translate's) has the error line, the progress (the
-  app's stage worded by the page, "About 12 s left", a real bar when the app
-  gives a fraction), what the last make did ("Added GG pop at 12.40 s."), and
-  Add; while a layer of the picked block is selected, Update and "Add as
-  new"; Delete while a layer is selected.
+  (section 16, now `pub(crate)`). The page ends with the error line (Try
+  again), "Add as new" while a layer of the picked block is selected, and
+  Delete while a layer is selected; a new error scrolls the page to it. The
+  foot (`KittyAnimationsFooter`, pinned under the scroll like Translate's)
+  holds only the progress (the app's stage worded by the page, "About 12 s
+  left", a real bar when the app gives a fraction), what the last make did
+  ("Added GG pop at 12.40 s."), and the one main button: Add, or Update
+  while a layer of the picked block is selected. So a short window cuts
+  nothing off.
+- **Its scroll.** The page is not in the Library's shared `PaneScroll` but
+  beside it, in a `Flickable` of its own (`interactive: false`, so no drag
+  takes a press off a field; the wheel still scrolls, with the same
+  `ThinScrollbar`). Slint 1.18 lets Tab reach a field that a Flickable has
+  scrolled out of view and scrolls it in (`is_visible_or_clipped_by_flickable`,
+  `try_scroll_into_visible`); the shared scroll only clips, so Tab skipped
+  every field below the fold.
 - **The state** is in Rust (`src/kitty_anim.rs`), a reducer with the clock
   and the timeline (`Ctx`: playhead, program end, frame, the one selected
   animation layer) passed in, kept for the life of the process. Nothing is

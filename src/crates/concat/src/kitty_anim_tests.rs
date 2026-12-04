@@ -1011,9 +1011,23 @@ fn the_library_shows_the_tab_only_while_offered() {
     let pane = ui("workspace/media-pane.slint");
     assert!(pane.contains("if root.kitty-anim-offered: LibraryTab {"));
     assert!(pane.contains("label: I18n.t(\"kitty.anim.tab\");"));
-    assert!(pane.contains("if root.tab == 90 && root.kitty-anim-offered: HorizontalLayout {"));
+    assert!(pane.contains("if root.tab == 90 && root.kitty-anim-offered: Rectangle {"));
+    // Its own Flickable, not dragged: Tab reaches the fields below the fold
+    // and Slint scrolls each into view.
+    let page = &pane[pane.find("kitty-anim-flick := Flickable {").expect("the page's scroll")..];
+    assert!(page.chars().take(300).collect::<String>().contains("interactive: false;"));
     assert!(pane.contains("KittyAnimationsForm {"));
     assert!(pane.contains("kitty-anim-foot-page := KittyAnimationsFooter {"));
+    // The foot holds only the main button and the progress: what went
+    // wrong, Add as new and Delete scroll with the page.
+    let page = ui("dialogs/kitty-animations.slint");
+    let foot_page = &page[page.find("export component KittyAnimationsFooter").unwrap()..];
+    assert!(!foot_page.contains("kitty.anim.addAsNew"));
+    assert!(!foot_page.contains("kitty.anim.delete"));
+    assert!(!foot_page.contains("root.data.error"));
+    let form = &page[..page.find("export component KittyAnimationsFooter").unwrap()];
+    assert!(form.contains("kitty.anim.addAsNew"));
+    assert!(form.contains("kitty.anim.delete"));
     assert!(pane.contains(
         "height: Math.max(0px, parent.height - kitty-foot.height - kitty-anim-foot.height);"
     ));
