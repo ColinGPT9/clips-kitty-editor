@@ -1066,7 +1066,10 @@ fn the_library_shows_the_tab_only_while_offered() {
 #[test]
 fn nothing_between_a_control_and_the_page_scroll_clips() {
     let controls = ui("dialogs/kitty-anim-controls.slint");
-    assert!(!controls.contains("clip:"), "the page's own controls clip nothing");
+    assert!(
+        !controls.contains("clip:"),
+        "the page's own controls clip nothing"
+    );
     let page = ui("dialogs/kitty-animations.slint");
     let form = &page[page
         .find("export component KittyAnimationsForm")
