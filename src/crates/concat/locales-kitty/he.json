@@ -107,5 +107,14 @@
   "kitty.phone.underTopBar": "מתחת לסרגל העליון של {0}",
   "kitty.phone.webcam": "מצלמת רשת",
   "kitty.phone.webcam2": "מצלמת רשת שנייה",
-  "kitty.reframe.automatic": "Automatic framing"
+  "kitty.reframe.automatic": "Automatic framing",
+  "kitty.save.again": "שמירה שוב",
+  "kitty.save.cancel": "ביטול השמירה",
+  "kitty.save.estimate": "שמירה · ~",
+  "kitty.save.failed": "השמירה נכשלה: {0}",
+  "kitty.save.nothing": "אין מה לשמור",
+  "kitty.save.save": "שמירה",
+  "kitty.save.saved": "נשמר",
+  "kitty.save.savedSize": "נשמר · {0}",
+  "kitty.save.saving": "שומר · {0}"
 }

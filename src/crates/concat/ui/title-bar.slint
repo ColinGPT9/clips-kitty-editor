@@ -159,6 +159,10 @@ export component TitleBar inherits Rectangle {
     /// A view was picked from the add-panel list.
     callback add-pane(kind: PaneKind);
     callback export-clicked();
+    /// Clips Kitty: the open project is a clip of the embedding host's, and
+    /// Export saves the edits into it: the button says Save (PATCHES.md,
+    /// section 20).
+    in property <bool> save;
 
     height: 32px;
     // The window's ground, not a panel's: the strip is the frame the panes
@@ -309,7 +313,7 @@ export component TitleBar inherits Rectangle {
                 label := Text {
                     x: icon.x + icon.width + 5px;
                     y: (parent.height - self.height) / 2;
-                    text: I18n.t("common.export");
+                    text: root.save ? I18n.t("kitty.save.save") : I18n.t("common.export");
                     color: Theme.on-accent;
                     font-size: Theme.fs;
                     font-weight: Theme.weight-title;

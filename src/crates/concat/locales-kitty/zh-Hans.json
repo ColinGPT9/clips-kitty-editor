@@ -107,5 +107,14 @@
   "kitty.phone.underTopBar": "在 {0} 的顶栏下",
   "kitty.phone.webcam": "摄像头",
   "kitty.phone.webcam2": "第二个摄像头",
-  "kitty.reframe.automatic": "Automatic framing"
+  "kitty.reframe.automatic": "Automatic framing",
+  "kitty.save.again": "再次保存",
+  "kitty.save.cancel": "取消保存",
+  "kitty.save.estimate": "保存 · ~",
+  "kitty.save.failed": "保存失败：{0}",
+  "kitty.save.nothing": "没有可保存的内容",
+  "kitty.save.save": "保存",
+  "kitty.save.saved": "已保存",
+  "kitty.save.savedSize": "已保存 · {0}",
+  "kitty.save.saving": "正在保存 · {0}"
 }

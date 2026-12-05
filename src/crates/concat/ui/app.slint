@@ -795,6 +795,7 @@ export component App inherits Window {
                 open-settings => { root.open-settings(); }
                 add-pane(kind) => { Editor.dock-add(kind); }
                 export-clicked => { root.export-clicked(); }
+                save: root.export.save;
             }
 
             // Embedded in a host's window with no project open - between

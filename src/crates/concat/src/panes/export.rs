@@ -257,7 +257,7 @@ impl ExportPane {
                     });
                 });
                 if !handed {
-                    studio.notify(&t("export.exportFinished"), false);
+                    studio.notify(&finished_words(studio), false);
                 }
             }
             ExportMsg::Published(Ok(path)) => {
@@ -265,7 +265,7 @@ impl ExportPane {
                     self.written_bytes = Some(size);
                 }
                 self.written = path;
-                studio.notify(&t("export.exportFinished"), false);
+                studio.notify(&finished_words(studio), false);
             }
             ExportMsg::Published(Err(error)) => {
                 let folder = platform::published_folder().unwrap_or_default();
@@ -289,7 +289,12 @@ impl ExportPane {
                 }
                 self.phase = ExportPhase::Failed;
                 self.message = error.clone();
-                studio.notify(&tf("export.exportFailed", &[&error]), true);
+                let words = if saves(studio) {
+                    tf("kitty.save.failed", &[&error])
+                } else {
+                    tf("export.exportFailed", &[&error])
+                };
+                studio.notify(&words, true);
             }
         }
     }
@@ -689,6 +694,7 @@ impl ExportPane {
             open: self.open,
             fixed_folder: crate::embed::export_fixed(),
             destination: destination(studio).into(),
+            save: saves(studio),
             name: self.name.as_str().into(),
             // Where the file ends up: on a phone, the folder its gallery
             // shows, not the app's own that the export writes into.
@@ -852,6 +858,27 @@ fn size_on_disk(path: &str) -> Option<u64> {
 /// the host saves it as a video of its own in the export folder, named
 /// with its language, so the host's "Replaces this clip" would be wrong
 /// there (PATCHES.md, section 13).
+/// Clips Kitty: the sheet and the top bar say Save, not Export: the host
+/// said the file saves the edits into its own clip (`embed::export_save`),
+/// and this is not a language tab, whose file is a video of its own
+/// (PATCHES.md, section 20).
+fn saves(studio: &Studio) -> bool {
+    if !crate::embed::export_save() {
+        return false;
+    }
+    let timeline = studio.timeline();
+    crate::kitty_langs::tab_language(&timeline.id, &timeline.name).is_none()
+}
+
+/// The notice when the file is written: "Saved" for a clip of the host's.
+fn finished_words(studio: &Studio) -> String {
+    if saves(studio) {
+        t("kitty.save.saved")
+    } else {
+        t("export.exportFinished")
+    }
+}
+
 fn destination(studio: &Studio) -> String {
     if !crate::embed::export_fixed() {
         return crate::embed::export_note();
@@ -878,9 +905,11 @@ mod tests {
         std::fs::write(&file, vec![0u8; 5_400_000]).unwrap();
         let written = file.to_string_lossy().into_owned();
 
-        let mut pane = ExportPane::default();
-        pane.phase = ExportPhase::Done;
-        pane.written_bytes = size_on_disk(&written);
+        let mut pane = ExportPane {
+            phase: ExportPhase::Done,
+            written_bytes: size_on_disk(&written),
+            ..Default::default()
+        };
         assert_eq!(pane.written_bytes, Some(5_400_000));
         assert_eq!(pane.done_size(), "5 MB");
 
@@ -904,16 +933,48 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// Clips Kitty: a clip of the host's says Save on the sheet (its title,
+    /// its main button, the progress, the finish) and on the top bar
+    /// (PATCHES.md, section 20).
+    #[test]
+    fn a_clip_of_the_host_s_says_save() {
+        let ui = |name: &str| {
+            std::fs::read_to_string(
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("ui")
+                    .join(name),
+            )
+            .unwrap()
+        };
+        let sheet = ui("dialogs/export.slint");
+        for key in [
+            "kitty.save.save",
+            "kitty.save.estimate",
+            "kitty.save.saving",
+            "kitty.save.saved",
+            "kitty.save.savedSize",
+            "kitty.save.again",
+            "kitty.save.cancel",
+            "kitty.save.nothing",
+        ] {
+            assert!(sheet.contains(&format!("\"{key}\"")), "{key}");
+        }
+        assert!(ui("title-bar.slint").contains("root.save ? I18n.t(\"kitty.save.save\")"));
+        assert!(ui("app.slint").contains("save: root.export.save;"));
+    }
+
     /// Another project opening forgets the last one's finished export and
     /// closes the sheet; a running render is left as it is.
     #[test]
     fn a_new_project_forgets_the_last_export() {
-        let mut pane = ExportPane::default();
-        pane.open = true;
-        pane.phase = ExportPhase::Done;
-        pane.progress = 1.0;
-        pane.written = "C:/out/a.mp4".into();
-        pane.written_bytes = Some(31_000_000);
+        let mut pane = ExportPane {
+            open: true,
+            phase: ExportPhase::Done,
+            progress: 1.0,
+            written: "C:/out/a.mp4".into(),
+            written_bytes: Some(31_000_000),
+            ..Default::default()
+        };
         pane.project_changed();
         assert!(!pane.open);
         assert!(pane.phase == ExportPhase::Idle);

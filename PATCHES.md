@@ -1354,6 +1354,62 @@ engine has none), and picture settings.
   clears it after a panel divider is let go, so after one divider drag every
   live edit was refused.
 
+### 19c. Tab reaches every control on the page (2026-12-05)
+
+The page's own Flickable (above) was not enough: Tab still skipped Place,
+Reset, Start, Use playhead, Length, Until the end and the preview's Play
+whenever they were below the fold, and focus then fell out of the page, so
+Add in the foot was never reached either. The cause is in Slint 1.18.1's
+Tab walk: an item that is not visible may take focus only when the *first*
+clipping element that hides it is a Flickable
+(`ItemRc::is_visible_or_clipped_by_flickable`, which compares the item with
+each clipping ancestor's clip, nearest first). Concat's `DialogSection`
+clips its body (to fold it), and its `Field`, `ColourField` and
+`SearchField` clip their text strip, so for every control below the fold
+the first hiding element was one of those, never the page's Flickable.
+Controls in view, and "Add as new" and Delete (which sat in no section),
+worked, which is what the click-throughs saw.
+
+- `ui/dialogs/kitty-anim-controls.slint` (ours): `KittyAnimSection`,
+  `KittyAnimInput`, `KittyAnimColour` and `KittyAnimSearch`, drawn as
+  Concat's non-folding `DialogSection`, `Field`, `ColourField` (no alpha,
+  found colour or eyedropper) and `SearchField`, with nothing that clips: a
+  text strip is a Flickable that never scrolls (its content is its own size,
+  so the wheel goes on to the page and a press reaches the text), so the
+  first hiding element is a Flickable and the walk goes on up to the page's.
+  Slint then scrolls the page to the control (`try_scroll_into_visible`), at
+  any window size.
+- The page uses them in place of Concat's. A colour's words now sit over its
+  field like the other settings' words, so a narrow panel no longer pushes
+  the hex field and the swatch off its right edge. The text fields carry
+  their words as their screen-reader name.
+- Order: the search, the list, Play, each setting, Reset, Start, Use
+  playhead, Length, Until the end, Try again, Add as new, Delete, then the
+  foot's Add or Update; Shift+Tab goes back the same way. Focus shows as the
+  accent border (fields) or the ring (list, buttons, switch, dropdown).
+  Concat's own controls and the mouse are unchanged.
+- Test: `kitty_anim_tests::nothing_between_a_control_and_the_page_scroll_clips`.
+
+## 20. Export says Save for a clip of the host's (2026-12-05)
+
+For a project that is a clip in Clips Kitty, the editor's Export writes the
+edits back into that clip, so the words say Save: the top bar's button, the
+sheet's title, its main button ("Save · ~33 MB"), the progress ("Saving ·
+Rendering video"), Cancel, the finish ("Saved · 31 MB") and Save again, and
+the notices. A whole video or a file of the person's own keeps Export, and
+so does a language tab (its file is a video of its own; section 12).
+
+- The host says which: `--export-save` (no value) at start, and `save: true`
+  in `host.open_project` (both default to Export). `host.state`'s
+  `features` lists `"save"` so a host can tell this build knows it.
+  `embed::export_save`; `panes/export.rs` `saves` adds the language-tab
+  rule and fills `ExportData.save`; `ui/dialogs/export.slint`,
+  `ui/title-bar.slint` (`save`) and `ui/app.slint` read it.
+- Words: `kitty.save.*` in `locales-kitty` (9 lines), each language's usual
+  word for Save, taken from Concat's own `studio.save` and `common.saved`.
+- Tests: `embed` (the target's `save`), `launch` (`--export-save`, once),
+  `panes::export::a_clip_of_the_host_s_says_save`.
+
 ## Updating from Concat
 
 How the fork takes Concat's fixes: merge the release tag into `kitty/embed`

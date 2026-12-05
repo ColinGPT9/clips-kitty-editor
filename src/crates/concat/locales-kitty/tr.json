@@ -107,5 +107,14 @@
   "kitty.phone.underTopBar": "{0} üst çubuğunun altında",
   "kitty.phone.webcam": "Web kamerası",
   "kitty.phone.webcam2": "İkinci web kamerası",
-  "kitty.reframe.automatic": "Automatic framing"
+  "kitty.reframe.automatic": "Automatic framing",
+  "kitty.save.again": "Yeniden kaydet",
+  "kitty.save.cancel": "Kaydetmeyi iptal et",
+  "kitty.save.estimate": "Kaydet · ~",
+  "kitty.save.failed": "Kaydedilemedi: {0}",
+  "kitty.save.nothing": "Kaydedilecek bir şey yok",
+  "kitty.save.save": "Kaydet",
+  "kitty.save.saved": "Kaydedildi",
+  "kitty.save.savedSize": "Kaydedildi · {0}",
+  "kitty.save.saving": "Kaydediliyor · {0}"
 }

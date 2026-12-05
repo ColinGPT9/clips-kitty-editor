@@ -107,5 +107,14 @@
   "kitty.phone.underTopBar": "{0}の上部バーの下",
   "kitty.phone.webcam": "Webカメラ",
   "kitty.phone.webcam2": "2台目のWebカメラ",
-  "kitty.reframe.automatic": "Automatic framing"
+  "kitty.reframe.automatic": "Automatic framing",
+  "kitty.save.again": "もう一度保存",
+  "kitty.save.cancel": "保存をキャンセル",
+  "kitty.save.estimate": "保存 · 約",
+  "kitty.save.failed": "保存に失敗しました: {0}",
+  "kitty.save.nothing": "保存するものがありません",
+  "kitty.save.save": "保存",
+  "kitty.save.saved": "保存しました",
+  "kitty.save.savedSize": "保存しました · {0}",
+  "kitty.save.saving": "保存中 · {0}"
 }

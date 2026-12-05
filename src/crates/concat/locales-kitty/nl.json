@@ -107,5 +107,14 @@
   "kitty.phone.underTopBar": "Onder de bovenbalk van {0}",
   "kitty.phone.webcam": "Webcam",
   "kitty.phone.webcam2": "Tweede webcam",
-  "kitty.reframe.automatic": "Automatic framing"
+  "kitty.reframe.automatic": "Automatic framing",
+  "kitty.save.again": "Opnieuw opslaan",
+  "kitty.save.cancel": "Opslaan annuleren",
+  "kitty.save.estimate": "Opslaan · ~",
+  "kitty.save.failed": "Opslaan mislukt: {0}",
+  "kitty.save.nothing": "Niets om op te slaan",
+  "kitty.save.save": "Opslaan",
+  "kitty.save.saved": "Opgeslagen",
+  "kitty.save.savedSize": "Opgeslagen · {0}",
+  "kitty.save.saving": "Bezig met opslaan · {0}"
 }

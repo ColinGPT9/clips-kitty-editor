@@ -107,5 +107,14 @@
   "kitty.phone.underTopBar": "تحت الشريط العلوي في {0}",
   "kitty.phone.webcam": "كاميرا الويب",
   "kitty.phone.webcam2": "كاميرا الويب الثانية",
-  "kitty.reframe.automatic": "Automatic framing"
+  "kitty.reframe.automatic": "Automatic framing",
+  "kitty.save.again": "حفظ مجددًا",
+  "kitty.save.cancel": "إلغاء الحفظ",
+  "kitty.save.estimate": "حفظ · ~",
+  "kitty.save.failed": "فشل الحفظ: {0}",
+  "kitty.save.nothing": "لا شيء للحفظ",
+  "kitty.save.save": "حفظ",
+  "kitty.save.saved": "تم الحفظ",
+  "kitty.save.savedSize": "تم الحفظ · {0}",
+  "kitty.save.saving": "جارٍ الحفظ · {0}"
 }

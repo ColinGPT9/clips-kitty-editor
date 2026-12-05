@@ -107,5 +107,14 @@
   "kitty.phone.underTopBar": "{0} üst panelinin altında",
   "kitty.phone.webcam": "Veb-kamera",
   "kitty.phone.webcam2": "İkinci veb-kamera",
-  "kitty.reframe.automatic": "Automatic framing"
+  "kitty.reframe.automatic": "Automatic framing",
+  "kitty.save.again": "Yenidən saxla",
+  "kitty.save.cancel": "Saxlamağı ləğv et",
+  "kitty.save.estimate": "Saxla · ~",
+  "kitty.save.failed": "Saxlamaq alınmadı: {0}",
+  "kitty.save.nothing": "Saxlanılacaq heç nə yoxdur",
+  "kitty.save.save": "Saxla",
+  "kitty.save.saved": "Saxlanıldı",
+  "kitty.save.savedSize": "Saxlanıldı · {0}",
+  "kitty.save.saving": "Saxlanılır · {0}"
 }

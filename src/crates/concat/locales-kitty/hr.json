@@ -107,5 +107,14 @@
   "kitty.phone.underTopBar": "Ispod gornje trake aplikacije {0}",
   "kitty.phone.webcam": "Web-kamera",
   "kitty.phone.webcam2": "Druga web-kamera",
-  "kitty.reframe.automatic": "Automatic framing"
+  "kitty.reframe.automatic": "Automatic framing",
+  "kitty.save.again": "Spremi ponovno",
+  "kitty.save.cancel": "Prekini spremanje",
+  "kitty.save.estimate": "Spremi · ~",
+  "kitty.save.failed": "Spremanje nije uspjelo: {0}",
+  "kitty.save.nothing": "Ništa za spremanje",
+  "kitty.save.save": "Spremi",
+  "kitty.save.saved": "Spremljeno",
+  "kitty.save.savedSize": "Spremljeno · {0}",
+  "kitty.save.saving": "Spremanje · {0}"
 }

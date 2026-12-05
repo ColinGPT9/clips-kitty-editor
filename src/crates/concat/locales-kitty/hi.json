@@ -107,5 +107,14 @@
   "kitty.phone.underTopBar": "{0} की ऊपरी पट्टी के नीचे",
   "kitty.phone.webcam": "वेबकैम",
   "kitty.phone.webcam2": "दूसरा वेबकैम",
-  "kitty.reframe.automatic": "Automatic framing"
+  "kitty.reframe.automatic": "Automatic framing",
+  "kitty.save.again": "फिर से सेव करें",
+  "kitty.save.cancel": "सेव करना रद्द करें",
+  "kitty.save.estimate": "सेव करें · ~",
+  "kitty.save.failed": "सेव नहीं हो सका: {0}",
+  "kitty.save.nothing": "सेव करने के लिए कुछ नहीं",
+  "kitty.save.save": "सेव करें",
+  "kitty.save.saved": "सेव हो गया",
+  "kitty.save.savedSize": "सेव हो गया · {0}",
+  "kitty.save.saving": "सेव हो रहा है · {0}"
 }

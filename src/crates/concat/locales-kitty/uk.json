@@ -107,5 +107,14 @@
   "kitty.phone.underTopBar": "Під верхньою панеллю {0}",
   "kitty.phone.webcam": "Вебкамера",
   "kitty.phone.webcam2": "Друга вебкамера",
-  "kitty.reframe.automatic": "Automatic framing"
+  "kitty.reframe.automatic": "Automatic framing",
+  "kitty.save.again": "Зберегти ще раз",
+  "kitty.save.cancel": "Скасувати збереження",
+  "kitty.save.estimate": "Зберегти · ~",
+  "kitty.save.failed": "Не вдалося зберегти: {0}",
+  "kitty.save.nothing": "Нічого зберігати",
+  "kitty.save.save": "Зберегти",
+  "kitty.save.saved": "Збережено",
+  "kitty.save.savedSize": "Збережено · {0}",
+  "kitty.save.saving": "Збереження · {0}"
 }

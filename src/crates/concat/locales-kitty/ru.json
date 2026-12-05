@@ -107,5 +107,14 @@
   "kitty.phone.underTopBar": "Под верхней панелью {0}",
   "kitty.phone.webcam": "Веб-камера",
   "kitty.phone.webcam2": "Вторая веб-камера",
-  "kitty.reframe.automatic": "Automatic framing"
+  "kitty.reframe.automatic": "Automatic framing",
+  "kitty.save.again": "Сохранить ещё раз",
+  "kitty.save.cancel": "Отменить сохранение",
+  "kitty.save.estimate": "Сохранить · ~",
+  "kitty.save.failed": "Не удалось сохранить: {0}",
+  "kitty.save.nothing": "Нечего сохранять",
+  "kitty.save.save": "Сохранить",
+  "kitty.save.saved": "Сохранено",
+  "kitty.save.savedSize": "Сохранено · {0}",
+  "kitty.save.saving": "Сохранение · {0}"
 }

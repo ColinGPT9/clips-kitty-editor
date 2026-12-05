@@ -33,6 +33,9 @@ export struct ExportData {
     /// With a fixed folder: the host's line saying where the file goes
     /// ("Replaces this clip in the Library"); shown read-only.
     destination: string,
+    /// Clips Kitty: the file saves the edits into the host's own clip, so
+    /// the sheet says Save, not Export (PATCHES.md, section 20).
+    save: bool,
     /// the file name, without folder or extension
     name: string,
     /// the whole path, already shortened for display by whoever owns it
@@ -492,7 +495,7 @@ component ExportFooter inherits VerticalLayout {
         spacing: 8px;
 
         Text {
-            text: root.data.stage;
+            text: root.data.save ? I18n.t1("kitty.save.saving", root.data.stage) : root.data.stage;
             color: Theme.fg;
             font-size: Theme.fs;
             vertical-alignment: center;
@@ -521,7 +524,7 @@ component ExportFooter inherits VerticalLayout {
     if root.running: HorizontalLayout {
         alignment: start;
         Button {
-            label: I18n.t("export.cancelExport");
+            label: root.data.save ? I18n.t("kitty.save.cancel") : I18n.t("export.cancelExport");
             glyph: Glyph.close;
             ghost: true;
             clicked => { root.cancel(); }
@@ -540,7 +543,10 @@ component ExportFooter inherits VerticalLayout {
         Text {
             // The written file's own size; a file that could not be read
             // has none to say, and the sheet says only that it finished.
-            text: root.data.done-size == "" ? I18n.t("export.exportFinished")
+            text: root.data.save
+                ? (root.data.done-size == "" ? I18n.t("kitty.save.saved")
+                    : I18n.t1("kitty.save.savedSize", "\{root.data.done-size}"))
+                : root.data.done-size == "" ? I18n.t("export.exportFinished")
                 : I18n.t1("export.exported", "\{root.data.done-size}");
             color: Theme.green;
             font-size: Theme.fs;
@@ -559,7 +565,7 @@ component ExportFooter inherits VerticalLayout {
             clicked => { root.reveal(); }
         }
         Button {
-            label: I18n.t("export.exportAgain");
+            label: root.data.save ? I18n.t("kitty.save.again") : I18n.t("export.exportAgain");
             ghost: true;
             clicked => { root.again(); }
         }
@@ -574,8 +580,10 @@ component ExportFooter inherits VerticalLayout {
             large: true;
             min-width: root.narrow ? 0px : 320px;
             glyph: Glyph.export;
-            label: root.data.empty ? I18n.t("export.nothingToExport")
-                : I18n.t("export.exportEstimate") + root.data.size-chosen;
+            label: root.data.empty
+                ? (root.data.save ? I18n.t("kitty.save.nothing") : I18n.t("export.nothingToExport"))
+                : (root.data.save ? I18n.t("kitty.save.estimate") : I18n.t("export.exportEstimate"))
+                    + root.data.size-chosen;
             enabled: !root.data.empty && root.data.name != "";
             clicked => { root.begin(); }
         }
@@ -726,7 +734,7 @@ export component ExportDialog inherits Rectangle {
                     }
 
                     Text {
-                        text: I18n.t("common.export");
+                        text: root.data.save ? I18n.t("kitty.save.save") : I18n.t("common.export");
                         color: Theme.fg;
                         font-size: Theme.fs-lg;
                         font-weight: Theme.weight-title;

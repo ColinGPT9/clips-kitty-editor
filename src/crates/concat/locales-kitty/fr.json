@@ -107,5 +107,14 @@
   "kitty.phone.underTopBar": "Sous la barre du haut de {0}",
   "kitty.phone.webcam": "Webcam",
   "kitty.phone.webcam2": "Deuxième webcam",
-  "kitty.reframe.automatic": "Automatic framing"
+  "kitty.reframe.automatic": "Automatic framing",
+  "kitty.save.again": "Enregistrer à nouveau",
+  "kitty.save.cancel": "Annuler l'enregistrement",
+  "kitty.save.estimate": "Enregistrer · ~",
+  "kitty.save.failed": "L'enregistrement a échoué : {0}",
+  "kitty.save.nothing": "Rien à enregistrer",
+  "kitty.save.save": "Enregistrer",
+  "kitty.save.saved": "Enregistré",
+  "kitty.save.savedSize": "Enregistré · {0}",
+  "kitty.save.saving": "Enregistrement · {0}"
 }

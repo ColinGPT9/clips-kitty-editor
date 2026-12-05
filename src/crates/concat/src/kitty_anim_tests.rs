@@ -1060,6 +1060,52 @@ fn the_library_shows_the_tab_only_while_offered() {
     }
 }
 
+/// Tab reaches every control below the fold, and Slint scrolls it into
+/// view: nothing between a focus stop and the page's Flickable clips
+/// (Slint lets Tab past only a Flickable's clip; PATCHES.md, section 19c).
+#[test]
+fn nothing_between_a_control_and_the_page_scroll_clips() {
+    let controls = ui("dialogs/kitty-anim-controls.slint");
+    assert!(!controls.contains("clip:"), "the page's own controls clip nothing");
+    let page = ui("dialogs/kitty-animations.slint");
+    let form = &page[page
+        .find("export component KittyAnimationsForm")
+        .expect("the form")
+        ..page
+            .find("export component KittyAnimationsFooter")
+            .expect("the foot")];
+    for clipping in ["DialogSection", "Field {", "ColourField", "SearchField"] {
+        assert!(!form.contains(clipping), "{clipping} clips its controls");
+    }
+    for own in [
+        "KittyAnimSection {",
+        "KittyAnimSearch {",
+        "KittyAnimInput {",
+        "KittyAnimColour {",
+    ] {
+        assert!(form.contains(own), "{own}");
+    }
+    // The one clip on the form is the preview picture's, and it holds no
+    // control: Play sits under it.
+    assert_eq!(form.matches("clip: true").count(), 1);
+    let preview = &form[form.find("clip: true").unwrap()..];
+    let preview = &preview[..preview
+        .find("if root.data.frames.length > 1: HorizontalLayout")
+        .expect("Play")];
+    assert!(!preview.contains("KittyAction"));
+    // The buttons and the switch clip nothing either.
+    let langs = ui("dialogs/kitty-languages.slint");
+    for name in [
+        "export component KittyAction",
+        "export component KittySwitch",
+    ] {
+        let rest = &langs[langs.find(name).expect(name) + name.len()..];
+        let end = rest.find("\ncomponent ").unwrap_or(rest.len());
+        let end = end.min(rest.find("\nexport component ").unwrap_or(rest.len()));
+        assert!(!rest[..end].contains("clip:"), "{name} clips");
+    }
+}
+
 #[test]
 fn every_word_on_the_page_is_a_kitty_line() {
     let page = ui("dialogs/kitty-animations.slint");

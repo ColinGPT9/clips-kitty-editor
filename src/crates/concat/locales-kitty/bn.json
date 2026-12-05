@@ -107,5 +107,14 @@
   "kitty.phone.underTopBar": "{0}-এর ওপরের বারের নিচে",
   "kitty.phone.webcam": "ওয়েবক্যাম",
   "kitty.phone.webcam2": "দ্বিতীয় ওয়েবক্যাম",
-  "kitty.reframe.automatic": "Automatic framing"
+  "kitty.reframe.automatic": "Automatic framing",
+  "kitty.save.again": "আবার সেভ করুন",
+  "kitty.save.cancel": "সেভ বাতিল করুন",
+  "kitty.save.estimate": "সেভ · ~",
+  "kitty.save.failed": "সেভ ব্যর্থ হয়েছে: {0}",
+  "kitty.save.nothing": "সেভ করার কিছু নেই",
+  "kitty.save.save": "সেভ",
+  "kitty.save.saved": "সেভ হয়েছে",
+  "kitty.save.savedSize": "সেভ হয়েছে · {0}",
+  "kitty.save.saving": "সেভ হচ্ছে · {0}"
 }

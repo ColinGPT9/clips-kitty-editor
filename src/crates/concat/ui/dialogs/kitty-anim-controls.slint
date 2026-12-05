@@ -1,0 +1,414 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Clips Kitty contributors
+
+import { Theme } from "../theme/theme.slint";
+import { Fmt, Focus } from "../util.slint";
+import { Glyph, Icon } from "../icons.slint";
+import { ColorPicker } from "../primitives/color-picker.slint";
+
+// Clips Kitty: the Animations page's own section, text field, colour field
+// and search field (PATCHES.md, section 19c). They look like Concat's
+// DialogSection, Field, ColourField and SearchField, with one difference:
+// nothing between a focus stop and the page's Flickable clips.
+//
+// Why. Slint 1.18's Tab walk lets an item below the fold take focus only
+// when the first clipping element that hides it is a Flickable
+// (`ItemRc::is_visible_or_clipped_by_flickable`), and then scrolls it into
+// view. Concat's DialogSection clips its body (to fold it), and its Field,
+// ColourField and SearchField clip the text strip, so every control below
+// the fold was skipped and focus fell out of the page. Here a text strip is
+// a Flickable that never scrolls (its content is its own size, so the wheel
+// passes on and presses reach the text), and the section does not fold.
+
+/// A titled group of the page, as Concat's DialogSection draws a
+/// non-folding one.
+export component KittyAnimSection inherits VerticalLayout {
+    in property <string> title;
+    /// No hairline above: the first group of the page.
+    in property <bool> first;
+
+    if !root.first: Rectangle {
+        height: 1px;
+        background: Theme.line;
+    }
+
+    Rectangle {
+        height: 30px;
+
+        HorizontalLayout {
+            padding-left: 14px;
+            padding-right: 14px;
+
+            Text {
+                text: root.title;
+                color: Theme.fg;
+                font-size: Theme.fs-lg;
+                font-weight: Theme.weight-title;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+    }
+
+    VerticalLayout {
+        padding: 14px;
+        padding-top: 4px;
+        spacing: 6px;
+        @children
+    }
+}
+
+/// A one-line text field (Concat's Field: the draft held apart from the
+/// value, the strip that slides to keep the caret in view, the max length).
+export component KittyAnimInput inherits Rectangle {
+    in property <string> value;
+    in property <bool> technical;
+    in property <int> max-length;
+    /// What a screen reader calls it: the words over it.
+    in property <string> label;
+
+    callback edited(text: string);
+
+    min-height: 28px;
+    max-height: 28px;
+    horizontal-stretch: 1;
+    border-radius: Theme.r;
+    background: input.has-focus ? Theme.field
+        : touch.has-hover ? Theme.field-hover
+        : Theme.field;
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.accent : Colors.transparent;
+
+    animate background, border-color { duration: 100ms; easing: cubic-bezier(0.4, 0, 0.2, 1); }
+
+    property <string> draft;
+    property <string> kept;
+    function seed() {
+        root.draft = root.value;
+        root.kept = root.value;
+    }
+    init => { root.seed(); }
+    changed value => {
+        if (!input.has-focus) {
+            root.seed();
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: MouseCursor.text;
+        clicked => { input.focus(); }
+    }
+
+    // The strip the text shows through: a Flickable that never scrolls,
+    // not a clipping Rectangle (see the top of this file).
+    Flickable {
+        x: 10px;
+        y: 0;
+        width: parent.width - 20px;
+        height: parent.height;
+        viewport-width: self.width;
+        viewport-height: self.height;
+        interactive: false;
+
+        input := TextInput {
+            property <length> scroll;
+            x: min(0px, max(parent.width - self.width - self.text-cursor-width, self.scroll));
+            y: (parent.height - self.height) / 2;
+            width: max(parent.width - self.text-cursor-width, self.preferred-width);
+            height: self.preferred-height;
+            text <=> root.draft;
+            color: Theme.fg;
+            font-family: root.technical ? Theme.font-technical : Theme.font;
+            font-size: Theme.fs;
+            single-line: true;
+            selection-background-color: Theme.accent;
+            selection-foreground-color: Theme.on-accent;
+            accessible-label: root.label;
+
+            cursor-position-changed(caret) => {
+                if caret.x + self.scroll < 0px {
+                    self.scroll = -caret.x;
+                } else if caret.x + self.scroll > parent.width - self.text-cursor-width {
+                    self.scroll = parent.width - caret.x - self.text-cursor-width;
+                }
+            }
+
+            edited => {
+                if (root.max-length > 0 && self.text.character-count > root.max-length) {
+                    root.draft = root.kept;
+                } else {
+                    root.kept = self.text;
+                    root.edited(self.text);
+                }
+            }
+        }
+    }
+}
+
+/// A colour: the six hex digits, typed, and the swatch that opens Concat's
+/// picker (Concat's ColourField with no alpha, found colour or eyedropper).
+/// Its words sit over it, as the page's other settings' do, so a narrow
+/// panel never pushes the field or the swatch off its edge.
+export component KittyAnimColour inherits HorizontalLayout {
+    in property <color> value;
+    /// What a screen reader calls it: the words over it.
+    in property <string> label;
+
+    callback changed(value: color);
+
+    property <string> draft;
+    function seed() {
+        root.draft = Fmt.hex-digits(root.value);
+    }
+    function adopt() {
+        root.changed(Fmt.color-of("#" + root.draft, root.value).with-alpha(1));
+        root.seed();
+    }
+
+    init => { root.seed(); }
+    changed value => {
+        if (!input.has-focus) {
+            root.seed();
+        }
+    }
+
+    alignment: start;
+    spacing: 8px;
+    min-height: Theme.h;
+
+    VerticalLayout {
+        alignment: center;
+
+        Rectangle {
+            width: 86px;
+            height: 24px;
+            border-radius: Theme.r-sm;
+            background: input.has-focus || hover.has-hover ? Theme.field-hover : Theme.field;
+            border-width: 1px;
+            border-color: input.has-focus ? Theme.accent : Colors.transparent;
+
+            animate background, border-color { duration: 100ms; easing: cubic-bezier(0.4, 0, 0.2, 1); }
+
+            HorizontalLayout {
+                // The hash, in a quiet well on the left, rounded like the
+                // field's own left corners (nothing clips it to them).
+                Rectangle {
+                    width: 20px;
+                    border-top-left-radius: Theme.r-sm;
+                    border-bottom-left-radius: Theme.r-sm;
+                    background: Theme.well;
+
+                    Rectangle {
+                        x: parent.width - 1px;
+                        width: 1px;
+                        background: Theme.line;
+                    }
+                    TouchArea {
+                        mouse-cursor: MouseCursor.text;
+                        clicked => { input.focus(); }
+                    }
+                    Text {
+                        width: parent.width;
+                        height: parent.height;
+                        text: "#";
+                        color: Theme.fg-dim;
+                        font-family: Theme.font-technical;
+                        font-size: Theme.fs-sm;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+
+                Rectangle {
+                    horizontal-stretch: 1;
+
+                    hover := TouchArea {
+                        mouse-cursor: MouseCursor.text;
+                        clicked => { input.focus(); }
+                    }
+
+                    Flickable {
+                        x: 8px;
+                        y: 0;
+                        width: parent.width - 16px;
+                        height: parent.height;
+                        viewport-width: self.width;
+                        viewport-height: self.height;
+                        interactive: false;
+
+                        input := TextInput {
+                            x: 0;
+                            y: (parent.height - self.height) / 2;
+                            width: parent.width;
+                            height: self.preferred-height;
+                            text <=> root.draft;
+                            color: Theme.fg;
+                            font-family: Theme.font-technical;
+                            font-size: Theme.fs;
+                            single-line: true;
+                            selection-background-color: Theme.accent;
+                            selection-foreground-color: Theme.on-accent;
+                            accessible-label: root.label;
+
+                            accepted => { root.adopt(); }
+                            changed has-focus => {
+                                if (!self.has-focus) {
+                                    root.adopt();
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // The swatch, and the press that opens the picker.
+    VerticalLayout {
+        alignment: center;
+
+        swatch := Rectangle {
+            width: 24px;
+            height: 24px;
+            border-radius: Theme.r-sm;
+            border-width: 1px;
+            border-color: touch.has-hover ? Theme.line-strong : Theme.line;
+
+            Rectangle {
+                x: 1px;
+                y: 1px;
+                width: parent.width - 2px;
+                height: parent.height - 2px;
+                border-radius: Theme.r-sm - 1px;
+                background: root.value;
+            }
+
+            touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { popup.show(); }
+            }
+
+            popup := PopupWindow {
+                x: swatch.width - 236px;
+                y: swatch.height + 4px;
+                width: 236px;
+                close-policy: close-on-click-outside;
+
+                Rectangle {
+                    background: Theme.raised;
+                    border-width: 1px;
+                    border-color: Theme.line-strong;
+                    border-radius: Theme.r;
+
+                    ColorPicker {
+                        value: root.value;
+                        alpha: false;
+                        changed(next) => { root.changed(next); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The search box (Concat's SearchField: the magnifier, the words, the
+/// cross that clears them; Enter and Esc let the keyboard go).
+export component KittyAnimSearch inherits Rectangle {
+    in-out property <string> text;
+    in property <string> placeholder;
+
+    callback edited(text: string);
+
+    forward-focus: input;
+    height: Theme.h + 4px;
+    border-radius: Theme.r;
+    background: input.has-focus || hover.has-hover ? Theme.field : Theme.raised;
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.accent : Colors.transparent;
+
+    animate background, border-color { duration: 120ms; easing: cubic-bezier(0.4, 0, 0.2, 1); }
+
+    hover := TouchArea {
+        mouse-cursor: MouseCursor.text;
+        clicked => { input.focus(); }
+    }
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 6px;
+        spacing: 8px;
+
+        VerticalLayout {
+            alignment: center;
+            Icon {
+                glyph: Glyph.search;
+                size: 13px;
+                tint: input.has-focus ? Theme.fg : Theme.fg-dim;
+            }
+        }
+
+        Flickable {
+            horizontal-stretch: 1;
+            viewport-width: self.width;
+            viewport-height: self.height;
+            interactive: false;
+
+            input := TextInput {
+                x: 0;
+                y: (parent.height - self.height) / 2;
+                width: parent.width;
+                height: self.preferred-height;
+                color: Theme.fg;
+                font-size: Theme.fs;
+                single-line: true;
+                text <=> root.text;
+                accessible-label: root.placeholder;
+                edited => { root.edited(self.text); }
+                accepted => { Focus.release(); }
+                key-pressed(event) => {
+                    if (event.text == Key.Escape) {
+                        Focus.release();
+                        return EventResult.accept;
+                    }
+                    return EventResult.reject;
+                }
+            }
+
+            if root.text == "" && !input.has-focus: Text {
+                x: 0;
+                y: (parent.height - self.height) / 2;
+                width: parent.width;
+                text: root.placeholder;
+                color: Theme.fg-dim;
+                font-size: Theme.fs;
+                overflow: elide;
+            }
+        }
+
+        if root.text != "": VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 18px;
+                height: 18px;
+                border-radius: Theme.r-xs;
+                background: clear-touch.has-hover ? Theme.field-hover : Colors.transparent;
+
+                Icon {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    glyph: Glyph.close;
+                    size: 10px;
+                    tint: Theme.fg-muted;
+                }
+
+                clear-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        root.text = "";
+                        root.edited("");
+                    }
+                }
+            }
+        }
+    }
+}

@@ -272,7 +272,7 @@ mod tests {
         let cap = animation_end_cap(&anim, &[media("a", None)], &clips).unwrap();
         assert!((cap - 21.52).abs() < 1e-4);
         // No program and no file length: nothing changes.
-        assert_eq!(animation_end_cap(&anim, &[], &[anim.clone()]), None);
+        assert_eq!(animation_end_cap(&anim, &[], std::slice::from_ref(&anim)), None);
     }
 
     #[test]

@@ -107,5 +107,14 @@
   "kitty.phone.underTopBar": "{0} کی اوپری پٹی کے نیچے",
   "kitty.phone.webcam": "ویب کیم",
   "kitty.phone.webcam2": "دوسرا ویب کیم",
-  "kitty.reframe.automatic": "Automatic framing"
+  "kitty.reframe.automatic": "Automatic framing",
+  "kitty.save.again": "دوبارہ محفوظ کریں",
+  "kitty.save.cancel": "محفوظ کرنا منسوخ کریں",
+  "kitty.save.estimate": "محفوظ کریں · ~",
+  "kitty.save.failed": "محفوظ نہیں ہو سکا: {0}",
+  "kitty.save.nothing": "محفوظ کرنے کے لیے کچھ نہیں",
+  "kitty.save.save": "محفوظ کریں",
+  "kitty.save.saved": "محفوظ ہو گیا",
+  "kitty.save.savedSize": "محفوظ ہو گیا · {0}",
+  "kitty.save.saving": "محفوظ ہو رہا ہے · {0}"
 }

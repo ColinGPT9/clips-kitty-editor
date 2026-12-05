@@ -107,5 +107,14 @@
   "kitty.phone.underTopBar": "Di bawah bilah atas {0}",
   "kitty.phone.webcam": "Webcam",
   "kitty.phone.webcam2": "Webcam kedua",
-  "kitty.reframe.automatic": "Automatic framing"
+  "kitty.reframe.automatic": "Automatic framing",
+  "kitty.save.again": "Simpan lagi",
+  "kitty.save.cancel": "Batalkan penyimpanan",
+  "kitty.save.estimate": "Simpan · ~",
+  "kitty.save.failed": "Gagal menyimpan: {0}",
+  "kitty.save.nothing": "Tidak ada yang bisa disimpan",
+  "kitty.save.save": "Simpan",
+  "kitty.save.saved": "Tersimpan",
+  "kitty.save.savedSize": "Tersimpan · {0}",
+  "kitty.save.saving": "Menyimpan · {0}"
 }

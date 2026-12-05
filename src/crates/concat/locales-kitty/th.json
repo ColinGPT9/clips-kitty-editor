@@ -107,5 +107,14 @@
   "kitty.phone.underTopBar": "อยู่ใต้แถบด้านบนของ {0}",
   "kitty.phone.webcam": "เว็บแคม",
   "kitty.phone.webcam2": "เว็บแคมตัวที่สอง",
-  "kitty.reframe.automatic": "Automatic framing"
+  "kitty.reframe.automatic": "Automatic framing",
+  "kitty.save.again": "บันทึกอีกครั้ง",
+  "kitty.save.cancel": "ยกเลิกการบันทึก",
+  "kitty.save.estimate": "บันทึก · ~",
+  "kitty.save.failed": "บันทึกไม่สำเร็จ: {0}",
+  "kitty.save.nothing": "ไม่มีอะไรให้บันทึก",
+  "kitty.save.save": "บันทึก",
+  "kitty.save.saved": "บันทึกแล้ว",
+  "kitty.save.savedSize": "บันทึกแล้ว · {0}",
+  "kitty.save.saving": "กำลังบันทึก · {0}"
 }

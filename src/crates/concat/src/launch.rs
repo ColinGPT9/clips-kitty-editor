@@ -6,7 +6,7 @@
 use std::ffi::OsString;
 use std::path::PathBuf;
 
-const USAGE: &str = "usage: clips-kitty-editor [--project <PROJECT_DIRECTORY> | --embed <HWND> [--bounds <X,Y,W,H>] [--api <ADDRESS>] [--project <PROJECT_DIRECTORY>] [--export-dir <DIRECTORY>] [--export-name <NAME>] [--export-note <TEXT>] [--hidden] | --software | --mcp [auto|window|headless] | --schema | --version | --smoke | --smoke-export <CLIP> | --whisper-cpu]";
+const USAGE: &str = "usage: clips-kitty-editor [--project <PROJECT_DIRECTORY> | --embed <HWND> [--bounds <X,Y,W,H>] [--api <ADDRESS>] [--project <PROJECT_DIRECTORY>] [--export-dir <DIRECTORY>] [--export-name <NAME>] [--export-note <TEXT>] [--export-save] [--hidden] | --software | --mcp [auto|window|headless] | --schema | --version | --smoke | --smoke-export <CLIP> | --whisper-cpu]";
 
 /// What one run of the binary was asked to do.
 #[derive(Debug, PartialEq, Eq)]
@@ -110,8 +110,9 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Launch, String>
 }
 
 /// What follows `--embed`: the window, then `--bounds`, `--api`,
-/// `--project`, `--export-dir`, `--export-name`, `--export-note` and `--hidden` in any
-/// order, each at most once. `--hidden` takes no value.
+/// `--project`, `--export-dir`, `--export-name`, `--export-note`,
+/// `--export-save` and `--hidden` in any order, each at most once.
+/// `--hidden` and `--export-save` take no value.
 fn parse_embedded(mut args: impl Iterator<Item = OsString>) -> Result<Launch, String> {
     let parent = args
         .next()
@@ -126,6 +127,7 @@ fn parse_embedded(mut args: impl Iterator<Item = OsString>) -> Result<Launch, St
         export_dir: None,
         export_name: None,
         export_note: None,
+        export_save: false,
         hidden: false,
     };
     let mut project = None;
@@ -135,6 +137,15 @@ fn parse_embedded(mut args: impl Iterator<Item = OsString>) -> Result<Launch, St
                 return Err(USAGE.into());
             }
             embed.hidden = true;
+            continue;
+        }
+        // Clips Kitty: the file saves into the host's clip; the sheet says
+        // Save (PATCHES.md, section 20).
+        if option == "--export-save" {
+            if embed.export_save {
+                return Err(USAGE.into());
+            }
+            embed.export_save = true;
             continue;
         }
         let value = args
@@ -279,6 +290,7 @@ mod tests {
                     export_dir: None,
                     export_name: None,
                     export_note: None,
+                    export_save: false,
                     hidden: false
                 }
             }
@@ -309,6 +321,7 @@ mod tests {
                     export_dir: None,
                     export_name: None,
                     export_note: None,
+                    export_save: false,
                     hidden: false
                 }
             }
@@ -337,6 +350,7 @@ mod tests {
                     export_dir: Some(PathBuf::from("clips/one/out")),
                     export_name: Some("My clip".to_owned()),
                     export_note: None,
+                    export_save: false,
                     hidden: true
                 }
             }
@@ -345,6 +359,17 @@ mod tests {
             parse_strs(&["--embed", "12", "--bounds", "0,0,10,10", "--hidden"]),
             Ok(Launch::Embedded {
                 embed: Embed { hidden: true, .. },
+                ..
+            })
+        ));
+        // Clips Kitty: a clip of the host's says Save.
+        assert!(matches!(
+            parse_strs(&["--embed", "12", "--export-save", "--export-dir", "out"]),
+            Ok(Launch::Embedded {
+                embed: Embed {
+                    export_save: true,
+                    ..
+                },
                 ..
             })
         ));
@@ -359,6 +384,7 @@ mod tests {
             vec!["--embed", "12", "--smoke"],
             vec!["--project", "a", "--embed", "12"],
             vec!["--embed", "12", "--hidden", "--hidden"],
+            vec!["--embed", "12", "--export-save", "--export-save"],
             vec!["--embed", "12", "--export-dir"],
             vec!["--embed", "12", "--export-dir", "a", "--export-dir", "b"],
             vec!["--embed", "12", "--export-name", "a", "--export-name", "b"],

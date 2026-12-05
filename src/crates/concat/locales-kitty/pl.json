@@ -107,5 +107,14 @@
   "kitty.phone.underTopBar": "Pod górnym paskiem {0}",
   "kitty.phone.webcam": "Kamera",
   "kitty.phone.webcam2": "Druga kamera",
-  "kitty.reframe.automatic": "Automatic framing"
+  "kitty.reframe.automatic": "Automatic framing",
+  "kitty.save.again": "Zapisz ponownie",
+  "kitty.save.cancel": "Anuluj zapisywanie",
+  "kitty.save.estimate": "Zapisz · ~",
+  "kitty.save.failed": "Nie udało się zapisać: {0}",
+  "kitty.save.nothing": "Nic do zapisania",
+  "kitty.save.save": "Zapisz",
+  "kitty.save.saved": "Zapisano",
+  "kitty.save.savedSize": "Zapisano · {0}",
+  "kitty.save.saving": "Zapisywanie · {0}"
 }

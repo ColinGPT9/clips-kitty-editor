@@ -107,5 +107,14 @@
   "kitty.phone.underTopBar": "Bajo la barra superior de {0}",
   "kitty.phone.webcam": "Webcam",
   "kitty.phone.webcam2": "Segunda webcam",
-  "kitty.reframe.automatic": "Automatic framing"
+  "kitty.reframe.automatic": "Automatic framing",
+  "kitty.save.again": "Guardar de nuevo",
+  "kitty.save.cancel": "Cancelar el guardado",
+  "kitty.save.estimate": "Guardar · ~",
+  "kitty.save.failed": "No se pudo guardar: {0}",
+  "kitty.save.nothing": "Nada que guardar",
+  "kitty.save.save": "Guardar",
+  "kitty.save.saved": "Guardado",
+  "kitty.save.savedSize": "Guardado · {0}",
+  "kitty.save.saving": "Guardando · {0}"
 }

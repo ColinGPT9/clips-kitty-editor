@@ -107,5 +107,14 @@
   "kitty.phone.underTopBar": "在 {0} 的頂列下",
   "kitty.phone.webcam": "網路攝影機",
   "kitty.phone.webcam2": "第二台網路攝影機",
-  "kitty.reframe.automatic": "Automatic framing"
+  "kitty.reframe.automatic": "Automatic framing",
+  "kitty.save.again": "再次儲存",
+  "kitty.save.cancel": "取消儲存",
+  "kitty.save.estimate": "儲存 · ~",
+  "kitty.save.failed": "儲存失敗：{0}",
+  "kitty.save.nothing": "沒有可儲存的內容",
+  "kitty.save.save": "儲存",
+  "kitty.save.saved": "已儲存",
+  "kitty.save.savedSize": "已儲存 · {0}",
+  "kitty.save.saving": "正在儲存 · {0}"
 }

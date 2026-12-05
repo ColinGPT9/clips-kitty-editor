@@ -107,5 +107,14 @@
   "kitty.phone.underTopBar": "زیر نوار بالای {0}",
   "kitty.phone.webcam": "وب‌کم",
   "kitty.phone.webcam2": "وب‌کم دوم",
-  "kitty.reframe.automatic": "Automatic framing"
+  "kitty.reframe.automatic": "Automatic framing",
+  "kitty.save.again": "ذخیرهٔ دوباره",
+  "kitty.save.cancel": "لغو ذخیره",
+  "kitty.save.estimate": "ذخیره · ~",
+  "kitty.save.failed": "ذخیره ناموفق بود: {0}",
+  "kitty.save.nothing": "چیزی برای ذخیره وجود ندارد",
+  "kitty.save.save": "ذخیره",
+  "kitty.save.saved": "ذخیره شد",
+  "kitty.save.savedSize": "ذخیره شد · {0}",
+  "kitty.save.saving": "در حال ذخیره · {0}"
 }

@@ -107,5 +107,14 @@
   "kitty.phone.underTopBar": "Dưới thanh trên cùng của {0}",
   "kitty.phone.webcam": "Webcam",
   "kitty.phone.webcam2": "Webcam thứ hai",
-  "kitty.reframe.automatic": "Automatic framing"
+  "kitty.reframe.automatic": "Automatic framing",
+  "kitty.save.again": "Lưu lại",
+  "kitty.save.cancel": "Hủy lưu",
+  "kitty.save.estimate": "Lưu · ~",
+  "kitty.save.failed": "Lưu thất bại: {0}",
+  "kitty.save.nothing": "Không có gì để lưu",
+  "kitty.save.save": "Lưu",
+  "kitty.save.saved": "Đã lưu",
+  "kitty.save.savedSize": "Đã lưu · {0}",
+  "kitty.save.saving": "Đang lưu · {0}"
 }

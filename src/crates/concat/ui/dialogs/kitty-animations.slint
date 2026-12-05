@@ -4,11 +4,11 @@
 import { I18n } from "../i18n.slint";
 import { Theme } from "../theme/theme.slint";
 import { Glyph, Icon } from "../icons.slint";
-import { DialogSection, Field, Progress } from "../primitives/modal.slint";
+import { Progress } from "../primitives/modal.slint";
 import { Select } from "../primitives/select.slint";
 import { Tip } from "../primitives/tooltip.slint";
-import { ColourField, SearchField } from "../inspector/controls.slint";
 import { KittyAction, KittySwitch } from "kitty-languages.slint";
+import { KittyAnimColour, KittyAnimInput, KittyAnimSearch, KittyAnimSection } from "kitty-anim-controls.slint";
 
 // Animations by hand (Clips Kitty): the Library's Animations tab. A person
 // picks a ready-made block (HyperFrames' catalog, or Clips Kitty's own with
@@ -303,7 +303,7 @@ export component KittyAnimationsForm inherits VerticalLayout {
         }
     }
 
-    DialogSection {
+    KittyAnimSection {
         first: true;
         title: I18n.t("kitty.anim.tab");
 
@@ -331,7 +331,7 @@ export component KittyAnimationsForm inherits VerticalLayout {
             accessible-label: self.text;
         }
 
-        SearchField {
+        KittyAnimSearch {
             text: root.data.search;
             placeholder: I18n.t("kitty.anim.search");
             edited(text) => { root.search(text); }
@@ -393,7 +393,7 @@ export component KittyAnimationsForm inherits VerticalLayout {
         }
     }
 
-    if root.data.picked: DialogSection {
+    if root.data.picked: KittyAnimSection {
         title: root.data.picked-title;
 
         if root.data.picked-description != "": Text {
@@ -483,17 +483,19 @@ export component KittyAnimationsForm inherits VerticalLayout {
         for field in root.fields: VerticalLayout {
             spacing: 4px;
 
-            if field.kind == 0 || field.kind == 2 || field.kind == 3: KittyAnimLabel {
+            if field.kind == 0 || field.kind == 1 || field.kind == 2 || field.kind == 3: KittyAnimLabel {
                 text: field.label;
                 tip: field.tip;
             }
-            if field.kind == 0: Field {
+            if field.kind == 0: KittyAnimInput {
                 value: field.text;
+                label: field.label;
                 max-length: field.max-length;
                 edited(text) => { root.text-changed(field.id, text); }
             }
-            if field.kind == 2: Field {
+            if field.kind == 2: KittyAnimInput {
                 value: field.text;
+                label: field.label;
                 technical: true;
                 edited(text) => { root.number-changed(field.id, text); }
             }
@@ -502,9 +504,7 @@ export component KittyAnimationsForm inherits VerticalLayout {
                 current: field.option;
                 changed(index) => { root.choice-changed(field.id, index); }
             }
-            if field.kind == 1: ColourField {
-                padding-left: 0px;
-                padding-right: 0px;
+            if field.kind == 1: KittyAnimColour {
                 label: field.label;
                 value: field.colour;
                 changed(value) => { root.colour-changed(field.id, value); }
@@ -542,8 +542,9 @@ export component KittyAnimationsForm inherits VerticalLayout {
         }
         HorizontalLayout {
             spacing: 8px;
-            Field {
+            KittyAnimInput {
                 value: root.data.start;
+                label: I18n.t("kitty.anim.start");
                 technical: true;
                 edited(text) => { root.start-changed(text); }
             }
@@ -557,8 +558,9 @@ export component KittyAnimationsForm inherits VerticalLayout {
             text: I18n.t("kitty.anim.length");
             tip: I18n.t("kitty.anim.lengthTip");
         }
-        Field {
+        KittyAnimInput {
             value: root.data.length;
+            label: I18n.t("kitty.anim.length");
             technical: true;
             edited(text) => { root.length-changed(text); }
         }

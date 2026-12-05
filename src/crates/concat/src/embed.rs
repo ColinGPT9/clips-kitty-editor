@@ -26,7 +26,7 @@
 //! - `host.state`: what the host polls: the project and whether it has
 //!   unsaved changes, a running export, the exports that ended, whether
 //!   the editor is shown, has the keyboard and draws in software;
-//! - `host.open_project {path, exportDir, exportName, destination}`:
+//! - `host.open_project {path, exportDir, exportName, destination, save}`:
 //!   another project, opened as File > Open does (the open one is saved
 //!   and closed first);
 //! - `host.input {events}`: test input, fed straight into the editor's
@@ -40,7 +40,9 @@
 //! `--export-dir` and `--export-name` (or `host.open_project`) say where
 //! the Export sheet writes and what the file is called to begin with; the
 //! sheet then shows no folder row, and `--export-note` (`destination`)
-//! is the line it shows there instead: where the host puts the file. `--hidden` keeps the window unshown
+//! is the line it shows there instead: where the host puts the file.
+//! `--export-save` (`save`) makes the sheet and the top bar say Save, for a
+//! file that saves the edits into the host's own item. `--hidden` keeps the window unshown
 //! until `host.set_visible`. The host's token comes in the environment
 //! (`CONCAT_EMBED_TOKEN`) and is required: none is minted or printed, and
 //! nothing is listed in `automation.json`. Ctrl+F6 in the editor gives the
@@ -111,6 +113,10 @@ pub struct Embed {
     /// The line the Export sheet shows under the name, saying where the
     /// host puts the file (`--export-note`).
     pub export_note: Option<String>,
+    /// Clips Kitty: the file saves the edits into the host's own item (a
+    /// clip in Clips), so the Export sheet and the top bar say Save, not
+    /// Export (`--export-save`; PATCHES.md, section 20).
+    pub export_save: bool,
     /// Not shown until the host asks (`--hidden`).
     pub hidden: bool,
 }
@@ -212,6 +218,7 @@ pub fn set(embed: Embed) -> Result<(), String> {
                 folder.to_string_lossy().into_owned(),
                 embed.export_name.clone(),
                 embed.export_note.clone(),
+                embed.export_save,
             );
         }
         let parent = embed.parent;
@@ -418,6 +425,9 @@ struct ExportTarget {
     /// Where the host puts the finished file, in the host's words; shown
     /// read-only under the name. Empty when the host said nothing.
     note: String,
+    /// Clips Kitty: the file saves into the host's own item, so the sheet
+    /// says Save (see [`export_save`]).
+    save: bool,
 }
 
 /// What the window last said about itself, for `host.state`: written on
@@ -544,12 +554,22 @@ pub fn set_project(path: Option<&Path>) {
     told().given = path.map(|path| path.to_string_lossy().into_owned());
 }
 
-fn set_export_target(dir: String, name: Option<String>, note: Option<String>) {
+fn set_export_target(dir: String, name: Option<String>, note: Option<String>, save: bool) {
     told().target = Some(ExportTarget {
         dir,
         name: name.filter(|name| !name.trim().is_empty()),
         note: note.map(|note| note.trim().to_owned()).unwrap_or_default(),
+        save,
     });
+}
+
+/// Clips Kitty: whether the host said the file saves the edits into its
+/// own item (a clip in Clips: `--export-save`, or `save` in
+/// `host.open_project`). The Export sheet and the top bar then say Save;
+/// a whole video or a file of the person's own keeps Export. False when
+/// the host named no folder.
+pub fn export_save() -> bool {
+    told().target.as_ref().is_some_and(|target| target.save)
 }
 
 /// The line the Export sheet shows where the folder row was: what the
@@ -640,7 +660,7 @@ pub fn fit_sides(node: &mut crate::dock::Dock, width: f32, height: f32) {
     };
     if *columns && usable >= SIDE_MIN + REST_MIN {
         let floor = SIDE_MIN / usable;
-        let (head_side, tail_side) = (side(&**first), side(&**second));
+        let (head_side, tail_side) = (side(first), side(second));
         if head_side && !tail_side && *ratio < floor {
             *ratio = floor;
         } else if tail_side && !head_side && *ratio > 1.0 - floor {
@@ -791,8 +811,9 @@ fn state(
         // (kitty_live.rs, PATCHES.md section 16); "outside" is
         // host.set_outside and host.live_undo (kitty_outside.rs, section 17);
         // "animations" the Animations page and host.animations (kitty_anim.rs,
-        // section 19).
-        "features": ["languages", "live", "outside", "animations"],
+        // section 19); "save" the sheet's Save words (`--export-save` and
+        // host.open_project's `save`, section 20).
+        "features": ["languages", "live", "outside", "animations", "save"],
         "outside": crate::kitty_outside::state(),
         "asks": asks,
         "version": env!("CARGO_PKG_VERSION"),
@@ -854,6 +875,11 @@ fn open_project(params: &serde_json::Value) -> Result<serde_json::Value, String>
     let export_dir = text("exportDir");
     let export_name = text("exportName");
     let destination = text("destination");
+    // Clips Kitty: the sheet says Save for the host's own item.
+    let save = params
+        .get("save")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(false);
     if told().seen.exporting {
         return Err(BUSY.to_owned());
     }
@@ -867,7 +893,7 @@ fn open_project(params: &serde_json::Value) -> Result<serde_json::Value, String>
         let switched = switch_project(studio, &given);
         if switched.is_ok() {
             if let Some(dir) = export_dir {
-                set_export_target(dir, export_name, destination);
+                set_export_target(dir, export_name, destination, save);
             }
             // An Export sheet left open across the switch takes the new
             // folder and name now, not only at its next opening.
@@ -2240,7 +2266,7 @@ mod tests {
         assert_eq!(empty["hostApi"], 3);
         assert_eq!(
             empty["features"],
-            serde_json::json!(["languages", "live", "outside", "animations"])
+            serde_json::json!(["languages", "live", "outside", "animations", "save"])
         );
         assert_eq!(empty["outside"]["on"], false, "AI apps are off until asked");
         assert_eq!(empty["outside"]["reason"], "off");
@@ -2348,18 +2374,24 @@ mod tests {
         // name is handed over once.
         assert_eq!(export_target(), None);
         assert!(!export_fixed());
+        assert!(!export_save());
         set_export_target(
             "out".to_owned(),
             Some("My clip".to_owned()),
             Some(" Replaces this clip ".to_owned()),
+            true,
         );
         assert!(export_fixed());
+        assert!(export_save(), "a clip of the host's says Save");
         assert_eq!(export_note(), "Replaces this clip");
         assert_eq!(
             export_target(),
             Some(("out".to_owned(), Some("My clip".to_owned())))
         );
         assert_eq!(export_target(), Some(("out".to_owned(), None)));
+        // A whole video or a file of the person's own keeps Export.
+        set_export_target("out".to_owned(), None, None, false);
+        assert!(!export_save());
     }
 
     #[test]
