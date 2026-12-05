@@ -515,6 +515,8 @@ on the CPU, a failing export finishes on the CPU: d860099d, 1bb3c376,
 the join (96984be8), keyable width and height (1921b95c), and beats under
 Audio > Sound (off until switched on).
 
+- **README:** README.md is Clips Kitty Editor's own README. Concat's README is kept in docs/CONCAT-README.md as Concat writes it. `.gitattributes` marks README.md `merge=ours`, so a merge from Concat keeps ours: run `git config merge.ours.driver true` in the clone first (the weekly upstream check does). Copy Concat's new README into docs/CONCAT-README.md by hand if you want it current.
+
 ## Findings on "the first pause after launch is dropped"
 
 Tried on build 44399491727 (Electron 31.7.7 host, the "Playback timer" test

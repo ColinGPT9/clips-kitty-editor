@@ -4,3 +4,7 @@
 # Third-party crates carried with a patch (see src/patches/README.md):
 # upstream code, so GitHub's language bar counts Concat's own.
 src/patches/** linguist-vendored
+
+# README.md is Clips Kitty Editor's own; Concat's README lives in docs/CONCAT-README.md.
+# On merges from Concat keep ours (the weekly check enables the 'ours' merge driver).
+README.md merge=ours
