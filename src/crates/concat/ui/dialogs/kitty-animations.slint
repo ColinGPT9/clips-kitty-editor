@@ -248,6 +248,84 @@ component KittyAnimLine inherits Rectangle {
     }
 }
 
+/// One group in the Library's sidebar while the Animations tab is open:
+/// Concat's CategoryRow, drawn the same, with a focus of its own so Tab and
+/// Shift+Tab walk the groups (black-box T1: Shift+Tab skipped them). Space
+/// or Enter opens the group.
+export component KittyAnimGroupRow inherits Rectangle {
+    in property <string> label;
+    in property <int> count;
+    in property <bool> current;
+    in property <int> index;
+    in property <int> total;
+
+    callback clicked();
+
+    property <bool> ring;
+
+    height: 24px;
+    border-radius: Theme.r-sm;
+    background: root.current ? Theme.field-active
+        : touch.has-hover ? Theme.field
+        : Colors.transparent;
+    accessible-role: AccessibleRole.list-item;
+    accessible-label: root.label;
+    accessible-item-selectable: true;
+    accessible-item-selected: root.current;
+    accessible-item-index: root.index;
+    accessible-item-count: root.total;
+    accessible-action-default => { root.clicked(); }
+
+    animate background { duration: 100ms; easing: cubic-bezier(0.4, 0, 0.2, 1); }
+
+    scope := FocusScope {
+        focus-gained(reason) => { root.ring = reason == FocusReason.tab-navigation; }
+        focus-lost(reason) => { root.ring = false; }
+        key-pressed(event) => {
+            if (event.text == " " || event.text == "\n") {
+                root.clicked();
+                return EventResult.accept;
+            }
+            return EventResult.reject;
+        }
+    }
+
+    HorizontalLayout {
+        // Indented past the heading's chevron, as Concat's rows are.
+        padding-left: 18px;
+        padding-right: 6px;
+        spacing: 4px;
+
+        Text {
+            horizontal-stretch: 1;
+            text: root.label;
+            color: root.current ? Theme.fg : Theme.fg-muted;
+            font-size: Theme.fs-sm;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        if root.count > 0: Text {
+            text: root.count;
+            color: Theme.fg-dim;
+            font-family: Theme.font-technical;
+            font-size: Theme.fs-xs;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    if root.ring: Rectangle {
+        border-radius: Theme.r-sm;
+        border-width: 2px;
+        border-color: Theme.accent;
+    }
+}
+
 /// The page itself, on the right of the Library's Animations tab.
 export component KittyAnimationsForm inherits VerticalLayout {
     in property <KittyAnimData> data;
@@ -275,6 +353,19 @@ export component KittyAnimationsForm inherits VerticalLayout {
 
     property <int> frame;
     property <bool> list-ring;
+
+    /// Use playhead's width, read from its words (Concat's Button: the
+    /// words, then 12px each side), and whether the Start row has room
+    /// for it beside a usable field: the section's 14px each side, the
+    /// field's 80px, the 8px between.
+    property <length> playhead-w: playhead-words.preferred-width + 24px;
+    property <bool> start-wraps: root.width - 28px < 80px + 8px + root.playhead-w;
+
+    /// Where the page's last row ends, as laid out: the scroll is sized
+    /// from it as well as from the page's preferred height, so the last
+    /// row ("Until the end", Delete) can always be scrolled to (black-box
+    /// T1: in a narrow panel the preferred height came out short).
+    out property <length> content-bottom: end-mark.y + end-mark.height;
 
     // The selected layer: what it is, and whether it can be changed here.
     if root.data.layer: Rectangle {
@@ -540,6 +631,9 @@ export component KittyAnimationsForm inherits VerticalLayout {
             text: I18n.t("kitty.anim.start");
             tip: I18n.t("kitty.anim.startTip");
         }
+        // The field and Use playhead share a row while both fit; in a
+        // narrow panel the button wraps under the field, so the field keeps
+        // a usable width (black-box T1: it shrank to a sliver).
         HorizontalLayout {
             spacing: 8px;
             KittyAnimInput {
@@ -548,6 +642,14 @@ export component KittyAnimationsForm inherits VerticalLayout {
                 technical: true;
                 edited(text) => { root.start-changed(text); }
             }
+            if !root.start-wraps: KittyAction {
+                ghost: true;
+                label: I18n.t("kitty.anim.usePlayhead");
+                clicked => { root.use-playhead(); }
+            }
+        }
+        if root.start-wraps: HorizontalLayout {
+            alignment: start;
             KittyAction {
                 ghost: true;
                 label: I18n.t("kitty.anim.usePlayhead");
@@ -635,6 +737,24 @@ export component KittyAnimationsForm inherits VerticalLayout {
             enabled: root.data.can-delete;
             tip: I18n.t("kitty.anim.waitTip");
             clicked => { root.delete(); }
+        }
+    }
+
+    // Nothing to see: the mark the scroll reads the page's end from, and
+    // the words Use playhead is measured by (a Text placed by hand is left
+    // out of the layout; see TooltipLayer).
+    end-mark := Rectangle {
+        height: 0px;
+
+        playhead-words := Text {
+            x: 0;
+            y: 0;
+            width: 0px;
+            height: 0px;
+            visible: false;
+            text: I18n.t("kitty.anim.usePlayhead");
+            font-size: Theme.fs;
+            font-weight: Theme.weight-title;
         }
     }
 }

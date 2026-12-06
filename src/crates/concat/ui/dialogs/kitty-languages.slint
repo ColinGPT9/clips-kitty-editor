@@ -6,7 +6,7 @@ import { Theme } from "../theme/theme.slint";
 import { Glyph, Icon } from "../icons.slint";
 import { Button, DialogSection, Progress } from "../primitives/modal.slint";
 import { Select } from "../primitives/select.slint";
-import { Tip } from "../primitives/tooltip.slint";
+import { Tip, Tips } from "../primitives/tooltip.slint";
 import { Check } from "../inspector/controls.slint";
 
 // Other languages (Clips Kitty): the Library's Text & Captions page under
@@ -134,15 +134,36 @@ export component KittyAction inherits Rectangle {
         clicked => { root.clicked(); }
     }
 
+    // The ring Tab draws. On a main button it sits just outside: drawn on
+    // the button's own edge, the accent ring vanished into the accent fill.
     if root.ring: Rectangle {
-        border-radius: Theme.r;
+        x: root.primary ? -3px : 0px;
+        y: root.primary ? -3px : 0px;
+        width: parent.width + (root.primary ? 6px : 0px);
+        height: parent.height + (root.primary ? 6px : 0px);
+        border-radius: Theme.r + (root.primary ? 3px : 0px);
         border-width: 2px;
         border-color: Theme.accent;
     }
 
+    // Why it is off, while it is off: once it is on again, or the reason
+    // changes under the pointer, the bubble follows (a bubble kept from a
+    // make that has ended said "wait" beside a button with nothing to wait
+    // for).
+    property <string> why: root.enabled ? "" : root.tip;
+    changed why => {
+        if (under.has-hover && Tips.shown) {
+            if (self.why == "") {
+                Tips.close();
+            } else {
+                Tips.text = self.why;
+            }
+        }
+    }
+
     Tip {
-        text: root.enabled ? "" : root.tip;
-        active: under.has-hover;
+        text: root.why;
+        active: under.has-hover && root.why != "";
     }
 }
 

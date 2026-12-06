@@ -1390,6 +1390,45 @@ worked, which is what the click-throughs saw.
   Concat's own controls and the mouse are unchanged.
 - Test: `kitty_anim_tests::nothing_between_a_control_and_the_page_scroll_clips`.
 
+### 19d. A narrow panel, the keyboard and tooltips (2026-12-05)
+
+From the black-box run on the release branch (scenario T1, findings F1-F3):
+with the Library panel dragged narrow, Start shrank to a sliver and "Until
+the end" could not be reached; the main button showed no ring; Shift+Tab
+skipped the groups and the Library tabs; a tooltip stayed up after its row
+had scrolled away, and inside the Save window.
+
+- Start wraps (`ui/dialogs/kitty-animations.slint`): Use playhead sits
+  beside the field while the field keeps 80px, and under it otherwise. Its
+  width is read from its words (a hidden Text, Concat's Button sizing), so
+  the switch happens at the right width in every language. Our text field
+  keeps 48px at the least (`kitty-anim-controls.slint`).
+- Every row can be scrolled to: the page's scroll is sized from where its
+  last row really ends (`content-bottom`, a zero-height mark at the end of
+  the form, as laid out) as well as from its preferred height, which came
+  out short in a narrow panel. Under the last row the scroll keeps padding
+  the height of the Add bar, so a field Tab scrolls to never sits against
+  the bar (`ui/workspace/media-pane.slint`).
+- The ring on a main button (`KittyAction`, `ui/dialogs/kitty-languages.slint`,
+  also Make on the Other languages page) is drawn 3px outside it: drawn on
+  its edge, the accent ring vanished into the accent fill.
+- Tab and Shift+Tab walk the groups and the Library tabs while the
+  Animations tab is open. The groups are our own row, `KittyAnimGroupRow`
+  (Concat's `CategoryRow`, drawn the same, with a focus, a ring and
+  Space/Enter). Concat's `LibraryTab` (in `media-pane.slint`) gains a
+  `keyboard` switch, a FocusScope under its press area and the same ring;
+  the strip turns it on only on the Animations tab (`kitty-anim-keys`), so
+  every other page keeps Concat's order. Concat's `CategoryRow` is
+  unchanged.
+- Tooltips: the page closes the bubble when it scrolls (the row under the
+  pointer has moved), `app.slint` closes it when a sheet opens (the Save
+  window covered the row), and `KittyAction` replaces or closes its bubble
+  when its reason changes under the pointer ("wait" stayed up beside a
+  button once the make had ended). Concat's `Tip` and `TooltipLayer` are
+  unchanged.
+- Tests: `kitty_anim_tests::a_narrow_panel_keeps_every_row_in_reach`,
+  `the_groups_and_the_library_tabs_take_tab`, `tooltips_follow_the_page`.
+
 ## 20. Export says Save for a clip of the host's (2026-12-05)
 
 For a project that is a clip in Clips Kitty, the editor's Export writes the

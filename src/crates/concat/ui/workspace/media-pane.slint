@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Jareer Abdullah and Concat contributors
 
 import { I18n } from "../i18n.slint";
-import { Theme, Fmt, Glyph, Icon, Payload, Tip } from "../primitives/primitives.slint";
+import { Theme, Fmt, Glyph, Icon, Payload, Tip, Tips } from "../primitives/primitives.slint";
 import { Pane, PaneScroll } from "pane.slint";
 import { ThinScrollbar } from "../primitives/scrollbar.slint";
 import { HairlineSplitter } from "splitter.slint";
@@ -19,7 +19,7 @@ import { SourcePreview } from "source-preview.slint";
 import { Sounds, SoundList, VoiceList } from "audio-page.slint";
 import { CaptionsForm, CaptionsSheetData } from "../dialogs/captions.slint";
 import { KittyLanguagesFooter, KittyLanguagesForm, KittyLangsData } from "../dialogs/kitty-languages.slint";
-import { KittyAnimationsFooter, KittyAnimationsForm, KittyAnimData, KittyAnimField } from "../dialogs/kitty-animations.slint";
+import { KittyAnimationsFooter, KittyAnimationsForm, KittyAnimData, KittyAnimField, KittyAnimGroupRow } from "../dialogs/kitty-animations.slint";
 
 export { SourcePreview }
 
@@ -72,8 +72,15 @@ component LibraryTab inherits Rectangle {
     /// lines and only ever needed one, so the second is where the mark goes.
     in property <Glyph> glyph;
     in property <bool> current;
+    /// Clips Kitty: Tab and Shift+Tab stop on the chip (Space or Enter opens
+    /// its page). On only while the Animations tab is open, so every other
+    /// page keeps Concat's order; kept while the chip holds the focus, so
+    /// Enter on another page's chip does not drop it.
+    in property <bool> keyboard;
 
     callback clicked();
+
+    property <bool> ring;
 
     // flex-auto, not flex-1: the label is the basis and only the surplus is
     // shared, so "Transitions" is never crammed to make room for padding
@@ -95,6 +102,21 @@ component LibraryTab inherits Rectangle {
     property <brush> tint: (root.current || touch.has-hover) ? Theme.fg : Theme.fg-muted;
 
     animate tint { duration: 140ms; easing: cubic-bezier(0.4, 0, 0.2, 1); }
+
+    // Clips Kitty: the chip's focus (see `keyboard`). First, so the press
+    // area above it still takes the press.
+    FocusScope {
+        enabled: root.keyboard || self.has-focus;
+        focus-gained(reason) => { root.ring = reason == FocusReason.tab-navigation; }
+        focus-lost(reason) => { root.ring = false; }
+        key-pressed(event) => {
+            if (event.text == " " || event.text == "\n") {
+                root.clicked();
+                return EventResult.accept;
+            }
+            return EventResult.reject;
+        }
+    }
 
     // Two lines in the 40px a chip gets inside the strip: 13px of mark, 2px of
     // air, then the label at fs-sm, with 6px above and below so the two
@@ -143,6 +165,13 @@ component LibraryTab inherits Rectangle {
                 root.clicked();
             }
         }
+    }
+
+    // Clips Kitty: the ring Tab draws.
+    if root.ring: Rectangle {
+        border-radius: Theme.r-sm;
+        border-width: 2px;
+        border-color: Theme.accent;
     }
 }
 
@@ -1786,6 +1815,8 @@ export component MediaPane inherits Rectangle {
     /// upstream's numbers); see Editor.kitty-anim. The tab shows only while
     /// the host offers it.
     in property <bool> kitty-anim-offered;
+    /// The Animations tab is open: the strip's chips take Tab too.
+    property <bool> kitty-anim-keys: root.tab == 90 && root.kitty-anim-offered;
     in property <KittyAnimData> kitty-anim;
     in property <[KittyAnimField]> kitty-anim-fields;
     /// See Editor.kitty-anim-jump-token: turn to the Animations tab.
@@ -2051,6 +2082,7 @@ export component MediaPane inherits Rectangle {
                             spacing: 2px;
 
                         LibraryTab {
+                            keyboard: root.kitty-anim-keys;
                             glyph: Glyph.film;
                             label: I18n.t("common.media");
                             current: root.tab == 0;
@@ -2059,18 +2091,21 @@ export component MediaPane inherits Rectangle {
                         // Beside Media: the page
                         // number is the last one handed out, not the place.
                         LibraryTab {
+                            keyboard: root.kitty-anim-keys;
                             glyph: Glyph.music;
                             label: I18n.t("common.audio");
                             current: root.tab == 8;
                             clicked => { root.tab = 8; }
                         }
                         LibraryTab {
+                            keyboard: root.kitty-anim-keys;
                             glyph: Glyph.text-mark;
                             label: I18n.t("mediaPane.textAndCaptions");
                             current: root.tab == 1;
                             clicked => { root.tab = 1; }
                         }
                         LibraryTab {
+                            keyboard: root.kitty-anim-keys;
                             glyph: Glyph.sticker;
                             label: I18n.t("mediaPane.stickers");
                             current: root.tab == 2;
@@ -2079,24 +2114,28 @@ export component MediaPane inherits Rectangle {
                         // Clips Kitty: Animations, beside Stickers (both are
                         // laid over the picture), while the host offers it.
                         if root.kitty-anim-offered: LibraryTab {
+                            keyboard: root.kitty-anim-keys;
                             glyph: Glyph.wand;
                             label: I18n.t("kitty.anim.tab");
                             current: root.tab == 90;
                             clicked => { root.tab = 90; }
                         }
                         LibraryTab {
+                            keyboard: root.kitty-anim-keys;
                             glyph: Glyph.transition;
                             label: I18n.t("mediaPane.transitions");
                             current: root.tab == 3;
                             clicked => { root.tab = 3; }
                         }
                         LibraryTab {
+                            keyboard: root.kitty-anim-keys;
                             glyph: Glyph.sparkle;
                             label: I18n.t("common.effects");
                             current: root.tab == 4;
                             clicked => { root.tab = 4; }
                         }
                         LibraryTab {
+                            keyboard: root.kitty-anim-keys;
                             glyph: Glyph.filter;
                             label: I18n.t("mediaPane.filters");
                             current: root.tab == 5;
@@ -2105,12 +2144,14 @@ export component MediaPane inherits Rectangle {
                         // Beside Filters: the page
                         // number is the last one handed out, not the place.
                         LibraryTab {
+                            keyboard: root.kitty-anim-keys;
                             glyph: Glyph.sun;
                             label: I18n.t("mediaPane.adjustments");
                             current: root.tab == 7;
                             clicked => { root.tab = 7; }
                         }
                         LibraryTab {
+                            keyboard: root.kitty-anim-keys;
                             glyph: Glyph.slot;
                             label: I18n.t("mediaPane.templates");
                             current: root.tab == 6;
@@ -2532,10 +2573,12 @@ export component MediaPane inherits Rectangle {
                             title: I18n.t("kitty.anim.tab");
                             open: true;
                         }
-                        for group[index] in root.kitty-anim.groups: CategoryRow {
-                            height: 24px;
+                        // Our own row: Tab and Shift+Tab stop on each group.
+                        for group[index] in root.kitty-anim.groups: KittyAnimGroupRow {
                             label: group.label;
                             count: group.count;
+                            index: index;
+                            total: root.kitty-anim.groups.length;
                             current: !root.kitty-anim.searching && root.kitty-anim.group == index;
                             clicked => { root.kitty-anim-group(index); }
                         }
@@ -2995,7 +3038,18 @@ export component MediaPane inherits Rectangle {
                 kitty-anim-flick := Flickable {
                     viewport-width: self.width;
                     interactive: false;
-                    viewport-height: Math.max(self.height, kitty-anim-form.preferred-height + 4px);
+                    // From where the last row really ends as well as the
+                    // page's preferred height (in a narrow panel that came
+                    // out short and "Until the end" could not be reached),
+                    // plus scroll padding the Add bar's height, so a field
+                    // Tab scrolls to never sits against the bar.
+                    viewport-height: Math.max(self.height,
+                        Math.max(kitty-anim-form.preferred-height, kitty-anim-form.content-bottom)
+                        + 4px + kitty-anim-foot.height);
+
+                    // A tooltip belongs to the row under the pointer: once
+                    // the page scrolls, that row has moved away.
+                    changed viewport-y => { Tips.close(); }
 
                     kitty-anim-form := KittyAnimationsForm {
                         y: 4px;

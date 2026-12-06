@@ -81,7 +81,7 @@ import {
 } from "inspector/clip-inspector.slint";
 import { ParamFormat } from "inspector/controls.slint";
 import { ToastData, ToastLayer } from "primitives/toast.slint";
-import { TooltipLayer } from "primitives/tooltip.slint";
+import { Tips, TooltipLayer } from "primitives/tooltip.slint";
 import { FontSearch } from "inspector/font-picker.slint";
 import { CaptionStyles } from "dialogs/captions.slint";
 import { Meters } from "timeline/vu-meter.slint";
@@ -342,6 +342,9 @@ export component App inherits Window {
     property <bool> sheet-up: root.start.composing || root.export.open || root.settings.open
         || root.project-sheet.open || root.new-voice.open || root.relink.open
         || root.confirm.open;
+    // Clips Kitty: a tooltip up when a sheet opens belongs to what the sheet
+    // now covers (black-box T1: one stayed up inside the Save window).
+    changed sheet-up => { Tips.close(); }
     /// Which floating tool card is in front: "captions" or "speech". The
     /// one opened or grabbed last; Escape closes it first.
     property <string> front-tool: "captions";

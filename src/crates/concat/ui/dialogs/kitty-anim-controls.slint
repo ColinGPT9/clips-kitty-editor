@@ -71,6 +71,8 @@ export component KittyAnimInput inherits Rectangle {
 
     min-height: 28px;
     max-height: 28px;
+    // Room for a few digits however narrow the panel (black-box T1).
+    min-width: 48px;
     horizontal-stretch: 1;
     border-radius: Theme.r;
     background: input.has-focus ? Theme.field

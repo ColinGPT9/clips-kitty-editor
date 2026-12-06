@@ -1194,3 +1194,83 @@ fn a_typed_setting_changes_its_row_in_place() {
     assert!(ui("workspace/seat.slint").contains("kitty-anim-fields: Editor.kitty-anim-fields;"));
     assert!(ui("workspace/media-pane.slint").contains("fields: root.kitty-anim-fields;"));
 }
+
+/// A narrow panel (black-box T1): Start wraps Use playhead under it rather
+/// than shrinking to a sliver, and the scroll reaches the last row with
+/// padding the Add bar's height under it.
+#[test]
+fn a_narrow_panel_keeps_every_row_in_reach() {
+    let page = ui("dialogs/kitty-animations.slint");
+    assert!(page.contains("if !root.start-wraps: KittyAction {"));
+    assert!(page.contains("if root.start-wraps: HorizontalLayout {"));
+    assert_eq!(
+        page.matches("I18n.t(\"kitty.anim.usePlayhead\")").count(),
+        3
+    );
+    assert!(page.contains("playhead-words.preferred-width"));
+    assert!(page.contains("out property <length> content-bottom: end-mark.y + end-mark.height;"));
+    // The mark is the form's last child.
+    let form = &page[page.find("export component KittyAnimationsForm").unwrap()
+        ..page.find("export component KittyAnimationsFooter").unwrap()];
+    let mark = form.find("end-mark := Rectangle {").expect("the mark");
+    assert!(form[mark..].contains("height: 0px;"));
+    assert!(!form[mark..].contains("KittyAction"));
+    let controls = ui("dialogs/kitty-anim-controls.slint");
+    assert!(controls.contains("min-width: 48px;"));
+    let pane = ui("workspace/media-pane.slint");
+    let flick = &pane[pane.find("kitty-anim-flick := Flickable {").unwrap()..];
+    let head: String = flick.chars().take(900).collect();
+    assert!(head.contains("kitty-anim-form.content-bottom"));
+    assert!(head.contains("+ 4px + kitty-anim-foot.height);"));
+}
+
+/// Tab and Shift+Tab walk the groups and the Library tabs on the
+/// Animations tab (black-box T1: Shift+Tab skipped them), and the main
+/// button's ring shows outside its accent fill.
+#[test]
+fn the_groups_and_the_library_tabs_take_tab() {
+    let pane = ui("workspace/media-pane.slint");
+    assert!(pane.contains("for group[index] in root.kitty-anim.groups: KittyAnimGroupRow {"));
+    assert!(!pane.contains("in root.kitty-anim.groups: CategoryRow"));
+    assert!(
+        pane.contains(
+            "property <bool> kitty-anim-keys: root.tab == 90 && root.kitty-anim-offered;"
+        )
+    );
+    assert_eq!(pane.matches("LibraryTab {\n").count(), 10, "the chips");
+    assert_eq!(pane.matches("keyboard: root.kitty-anim-keys;").count(), 10);
+    let tab = &pane[pane
+        .find("component LibraryTab inherits Rectangle {")
+        .unwrap()..];
+    let tab = &tab[..tab.find("\ncomponent StripEnd").unwrap()];
+    let scope = tab.find("FocusScope {").expect("a focus");
+    assert!(
+        scope < tab.find("drag := DragArea {").unwrap(),
+        "under the press"
+    );
+    assert!(tab.contains("enabled: root.keyboard || self.has-focus;"));
+    let page = ui("dialogs/kitty-animations.slint");
+    let row = &page[page.find("export component KittyAnimGroupRow").unwrap()..];
+    let row = &row[..row.find("\n}\n").unwrap()];
+    assert!(row.contains("FocusScope {"));
+    assert!(row.contains("event.text == \" \" || event.text == \"\\n\""));
+    assert!(row.contains("border-color: Theme.accent;"));
+    let langs = ui("dialogs/kitty-languages.slint");
+    let action = &langs[langs.find("export component KittyAction").unwrap()..];
+    let action = &action[..action.find("\n}\n").unwrap()];
+    assert!(action.contains("x: root.primary ? -3px : 0px;"));
+}
+
+/// A tooltip goes when the page scrolls, when a sheet opens, and when a
+/// button's reason changes under the pointer (black-box F3).
+#[test]
+fn tooltips_follow_the_page() {
+    let pane = ui("workspace/media-pane.slint");
+    let flick = &pane[pane.find("kitty-anim-flick := Flickable {").unwrap()..];
+    let head: String = flick.chars().take(1400).collect();
+    assert!(head.contains("changed viewport-y => { Tips.close(); }"));
+    assert!(ui("app.slint").contains("changed sheet-up => { Tips.close(); }"));
+    let langs = ui("dialogs/kitty-languages.slint");
+    assert!(langs.contains("property <string> why: root.enabled ? \"\" : root.tip;"));
+    assert!(langs.contains("active: under.has-hover && root.why != \"\";"));
+}
