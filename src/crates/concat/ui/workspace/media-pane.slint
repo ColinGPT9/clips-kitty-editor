@@ -55,14 +55,16 @@ export struct MediaItemData {
     /// a file should look like itself wherever it is drawn.
     wave: string,
     selected: bool,
-    /// Where the file is in the order of the selection, from 1, or 0 when
-    /// it is not selected: the number a phone's pick wears, and the order
-    /// Add lays the picks down in.
-    pick: int,
     /// How far its scrub copy is, 0 to 1, while one is being written; -1
     /// once it is there, or for a file that gets none. Until then a scrub
     /// over it reads the file itself and lags; see concat_host::proxy.
     preparing: float,
+}
+
+export struct TemplateCardData {
+    path: string,
+    name: string,
+    dimensions: string,
 }
 
 // ── the page strip ───────────────────────────────────────────────────────────
@@ -419,10 +421,6 @@ component ImportButton inherits Rectangle {
 
 export component MediaCard inherits Rectangle {
     in property <MediaItemData> item;
-    /// The cross that takes the file out of the bin, shown while the card
-    /// is under the pointer. Off on a phone, where a finger on a card is a
-    /// hover for as long as it presses and the cross would sit under it.
-    in property <bool> removable: true;
 
     /// Faded while it is in the air, so the ghost on the timeline reads as
     /// this card moved rather than as a second copy of it.
@@ -640,7 +638,7 @@ export component MediaCard inherits Rectangle {
 
                 // Hover-only: a permanent delete button on every card in a
                 // full bin is one bin's worth of invitations to lose work.
-                if card.has-hover && root.removable: Rectangle {
+                if card.has-hover: Rectangle {
                     x: parent.width - self.width - 4px;
                     y: 4px;
                     width: 18px;
@@ -1351,197 +1349,6 @@ export component ShelfSearch inherits HorizontalLayout {
     }
 }
 
-component CategoryPill inherits Rectangle {
-    in property <string> text;
-    in property <bool> selected;
-    callback clicked();
-    /// A finger went down on the pill, then slid `dx` across the window
-    /// since: the strip's to scroll by. A pill takes the press, so the
-    /// strip under it never hears a drag that starts on one (#415).
-    callback drag-started();
-    callback dragged(dx: length);
-
-    height: 24px;
-    border-radius: 12px;
-    background: root.selected ? Theme.accent
-        : touch.has-hover ? Theme.field-hover
-        : Theme.field;
-
-    animate background { duration: 120ms; easing: cubic-bezier(0.4, 0, 0.2, 1); }
-
-    HorizontalLayout {
-        padding-left: 10px;
-        padding-right: 10px;
-        alignment: center;
-
-        Text {
-            text: root.text;
-            color: root.selected ? Theme.on-accent
-                : touch.has-hover ? Theme.fg
-                : Theme.fg-muted;
-            font-size: Theme.fs-xs;
-            font-weight: root.selected ? Theme.weight-title : 400;
-            vertical-alignment: center;
-        }
-    }
-
-    touch := TouchArea {
-        // Measured across the window, not the pill: the strip moves the
-        // pill along with the finger, and the pill's own coordinates would
-        // read the slide as no slide at all.
-        property <length> start;
-        property <bool> slid;
-        mouse-cursor: pointer;
-        pointer-event(event) => {
-            if (event.kind == PointerEventKind.down) {
-                self.start = root.absolute-position.x + self.mouse-x;
-                self.slid = false;
-                root.drag-started();
-            }
-        }
-        moved => {
-            if (self.pressed) {
-                let dx = root.absolute-position.x + self.mouse-x - self.start;
-                if (Math.abs(dx) > 8px) {
-                    self.slid = true;
-                }
-                if (self.slid) {
-                    root.dragged(dx);
-                }
-            }
-        }
-        clicked => {
-            if (!self.slid) {
-                root.clicked();
-            }
-        }
-    }
-}
-
-export component CategoryPillBar inherits Rectangle {
-    in property <[string]> categories: [
-        "All",
-        "Featured",
-        "Retro & Film",
-        "Optical & Lens",
-        "Distortion & Glitch",
-        "Shake & Motion",
-        "Party & Club",
-        "Light & Shadow",
-    ];
-    in property <string> current: "All";
-    callback picked(category: string);
-
-    height: 30px;
-    clip: true;
-
-    property <length> offset: 0px;
-    property <length> content-width: row.preferred-width;
-    property <length> max-scroll: Math.max(0px, root.content-width - root.width);
-    property <length> press-x: 0px;
-    property <length> press-offset: 0px;
-
-    touch := TouchArea {
-        pointer-event(event) => {
-            if (event.kind == PointerEventKind.down) {
-                root.press-x = touch.mouse-x;
-                root.press-offset = root.offset;
-            }
-        }
-        moved => {
-            if (touch.pressed) {
-                root.offset = Math.max(-root.max-scroll, Math.min(0px, root.press-offset + touch.mouse-x - root.press-x));
-            }
-        }
-        scroll-event(event) => {
-            root.offset = Math.max(-root.max-scroll, Math.min(0px, root.offset + event.delta-x + event.delta-y));
-            return EventResult.accept;
-        }
-
-        row := HorizontalLayout {
-            x: Math.max(-root.max-scroll, Math.min(0px, root.offset));
-            y: 3px;
-            height: 24px;
-            spacing: 6px;
-
-            for cat in root.categories: CategoryPill {
-                drag-started => { root.press-offset = root.offset; }
-                dragged(dx) => {
-                    root.offset = Math.max(-root.max-scroll, Math.min(0px, root.press-offset + dx));
-                }
-                text: cat;
-                selected: root.current == cat || (root.current == "" && cat == "All" && Library.view(1).group < 0);
-                clicked => {
-                    root.picked(cat);
-                }
-            }
-        }
-    }
-}
-
-// A kind's shelves as a strip of pills, All first: the phone's way to the
-// desktop's shelf strip. Without it a phone showed the first shelf alone,
-// and the first shelf of transitions holds a Dissolve and nothing else
-// (#415).
-export component GroupPillBar inherits Rectangle {
-    /// `Library.view`'s shelf: 0 filters, 1 effects, 2 audio, 3 transitions.
-    in property <int> shelf;
-    in property <[string]> groups;
-
-    height: 30px;
-    clip: true;
-
-    property <int> current: Library.view(root.shelf).group;
-    property <length> offset: 0px;
-    property <length> max-scroll: Math.max(0px, row.preferred-width - root.width);
-    property <length> press-x: 0px;
-    property <length> press-offset: 0px;
-
-    touch := TouchArea {
-        pointer-event(event) => {
-            if (event.kind == PointerEventKind.down) {
-                root.press-x = touch.mouse-x;
-                root.press-offset = root.offset;
-            }
-        }
-        moved => {
-            if (touch.pressed) {
-                root.offset = Math.max(-root.max-scroll, Math.min(0px, root.press-offset + touch.mouse-x - root.press-x));
-            }
-        }
-        scroll-event(event) => {
-            root.offset = Math.max(-root.max-scroll, Math.min(0px, root.offset + event.delta-x + event.delta-y));
-            return EventResult.accept;
-        }
-
-        row := HorizontalLayout {
-            x: Math.max(-root.max-scroll, Math.min(0px, root.offset));
-            y: 3px;
-            height: 24px;
-            spacing: 6px;
-
-            CategoryPill {
-                text: I18n.t("common.all");
-                selected: root.current < 0;
-                clicked => { Library.group-changed(root.shelf, -1); }
-                drag-started => { root.press-offset = root.offset; }
-                dragged(dx) => {
-                    root.offset = Math.max(-root.max-scroll, Math.min(0px, root.press-offset + dx));
-                }
-            }
-            for label[index] in root.groups: CategoryPill {
-                drag-started => { root.press-offset = root.offset; }
-                dragged(dx) => {
-                    root.offset = Math.max(-root.max-scroll, Math.min(0px, root.press-offset + dx));
-                }
-                text: label;
-                selected: root.current == index;
-                clicked => { Library.group-changed(root.shelf, index); }
-            }
-        }
-    }
-}
-
 // The Presets shelf: the same auto-fill arithmetic as the other grids.
 export component PresetGrid inherits Rectangle {
     in property <[TextPresetData]> items;
@@ -1798,8 +1605,7 @@ export component MediaPane inherits Rectangle {
     callback captions-text-edited(text: string);
     callback captions-model-changed(index: int);
     callback captions-language-changed(index: int);
-    callback captions-placement-changed(index: int);
-    callback captions-size-changed(index: int);
+    callback captions-split-changed(index: int);
     callback captions-begin();
     callback captions-cancel();
     callback captions-import-srt();
@@ -1856,8 +1662,12 @@ export component MediaPane inherits Rectangle {
     in property <string> audition;
     /// Audio page: add a voice or room to the selected clip's sound.
     callback apply-audio(effect-id: string);
+    /// The saved templates available in the user's library.
+    in property <[TemplateCardData]> templates;
     /// Templates page: open the save-as-template flow for this project.
     callback save-template();
+    /// Create a new project from one of the saved templates.
+    callback use-template(path: string);
     /// Adjustments page: bring in `.cube` tables as looks of the user's own.
     callback import-lut();
     /// Adjustments page: lay an adjustment layer at the playhead, called
@@ -2702,6 +2512,8 @@ export component MediaPane inherits Rectangle {
                 if root.tab == 9: HorizontalLayout {
                     padding-top: 4px;
                     CaptionsForm {
+                        // The list is the inspector's while this page is up.
+                        with-list: false;
                         horizontal-stretch: 1;
                         data: root.captions;
                         models: root.caption-models;
@@ -2711,8 +2523,7 @@ export component MediaPane inherits Rectangle {
                         text-edited(text) => { root.captions-text-edited(text); }
                         model-changed(index) => { root.captions-model-changed(index); }
                         language-changed(index) => { root.captions-language-changed(index); }
-                        placement-changed(index) => { root.captions-placement-changed(index); }
-                        size-changed(index) => { root.captions-size-changed(index); }
+                        split-changed(index) => { root.captions-split-changed(index); }
                         begin => { root.captions-begin(); }
                         cancel => { root.captions-cancel(); }
                         import-srt => { root.captions-import-srt(); }
@@ -2886,8 +2697,7 @@ export component MediaPane inherits Rectangle {
                     text: I18n.t("mediaPane.noLutsYet");
                 }
 
-                // Templates: the save affordance, then the gallery of saved
-                // templates, which shows its empty state until one is saved.
+                // Templates: save a project or start a new one from a saved template.
                 if root.tab == 6: HorizontalLayout {
                     padding: 8px;
 
@@ -2898,7 +2708,66 @@ export component MediaPane inherits Rectangle {
                     }
                 }
 
-                if root.tab == 6: Empty {
+                if root.tab == 6 && root.templates.length > 0: VerticalLayout {
+                    padding-left: 8px;
+                    padding-right: 8px;
+                    spacing: 8px;
+
+                    for template in root.templates: Rectangle {
+                        height: 60px;
+                        border-radius: Theme.r;
+                        background: touch.has-hover ? Theme.field-hover : Theme.field;
+
+                        HorizontalLayout {
+                            padding-left: 12px;
+                            padding-right: 12px;
+                            spacing: 10px;
+
+                            Icon {
+                                glyph: Glyph.slot;
+                                size: 16px;
+                                tint: Theme.fg-muted;
+                            }
+
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                alignment: center;
+                                spacing: 2px;
+
+                                Text {
+                                    text: template.name;
+                                    color: Theme.fg;
+                                    font-size: Theme.fs;
+                                    overflow: elide;
+                                }
+
+                                Text {
+                                    text: template.dimensions;
+                                    color: Theme.fg-muted;
+                                    font-size: Theme.fs-sm;
+                                }
+                            }
+
+                            Text {
+                                text: I18n.t("mediaPane.useTemplate");
+                                color: touch.has-hover ? Theme.accent : Theme.fg-muted;
+                                font-size: Theme.fs-sm;
+                                vertical-alignment: center;
+                            }
+                        }
+
+                        touch := TouchArea {
+                            x: 0;
+                            y: 0;
+                            width: parent.width;
+                            height: parent.height;
+                            mouse-cursor: pointer;
+                            clicked => { root.use-template(template.path); }
+                        }
+                    }
+                }
+
+                if root.tab == 6 && root.templates.length == 0: Empty {
                     glyph: Glyph.slot;
                     text: I18n.t("mediaPane.noTemplatesYetMark");
                 }

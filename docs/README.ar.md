@@ -12,14 +12,14 @@
 <p align="center">
   <a href="https://github.com/jub0t/Concat/releases"><img src="https://img.shields.io/github/downloads/jub0t/concat/total?style=flat&logo=github&logoColor=F8F8F8&label=Downloads&labelColor=212123&color=0568FD" alt="Total Downloads" /></a>
   <a href="https://github.com/jub0t/Concat/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/jub0t/Concat/ci.yml?style=flat&logo=githubactions&logoColor=F8F8F8&label=Build&labelColor=000000" alt="Build Status" /></a>
-  <a href="https://github.com/jub0t/Concat/releases"><img src="https://img.shields.io/badge/Version-0.2.13-0568FD?style=flat&logo=semver&logoColor=F8F8F8&labelColor=212123" alt="Concat Version 0.2.13" /></a>
+  <a href="https://github.com/jub0t/Concat/releases"><img src="https://img.shields.io/badge/Version-0.2.14-0568FD?style=flat&logo=semver&logoColor=F8F8F8&labelColor=212123" alt="Concat Version 0.2.14" /></a>
   <a href="https://discord.gg/DVuPfpXfqP"><img src="https://img.shields.io/badge/Discord-Join%20the%20server-5865F2?style=flat&logo=discord&logoColor=F8F8F8&labelColor=000000" alt="Join Concat Discord" /></a>
   <a href="../LICENSE"><img src="https://img.shields.io/badge/License-AGPL%20v3-0568FD?style=flat&logo=gnu&logoColor=F8F8F8&labelColor=212123" alt="License: AGPL-3.0-or-later" /></a>
 </p>
 
 <p align="center">
   <a href="https://www.star-history.com/jub0t/concat"><img src="https://api.star-history.com/badge?repo=jub0t/concat&type=rank" alt="Star History Rank" height="62" /></a>
-  <a href="https://concat.standalones.org/#download"><img src="../assets/download_button.svg" alt="Download Concat" width="251" /></a>
+  <a href="https://concatapp.com/"><img src="../assets/download_button.svg" alt="Download Concat" width="251" /></a>
   <a href="https://trendshift.io/repositories/191379?utm_source=repository-badge&amp;utm_medium=badge&amp;utm_campaign=badge-repository-191379" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/repositories/191379" alt="jub0t%2FConcat | Trendshift" width="250" height="55"/></a>
 </p>
 
@@ -32,8 +32,8 @@
 <table width="100%">
   <tr>
     <td align="center">
-      <a href="https://proxyon.io/?ref=concat"><img src="https://cdn.jsdelivr.net/gh/jub0t/Concat@main/assets/proxyon_sponsor_logo.png" alt="Proxyon" width="80" /></a><br />
-      <a href="https://proxyon.io/?ref=concat"><b>Proxyon</b></a><br />
+      <a href="https://proxyon.io/?ref=RyT0teOs"><img src="https://cdn.jsdelivr.net/gh/jub0t/Concat@main/assets/proxyon_sponsor_logo.png" alt="Proxyon" width="80" /></a><br />
+      <a href="https://proxyon.io/?ref=RyT0teOs"><b>Proxyon</b></a><br />
       <sub>بروكسيات بالدفع حسب الاستخدام للمطوّرين<br />استخدم الرمز <code>JUB0T</code> لخصم 20 %</sub>
     </td>
   </tr>
@@ -79,7 +79,7 @@ Concat محرر فيديو مجاني ومفتوح المصدر على macOS وW
 
 مدخلان:
 
-1. **[الموقع](https://concat.standalones.org/#download)** يعطيك الإصدار المناسب لجهازك. ابدأ من هنا.
+1. **[الموقع](https://concatapp.com/)** يعطيك الإصدار المناسب لجهازك. ابدأ من هنا.
 2. **[GitHub Releases](https://github.com/jub0t/Concat/releases)** يضم كل إصدار لكل منصة، مع المثبّتات والحزم ومجاميع التحقق. حين تريد الاختيار بنفسك.
 
 Concat في مرحلة **بيتا**: يعمل، وما زالت فيه حواف. [أخبرنا](https://github.com/jub0t/Concat/issues) حين تجد واحدة.
@@ -93,7 +93,7 @@ Concat في مرحلة **بيتا**: يعمل، وما زالت فيه حواف.
 
 ✅ مدعوم · 🚧 قيد العمل · 🧪 بانتظار الاختبار
 
-**متطلبات النظام** وأحجام النماذج الاختيارية على [الموقع](https://concat.standalones.org/guides/system-requirements).
+**متطلبات النظام** وأحجام النماذج الاختيارية على [الموقع](https://concatapp.com/guides/system-requirements).
 
 **[Code signing policy](../CODE_SIGNING.md)**
 
@@ -102,7 +102,7 @@ Concat في مرحلة **بيتا**: يعمل، وما زالت فيه حواف.
 > [!IMPORTANT]
 > أفضل طريقة للمساهمة أن تأخذ إصدارًا من صفحة [Releases](https://github.com/jub0t/Concat/releases) وتستخدمه: اعثر على ما يتعطّل، وقل أين يمكن أن يكون أفضل.
 >
-> مستعد لكتابة الشيفرة؟ يغطي [CONTRIBUTING.md](../CONTRIBUTING.md) الإعداد وبنية الشجرة والفحوصات التي تُشغَّل وكيفية ترخيص المساهمات. تقود Concat من سكربت أو خدمة أو وكيل؟ تغطي [وثائق المطوّرين](https://concat.standalones.org/docs) واجهة Concat ووسيلة نقلها: JSON-RPC. [هذه المناقشة](https://github.com/jub0t/Concat/discussions/3) هي حيث أُعلن عن المشروع.
+> مستعد لكتابة الشيفرة؟ يغطي [CONTRIBUTING.md](../CONTRIBUTING.md) الإعداد وبنية الشجرة والفحوصات التي تُشغَّل وكيفية ترخيص المساهمات. تقود Concat من سكربت أو خدمة أو وكيل؟ تغطي [وثائق المطوّرين](https://concatapp.com/docs) واجهة Concat ووسيلة نقلها: JSON-RPC. [هذه المناقشة](https://github.com/jub0t/Concat/discussions/3) هي حيث أُعلن عن المشروع.
 > 
 > يمكن للمساهمين الحصول على دور `@Contributor` في خادم Discord: فقط اطلبه.
 

@@ -64,6 +64,18 @@ impl Studio {
             }
         };
         let editor = app.global::<Editor>();
+        sync(
+            &models.templates,
+            self.saved_templates
+                .iter()
+                .map(|template| TemplateCardData {
+                    path: template.path.clone().into(),
+                    name: template.name.clone().into(),
+                    dimensions: format!("{} × {}", template.width, template.height).into(),
+                })
+                .collect(),
+        );
+        editor.set_templates(ModelRc::from(Rc::clone(&models.templates)));
         editor.set_keys_undo(hint("undo").into());
         editor.set_keys_redo(hint("redo").into());
         editor.set_keys_split(hint("split").into());
@@ -124,7 +136,7 @@ impl Studio {
     /// Saves the layout a moment after the last change: a gutter drag or a
     /// window resize arrives as a stream, and the file is written once.
     pub fn remember_layout_soon(&self) {
-        if !self.prefs.remembers_layout() || self.meters.phone || crate::embed::active() {
+        if !self.prefs.remembers_layout() || crate::embed::active() {
             return;
         }
         self.layout_timer.start(
@@ -139,11 +151,10 @@ impl Studio {
     }
 
     /// Writes the docks and the window's size into the settings, when they
-    /// changed and Settings > General says to remember them. A phone's
-    /// shell has no dock to keep.
+    /// changed and Settings > General says to remember them.
     pub fn save_layout(&mut self, window: &slint::Window) {
         self.layout_timer.stop();
-        if !self.prefs.remembers_layout() || self.meters.phone || crate::embed::active() {
+        if !self.prefs.remembers_layout() || crate::embed::active() {
             return;
         }
         let (wide, compact) = if self.compact {
@@ -169,21 +180,6 @@ impl Studio {
         }
     }
 
-    /// The window is a phone's: the lanes keep the playhead at their middle
-    /// and glide under it. See `platform::phone` and `TimelinePane::centred`.
-    pub fn set_phone(&mut self, phone: bool) {
-        // A phone's Filters and Transitions sheets open on every shelf at
-        // once, under their All pill; a desk's strip starts on the first.
-        if phone {
-            self.library[0].group = -1;
-            self.library[3].group = -1;
-        }
-        self.lanes.centred = phone;
-        self.meters.phone = phone;
-        let playhead = self.playhead;
-        self.lanes.recentre(playhead);
-    }
-
     /// Shows the compact dock, or the wide one, keeping whichever is put
     /// away whole; see `COMPACT_WIDTH`.
     pub fn set_compact(&mut self, compact: bool) {
@@ -201,9 +197,22 @@ impl Studio {
         }
     }
 
+    /// Whether the monitor has the whole window: the full-screen preview,
+    /// which only an open project has.
+    pub fn preview_full(&self) -> bool {
+        self.preview_full && !self.on_start
+    }
+
     pub fn dock_layout(&self) -> DockLayout {
         let mut out = DockLayout::default();
         let (width, height) = self.workspace;
+        // The full-screen preview: one seat, the monitor's, edge to edge,
+        // whatever the arrangement is - which is left as it was, panes,
+        // ratios and all, for when the preview gives the window back. A
+        // monitor is seated even where the arrangement has none.
+        if self.preview_full() {
+            return crate::dock::alone(crate::ui::PaneKind::Preview, width, height);
+        }
         if width > SEAT_GAP * 2.0 && height > SEAT_GAP * 2.0 {
             lay_out(
                 &self.dock,
@@ -500,6 +509,7 @@ impl Studio {
             );
         }
         editor.set_inspector_jump_token(self.inspector_jump.0);
+        editor.set_words_edit_token(self.words_edit);
         editor.set_library_audition(self.audition_of().unwrap_or("").into());
         editor.set_inspector_jump_tab(self.inspector_jump.1.into());
         editor.set_inspector_jump_section(self.inspector_jump.2.into());
@@ -518,10 +528,13 @@ impl Studio {
         editor.set_frame_rate(self.frame_rate());
         editor.set_tool(self.lanes.tool);
         editor.set_snap(self.lanes.snap);
+        editor.set_playhead_snap(self.prefs.playhead_snaps());
         editor.set_magnetic(self.prefs.magnetic());
         editor.set_linkage(doc_view::sequence(doc).is_some_and(|sequence| sequence.linkage));
         editor.set_trim_follow(self.prefs.trim_follow);
         editor.set_meters_shown(self.prefs.meters_shown());
+        editor.set_click_moves_playhead(self.prefs.click_moves_playhead());
+        editor.set_preview_full(self.preview_full());
         editor.set_preview_axis(self.prefs.preview_axis);
         editor.set_preview_axis_audio(self.prefs.preview_axis_audio);
         editor.set_pan_mode(self.lanes.pan_mode);

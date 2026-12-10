@@ -108,6 +108,12 @@ use panes::voiceover::VoiceoverMsg;
 use studio::{ASPECTS, Models, OUTPUTS, RATES, SIZES, Studio};
 use ui::*;
 
+/// The media files offered by the Import dialog.
+const IMPORT_MEDIA_EXTENSIONS: &[&str] = &[
+    "mp4", "mov", "mkv", "webm", "avi", "m4v", "mts", "m2ts", "mp3", "wav", "aac", "m4a", "flac",
+    "ogg", "png", "jpg", "jpeg", "webp", "gif", "bmp", "tif", "tiff", "svg",
+];
+
 /// Opens this run's log file and makes it where the app writes things down.
 ///
 /// Each entry point calls this before [`run`], because each knows where its
@@ -447,11 +453,6 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     fonts::register();
     let app = App::new()?;
     app.set_macos(platform::MACOS);
-    // The phone shell - see ui/phone/ and `platform::phone` - keeps the
-    // playhead at the middle of its lanes; the strip and the dock are the
-    // desk's.
-    let phone = platform::phone();
-    app.set_phone(phone);
     // The launch screen's version line.
     app.set_app_version(env!("CARGO_PKG_VERSION").into());
     app.set_capcut(concat_host::capcut::drafts_folder().is_some());
@@ -461,7 +462,6 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     // frame. One that will not load is skipped, and its reason is the
     // first thing the window says.
     let mut studio = Studio::new(host);
-    studio.set_phone(phone);
     if safe {
         studio.notify(&i18n::t("start.safeMode"), false);
     } else if platform::no_graphics_driver() {
@@ -535,12 +535,11 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     // The window at the size the last session left it, maximised if it
     // was, while Settings > General remembers the layout. A size too big
     // for this screen is maximised by `platform::fit_to_screen`.
-    if !phone
-        && let Some(layout) = studio
-            .prefs
-            .layout
-            .as_ref()
-            .filter(|_| studio.prefs.remembers_layout())
+    if let Some(layout) = studio
+        .prefs
+        .layout
+        .as_ref()
+        .filter(|_| studio.prefs.remembers_layout())
     {
         if let (Some(width), Some(height)) = (layout.width, layout.height)
             && width.is_finite()
@@ -656,6 +655,8 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         app.global::<Speech>()
             .set_voice_details(ModelRc::from(models.speaker_details.clone()));
         app.global::<Speech>()
+            .set_languages(ModelRc::from(models.speech_languages.clone()));
+        app.global::<Speech>()
             .set_voice_avatars(ModelRc::from(models.speaker_avatars.clone()));
         app.global::<Speech>()
             .set_samples(ModelRc::from(models.speech_samples.clone()));
@@ -682,14 +683,15 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         editor.set_seats(ModelRc::from(models.seats.clone()));
         editor.set_dividers(ModelRc::from(models.dividers.clone()));
         app.set_recents(ModelRc::from(models.recents.clone()));
-        editor.set_text_presets(ModelRc::from(models.text_presets.clone()));
         editor.set_style_presets(ModelRc::from(models.style_presets.clone()));
         editor.set_language_presets(ModelRc::from(models.language_presets.clone()));
         editor.set_font_families(ModelRc::from(models.font_families.clone()));
         app.global::<FontSearch>()
             .set_matches(ModelRc::from(models.font_matches.clone()));
-        app.global::<crate::ui::CaptionStyles>()
-            .set_matches(ModelRc::from(models.caption_styles.clone()));
+        let styles = app.global::<crate::ui::CaptionStyles>();
+        styles.set_cards(ModelRc::from(models.caption_cards.clone()));
+        app.global::<crate::ui::CaptionList>()
+            .set_rows(ModelRc::from(models.caption_rows.clone()));
     }
 
     // Settings > About's block, gathered once: nothing in it changes while
@@ -1004,8 +1006,8 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     // ── the workspace's arrangement ──
     editor.on_workspace_resized(on_dock!(|state, width: f32, height: f32| {
         state.workspace = (width, height);
-        // A narrow window - a phone, a tablet held upright, a desktop
-        // window squeezed - gets the compact dock: two seats, the monitor
+        // A narrow window - a tablet held upright, a desktop window
+        // squeezed - gets the compact dock: two seats, the monitor
         // over the timeline, with the switcher on each to bring the
         // library or the inspector into it. The wide dock waits, whole,
         // for the window to widen again; every dock operation works on
@@ -1063,10 +1065,10 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         state.speech_from_dock();
         state.remember_layout_soon();
     }));
-    // Not on a phone or in the compact dock: there the two seats are the
-    // monitor and the timeline, and a third would squeeze both.
+    // Not in the compact dock: there the two seats are the monitor and
+    // the timeline, and a third would squeeze both.
     editor.on_key_mark_opened(on_dock!(|state| {
-        if !state.compact && !state.meters.phone && !state.dock.contains(PaneKind::Keyframes) {
+        if !state.compact && !state.dock.contains(PaneKind::Keyframes) {
             add_pane(&mut state, PaneKind::Keyframes);
         }
     }));
@@ -1155,14 +1157,7 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
             }
             host::pick_files_then(
                 i18n::t("lib.importMedia"),
-                Some((
-                    i18n::t("common.media"),
-                    &[
-                        "mp4", "mov", "mkv", "webm", "avi", "m4v", "mp3", "wav", "aac", "m4a",
-                        "flac", "ogg", "png", "jpg", "jpeg", "webp", "gif", "bmp", "tif", "tiff",
-                        "svg",
-                    ],
-                )),
+                Some((i18n::t("common.media"), IMPORT_MEDIA_EXTENSIONS)),
                 |studio, _, _, paths| studio.handle(Msg::Media(MediaMsg::Import(paths))),
             );
         });
@@ -1186,12 +1181,6 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     });
     editor.on_media_activate(on_window!(|state, id: i32| {
         state.place_at_playhead(&format!("media:{id}"));
-    }));
-    editor.on_media_add_picked(on_window!(|state, at_end: bool| {
-        state.handle(Msg::Media(MediaMsg::AddPicked { at_end }));
-    }));
-    editor.on_media_clear_picks(on_window!(|state| {
-        state.handle(Msg::Media(MediaMsg::ClearPicks));
     }));
     editor.on_library_add_text(on_window!(|state, preset: SharedString| {
         state.place_at_playhead(&format!("text:{preset}:Title"));
@@ -1233,6 +1222,9 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     }));
     editor.on_library_save_template(on_window!(|state| {
         state.save_template();
+    }));
+    editor.on_library_use_template(on_window!(|state, path: SharedString| {
+        state.use_template(path.as_str());
     }));
     // Nothing borrowed: the dialog is asked on a turn of its own, and the
     // files it answers with are imported there; see `host::after_dialog`.
@@ -1309,6 +1301,9 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     editor.on_meters_shown_changed(on_window!(|state, on: bool| {
         state.handle(Msg::Timeline(TimelineMsg::MetersShownChanged(on)));
     }));
+    editor.on_playhead_snap_changed(on_window!(|state, on: bool| {
+        state.handle(Msg::Timeline(TimelineMsg::PlayheadSnapChanged(on)));
+    }));
     editor.on_preview_axis_changed(on_window!(|state, on: bool| {
         state.handle(Msg::Timeline(TimelineMsg::PreviewAxisChanged(on)));
     }));
@@ -1351,12 +1346,6 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     }));
     editor.on_scrubbed(on_lanes!(|state, seconds: f32| {
         state.scrub(seconds);
-    }));
-    editor.on_finger_held(on_lanes!(|state| {
-        state.finger_held();
-    }));
-    editor.on_finger_lifted(on_lanes!(|state| {
-        state.finger_lifted();
     }));
     editor.on_scrolled(on_lanes!(|state, seconds: f32| {
         state.handle(Msg::Timeline(TimelineMsg::Scrolled(seconds)));
@@ -1716,12 +1705,10 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
 
     // ── the monitor ──
     editor.on_seek(on_lanes!(|state, seconds: f32| {
-        state.stop_glide();
         state.pause();
         state.seek(seconds);
     }));
     editor.on_step_frames(on_lanes!(|state, frames: f32| {
-        state.stop_glide();
         state.pause();
         let fps = state.frame_rate().round().max(1.0);
         let at = (state.playhead * fps).round() + frames;
@@ -1740,13 +1727,67 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         .on_query_changed(on_window!(|state, text: SharedString| {
             state.font_query = text.to_string();
         }));
-    app.global::<crate::ui::CaptionStyles>()
-        .on_query_changed(on_window!(|state, text: SharedString| {
-            state.captions.style_query = text.to_string();
+    {
+        use crate::panes::captions::CaptionsMsg as M;
+        let list = app.global::<crate::ui::CaptionList>();
+        list.on_row_clicked(on_window!(
+            |state, index: i32, range: bool, toggle: bool| {
+                if let Ok(index) = usize::try_from(index) {
+                    state.handle(Msg::Captions(M::ListClicked {
+                        index,
+                        range,
+                        toggle,
+                    }));
+                }
+            }
+        ));
+        list.on_row_focused(on_window!(|state, index: i32| {
+            if let Ok(index) = usize::try_from(index) {
+                state.handle(Msg::Captions(M::ListFocused(index)));
+            }
         }));
+        list.on_text_committed(on_window!(|state, id: SharedString, text: SharedString| {
+            if let Ok(item) = id.parse() {
+                state.handle(Msg::Captions(M::ListText {
+                    item,
+                    text: text.to_string(),
+                }));
+            }
+        }));
+        list.on_replace_all(on_window!(
+            |state, find: SharedString, with: SharedString, match_case: bool, whole_word: bool| {
+                state.handle(Msg::Captions(M::ListReplace {
+                    find: find.to_string(),
+                    with: with.to_string(),
+                    match_case,
+                    whole_word,
+                }));
+            }
+        ));
+        list.on_split(on_window!(|state, row: i32, caret: i32| {
+            if let (Ok(index), Ok(caret)) = (usize::try_from(row), usize::try_from(caret)) {
+                state.handle(Msg::Captions(M::ListSplit { index, caret }));
+            }
+        }));
+        list.on_merge(on_window!(|state, caret_row: i32| {
+            let caret_row = usize::try_from(caret_row).ok();
+            state.handle(Msg::Captions(M::ListMerge { caret_row }));
+        }));
+        list.on_delete(on_window!(|state| {
+            state.handle(Msg::Captions(M::ListDelete));
+        }));
+        list.on_nudge(on_window!(|state, seconds: f32| {
+            state.handle(Msg::Captions(M::ListNudge(f64::from(seconds))));
+        }));
+        list.on_keyword(on_window!(|state, row: i32, caret: i32| {
+            if let (Ok(index), Ok(caret)) = (usize::try_from(row), usize::try_from(caret)) {
+                state.handle(Msg::Captions(M::ListKeyword { index, caret }));
+            }
+        }));
+    }
     app.global::<crate::ui::CaptionStyles>()
         .on_picked(on_window!(|state, id: SharedString| {
-            state.prefs.caption_style = Some(id.to_string());
+            state.prefs.caption_look = Some(id.to_string());
             state.prefs.save(&state.host.dirs);
         }));
     app.global::<Meters>().on_clip_cleared({
@@ -1889,6 +1930,9 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     editor.on_stage_pressed(on_window!(|state, x: f32, y: f32, additive: bool| {
         state.stage_pressed(x, y, additive);
     }));
+    editor.on_stage_double_pressed(on_window!(|state, x: f32, y: f32| {
+        state.stage_double_pressed(x, y);
+    }));
     editor.on_stage_grip_pressed(on_window!(
         |state, id: SharedString, grip: i32, x: f32, y: f32| {
             state.stage_grip_pressed(id.as_str(), grip, x, y);
@@ -2005,7 +2049,8 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         .on_release(|| Shell::with(|_, app| app.invoke_blur()));
     editor.on_shortcut(move |action: SharedString| match action.as_str() {
         "import" | "export" | "settings" | "zoom-in" | "zoom-out" | "start" | "end"
-        | "prev-edit" | "next-edit" | "snap" | "magnetic" | "linkage" | "pan" | "preview-axis" => {
+        | "prev-edit" | "next-edit" | "snap" | "magnetic" | "linkage" | "pan" | "preview-axis"
+        | "preview-full" => {
             Shell::with(|_, app| app.invoke_app_menu_selected(action.clone()));
         }
         _ => Shell::with(|shell, app| {
@@ -2149,7 +2194,7 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
                 // apart — the same door on_shortcut keeps open.
                 "save" | "undo" | "redo" | "import" | "export" | "settings" | "zoom-in"
                 | "zoom-out" | "start" | "end" | "prev-edit" | "next-edit" | "snap" | "pan"
-                | "preview-axis" | "delete" => {
+                | "preview-axis" | "preview-full" | "delete" => {
                     let _asked = studio::Asked::by("shortcut");
                     app.invoke_app_menu_selected(SharedString::from(action));
                 }
@@ -2426,6 +2471,12 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     app.on_settings_playhead_stops_changed(on_window!(|state, on: bool| {
         state.handle(Msg::Settings(SettingsMsg::PlayheadStopsChanged(on)));
     }));
+    app.on_settings_click_moves_playhead_changed(on_window!(|state, on: bool| {
+        state.handle(Msg::Settings(SettingsMsg::ClickMovesPlayheadChanged(on)));
+    }));
+    app.on_settings_playhead_step_changed(on_window!(|state, index: i32| {
+        state.handle(Msg::Settings(SettingsMsg::PlayheadStepChanged(index)));
+    }));
     app.on_settings_proxies_changed(on_window!(|state, on: bool| {
         state.handle(Msg::Settings(SettingsMsg::ProxiesChanged(on)));
     }));
@@ -2579,11 +2630,8 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     app.on_captions_language_changed(on_window!(|state, index: i32| {
         state.handle(Msg::Captions(CaptionsMsg::LanguageChanged(index)));
     }));
-    app.on_captions_placement_changed(on_window!(|state, index: i32| {
-        state.handle(Msg::Captions(CaptionsMsg::PlacementChanged(index)));
-    }));
-    app.on_captions_size_changed(on_window!(|state, index: i32| {
-        state.handle(Msg::Captions(CaptionsMsg::SizeChanged(index)));
+    app.on_captions_split_changed(on_window!(|state, index: i32| {
+        state.handle(Msg::Captions(CaptionsMsg::SplitChanged(index)));
     }));
     app.on_captions_begin(on_window!(|state| {
         state.handle(Msg::Captions(CaptionsMsg::Begin));
@@ -2616,11 +2664,8 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     editor.on_captions_language_changed(on_window!(|state, index: i32| {
         state.handle(Msg::Captions(CaptionsMsg::LanguageChanged(index)));
     }));
-    editor.on_captions_placement_changed(on_window!(|state, index: i32| {
-        state.handle(Msg::Captions(CaptionsMsg::PlacementChanged(index)));
-    }));
-    editor.on_captions_size_changed(on_window!(|state, index: i32| {
-        state.handle(Msg::Captions(CaptionsMsg::SizeChanged(index)));
+    editor.on_captions_split_changed(on_window!(|state, index: i32| {
+        state.handle(Msg::Captions(CaptionsMsg::SplitChanged(index)));
     }));
     editor.on_captions_begin(on_window!(|state| {
         state.handle(Msg::Captions(CaptionsMsg::Begin));
@@ -2648,6 +2693,10 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     app.global::<Speech>()
         .on_model_changed(on_window!(|state, index: i32| {
             state.handle(Msg::Speech(SpeechMsg::ModelChanged(index)));
+        }));
+    app.global::<Speech>()
+        .on_language_changed(on_window!(|state, index: i32| {
+            state.handle(Msg::Speech(SpeechMsg::LanguageChanged(index)));
         }));
     app.global::<Speech>()
         .on_speed_changed(on_window!(|state, value: f32| {
@@ -2733,6 +2782,17 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
                             let on = !state.prefs.preview_axis;
                             state.handle(Msg::Timeline(TimelineMsg::PreviewAxisChanged(on)))
                         }
+                        // The monitor takes the whole window, or gives it
+                        // back; the window follows below, once the studio
+                        // is let go. Nothing on the launch screen, which
+                        // has no monitor.
+                        "preview-full" if !state.on_start => {
+                            state.preview_full = !state.preview_full;
+                            log::info!(
+                                "preview: full screen {}",
+                                if state.preview_full { "on" } else { "off" }
+                            );
+                        }
                         "magnetic" => state.handle(Msg::Timeline(TimelineMsg::MagneticToggled)),
                         "linkage" => {
                             let on = !doc_view::sequence(state.doc())
@@ -2791,6 +2851,9 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
                     log::debug!("close: quit_event_loop called (menu)");
                     return;
                 }
+                // After any row, not the preview's alone: closing the
+                // project from full screen gives the screen back too.
+                sync_full_screen(&app, &mut shell.studio.borrow_mut());
                 shell.studio.borrow_mut().refresh_art();
                 shell.studio.borrow().publish(&app, &shell.models);
             });
@@ -3173,7 +3236,7 @@ fn text_edit_shortcut(app: &App, action: &str) -> bool {
     let adapter = inner.window_adapter();
     match action {
         "copy" => {
-            input.as_pin_ref().copy(&adapter, &item);
+            input.as_pin_ref().copy(&adapter);
             true
         }
         "paste" => {
@@ -3186,6 +3249,38 @@ fn text_edit_shortcut(app: &App, action: &str) -> bool {
         }
         _ => false,
     }
+}
+
+/// Brings the window into step with the full-screen preview: over the whole
+/// screen while the monitor has the whole window, and back when it gives the
+/// window up - unless the window already covered the screen before the
+/// preview asked, in which case it is left as its person had it.
+///
+/// The window is told on the next turn of the event loop. Going full-screen
+/// resizes it, a resize calls back into the studio, and this runs with the
+/// studio borrowed.
+fn sync_full_screen(app: &App, studio: &mut Studio) {
+    // A project closed from full screen: the next one opens on its panels.
+    if studio.on_start {
+        studio.preview_full = false;
+    }
+    let want = studio.preview_full();
+    if want == studio.full_screen_shown {
+        return;
+    }
+    studio.full_screen_shown = want;
+    if want {
+        studio.window_was_full = app.window().is_fullscreen();
+    }
+    if studio.window_was_full {
+        return;
+    }
+    let weak = app.as_weak();
+    slint::Timer::single_shot(std::time::Duration::ZERO, move || {
+        if let Some(app) = weak.upgrade() {
+            app.window().set_fullscreen(want);
+        }
+    });
 }
 
 /// Adds a pane of `kind` beside the largest seat: to its right when that
@@ -3423,13 +3518,21 @@ fn leave(code: i32) -> ! {
 
 #[cfg(test)]
 mod tests {
-    use super::close_window;
+    use super::{IMPORT_MEDIA_EXTENSIONS, close_window};
     use std::cell::{Cell, RefCell};
     use std::path::Path;
 
     use concat_doc::commands::Command;
     use concat_host::session::PendingSave;
     use concat_host::{Session, projects};
+
+    /// The desktop Import dialog offers the AVCHD footage the media reader
+    /// already accepts.
+    #[test]
+    fn the_import_filter_offers_avchd_footage() {
+        assert!(IMPORT_MEDIA_EXTENSIONS.contains(&"mts"));
+        assert!(IMPORT_MEDIA_EXTENSIONS.contains(&"m2ts"));
+    }
 
     /// A scratch folder that removes itself when the test ends, pass, fail or
     /// panic. Its name carries the process id and the thread's so two tests

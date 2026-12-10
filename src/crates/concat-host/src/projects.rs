@@ -48,6 +48,8 @@ pub fn is_project(root: &Path) -> bool {
 }
 
 const RECENTS: &str = "recents.json";
+/// Locked by whichever process is changing the recents list.
+const RECENTS_LOCK: &str = "recents.lock";
 /// Long enough to be a working set of projects, short enough that the
 /// launch screen's grid stays scannable - and past a page of it, the screen
 /// has a search and a sort to find one by.
@@ -342,11 +344,14 @@ impl Temporary {
     /// symlink someone planted and fails rather than sharing a temporary
     /// with another save; a leftover from a crashed run makes it try another
     /// name.
-    fn open(root: &Path) -> Result<Temporary, String> {
+    ///
+    /// Named after the file it will replace, `name`, in the folder `dir`
+    /// that file is in: a rename only stays atomic within one file system.
+    fn open(dir: &Path, name: &str) -> Result<Temporary, String> {
         let mut attempts = 0;
         loop {
             let nonce = NEXT_TEMPORARY.fetch_add(1, Ordering::Relaxed);
-            let path = root.join(format!("{MANIFEST}.saving.{}.{nonce}", std::process::id()));
+            let path = dir.join(format!("{name}.saving.{}.{nonce}", std::process::id()));
             match std::fs::OpenOptions::new()
                 .write(true)
                 .create_new(true)
@@ -436,7 +441,7 @@ static NEXT_TEMPORARY: AtomicU64 = AtomicU64::new(0);
 /// loses the project, while a failed rename leaves the previous one intact.
 fn write_manifest(root: &Path, encoded: &[u8]) -> Result<(), String> {
     let manifest = manifest_path(root);
-    let mut temporary = Temporary::open(root)?;
+    let mut temporary = Temporary::open(root, MANIFEST)?;
     temporary.write(encoded)?;
     temporary.commit(&manifest)
 }
@@ -501,7 +506,7 @@ pub fn opened_copy_path(root: &Path) -> PathBuf {
 /// Written like the manifest: a temporary of its own, flushed, renamed.
 pub fn keep_opened_copy(path: &str, bytes: &[u8]) -> Result<(), String> {
     let root = Path::new(path);
-    let mut temporary = Temporary::open(root)?;
+    let mut temporary = Temporary::open(root, MANIFEST)?;
     temporary.write(bytes)?;
     temporary.commit(&opened_copy_path(root))
 }
@@ -542,7 +547,7 @@ pub fn keep_earlier_copy(path: &str, bytes: &[u8]) -> Result<PathBuf, String> {
             Err(error) => return Err(format!("could not read {}: {error}", copy.display())),
         }
     }
-    let mut temporary = Temporary::open(root)?;
+    let mut temporary = Temporary::open(root, MANIFEST)?;
     temporary.write(bytes)?;
     temporary.commit(&copy)?;
     Ok(copy)
@@ -632,6 +637,7 @@ pub fn save_document_ordered(
 
 /// Moves a project to the front of the recents list.
 pub fn remember(config: &Path, project: &ProjectInfo) -> Result<(), String> {
+    let _changing = recents_lock(config);
     let mut entries = read_recents(config);
     entries.retain(|entry| !same_path(&entry.path, &project.path));
     entries.insert(0, project.clone());
@@ -693,6 +699,7 @@ pub fn recents(config: &Path) -> Vec<Recent> {
 
 /// Removes one project from the list. The folder itself is left alone.
 pub fn forget(config: &Path, path: &str) -> Result<(), String> {
+    let _changing = recents_lock(config);
     let mut entries = read_recents(config);
     entries.retain(|entry| !same_path(&entry.path, path));
     write_recents(config, &entries)
@@ -707,14 +714,55 @@ fn read_recents(config: &Path) -> Vec<ProjectInfo> {
         .unwrap_or_default()
 }
 
+/// Writes the list the way a manifest is written: a temporary of its own,
+/// flushed, renamed over the list. Written in place, two writes at once -
+/// the window and the API both remember projects - could leave the end of
+/// a longer list behind a shorter one, a file that no longer reads, and so
+/// a launch screen with no recents at all.
 fn write_recents(config: &Path, entries: &[ProjectInfo]) -> Result<(), String> {
     std::fs::create_dir_all(config)
         .map_err(|error| format!("could not create {}: {error}", config.display()))?;
 
     let encoded = serde_json::to_vec_pretty(entries)
         .map_err(|error| format!("could not encode the recents list: {error}"))?;
-    std::fs::write(config.join(RECENTS), encoded)
-        .map_err(|error| format!("could not write the recents list: {error}"))
+    let mut temporary = Temporary::open(config, RECENTS)?;
+    temporary.write(&encoded)?;
+    temporary.commit(&config.join(RECENTS))
+}
+
+/// Held across a read of the list and the write made from it, so two
+/// changes cannot both start from the same reading and the second drop
+/// the first's project (#932). The window, `concat --mcp`, the CLI and a
+/// second window are separate processes that each remember what they open,
+/// so a mutex orders this process's threads and an OS lock on a file beside
+/// the list orders the processes. A lock file that cannot be opened (a
+/// read-only folder) leaves the mutex alone: no worse than before.
+fn recents_lock(config: &Path) -> RecentsLock {
+    static LOCK: Mutex<()> = Mutex::new(());
+    let threads = LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _ = std::fs::create_dir_all(config);
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(config.join(RECENTS_LOCK))
+        .and_then(|file| file.lock().map(|()| file))
+        .inspect_err(|error| {
+            log::warn!(
+                "projects: the recents list is changed without a lock other processes see: {error}"
+            );
+        })
+        .ok();
+    RecentsLock {
+        _file: file,
+        _threads: threads,
+    }
+}
+
+/// The two holds `recents_lock` takes; the file's lock goes when it closes.
+struct RecentsLock {
+    _file: Option<std::fs::File>,
+    _threads: std::sync::MutexGuard<'static, ()>,
 }
 
 /// Compares paths case-insensitively, because Windows does, and on Windows
@@ -774,35 +822,124 @@ fn is_device_name(name: &str) -> bool {
     matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL") || port("COM") || port("LPT")
 }
 
-/// Removes all cached artwork and waveforms from a project folder.
-///
-/// The cache is entirely regenerable, so the whole folder goes, subfolders
-/// (`art/`, peaks and all) included. `remove_file` alone would skip them:
-/// it refuses directories.
+/// Removes regenerable cached artwork, waveforms, proxies and scratch data
+/// from a project folder while keeping derived media (`freeze-*`, `enhance-*`,
+/// `reverse-*`) and any file in `cache/` referenced by the saved document.
 pub fn clear_cache(path: &str) -> Result<usize, String> {
-    let cache_dir = Path::new(path).join("cache");
+    let root = Path::new(path);
+    let cache_dir = root.join("cache");
     if !cache_dir.exists() {
         return Ok(0);
     }
-    let count = count_files(&cache_dir);
-    std::fs::remove_dir_all(&cache_dir)
-        .map_err(|error| format!("cannot remove {}: {error}", cache_dir.display()))?;
-    Ok(count)
+    let referenced = referenced_paths(root);
+    let (removed, empty) = sweep_dir(&cache_dir, &cache_dir, &referenced)?;
+    if empty {
+        std::fs::remove_dir(&cache_dir)
+            .map_err(|error| format!("cannot remove {}: {error}", cache_dir.display()))?;
+    }
+    Ok(removed)
 }
 
-/// Recursively counts the files under a directory, for the clear-cache toast.
-fn count_files(dir: &Path) -> usize {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return 0;
+/// Paths inside the project's saved document (`media` and `fonts`) that must
+/// not be swept if they live inside `cache/`.
+fn referenced_paths(root: &Path) -> Vec<PathBuf> {
+    let Ok(Some(document)) = crate::session::read_document(root) else {
+        return Vec::new();
     };
-    entries
-        .filter_map(|entry| entry.ok())
-        .map(|entry| {
-            let path = entry.path();
-            if path.is_dir() { count_files(&path) } else { 1 }
-        })
-        .sum()
+    let resolve = |raw: &str| {
+        let path = Path::new(raw);
+        if path.is_absolute() {
+            path.to_path_buf()
+        } else {
+            root.join(path)
+        }
+    };
+    let mut paths: Vec<PathBuf> = document
+        .media
+        .iter()
+        .filter(|(_, media)| !media.path.is_empty())
+        .map(|(_, media)| resolve(&media.path))
+        .collect();
+    paths.extend(
+        document
+            .fonts
+            .iter()
+            .filter(|font| !font.path.is_empty())
+            .map(|font| resolve(&font.path)),
+    );
+    paths
 }
+
+/// Whether a top-level filename in `cache/` is project-owned derived media
+/// rather than regenerable cache data. Preserved even when an edit has not
+/// been saved to disk yet.
+fn is_derived_media(name: &str) -> bool {
+    !name.ends_with(".part")
+        && (name.starts_with("freeze-")
+            || name.starts_with("enhance-")
+            || name.starts_with("reverse-"))
+}
+
+/// Whether `file` inside `cache_dir` should be spared by [`clear_cache`].
+fn is_kept(file: &Path, cache_dir: &Path, referenced: &[PathBuf]) -> bool {
+    if file.parent() == Some(cache_dir)
+        && file
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(is_derived_media)
+    {
+        return true;
+    }
+    let file_str = file.to_string_lossy();
+    let canonical = std::fs::canonicalize(file).ok();
+    referenced.iter().any(|target| {
+        if same_path(&file_str, &target.to_string_lossy()) {
+            return true;
+        }
+        let Some(canon) = canonical.as_ref() else {
+            return false;
+        };
+        std::fs::canonicalize(target).ok().as_ref() == Some(canon)
+    })
+}
+
+/// Recursively removes regenerable files under `dir`, returning how many files
+/// were removed and whether `dir` is now empty.
+fn sweep_dir(
+    dir: &Path,
+    cache_dir: &Path,
+    referenced: &[PathBuf],
+) -> Result<(usize, bool), String> {
+    let entries = std::fs::read_dir(dir)
+        .map_err(|error| format!("cannot read {}: {error}", dir.display()))?;
+    let mut removed = 0;
+    let mut kept_any = false;
+    for entry in entries {
+        let entry = entry.map_err(|error| format!("cannot read {}: {error}", dir.display()))?;
+        let entry_path = entry.path();
+        let file_type = entry
+            .file_type()
+            .map_err(|error| format!("cannot inspect {}: {error}", entry_path.display()))?;
+        if file_type.is_dir() {
+            let (sub_removed, empty) = sweep_dir(&entry_path, cache_dir, referenced)?;
+            removed += sub_removed;
+            if empty {
+                std::fs::remove_dir(&entry_path)
+                    .map_err(|error| format!("cannot remove {}: {error}", entry_path.display()))?;
+            } else {
+                kept_any = true;
+            }
+        } else if is_kept(&entry_path, cache_dir, referenced) {
+            kept_any = true;
+        } else {
+            std::fs::remove_file(&entry_path)
+                .map_err(|error| format!("cannot remove {}: {error}", entry_path.display()))?;
+            removed += 1;
+        }
+    }
+    Ok((removed, !kept_any))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -821,6 +958,90 @@ mod tests {
         let read: Vec<ProjectInfo> = serde_json::from_str(&list).expect("reads");
         assert_eq!(read[0].canvas, [0, 177, 64, 255]);
         assert_eq!(read[1].canvas, [0, 0, 0, 0]);
+    }
+
+    /// Processes remembering projects at once - the window and an agent's
+    /// `concat --mcp`, say - lose none of them (#932): this test's own
+    /// binary, run as children that each remember their own projects.
+    #[test]
+    fn recents_remembered_by_processes_at_once_all_land() {
+        const EACH: usize = 10;
+        if let Ok(child) = std::env::var("CONCAT_RECENTS_CHILD") {
+            let (config, who) = child.split_once('|').expect("config|who");
+            for round in 0..EACH {
+                let info = ProjectInfo {
+                    path: format!("/projects/{who}-{round}"),
+                    name: format!("{who}-{round}"),
+                    width: 8,
+                    height: 8,
+                    rate_num: 30,
+                    rate_den: 1,
+                    canvas: [0, 0, 0, 255],
+                    opened_at: round as u64,
+                };
+                remember(Path::new(config), &info).expect("remembers");
+            }
+            return;
+        }
+        let config = scratch("recents-processes");
+        let children: Vec<_> = (0..4)
+            .map(|who| {
+                std::process::Command::new(std::env::current_exe().expect("this test"))
+                    .args([
+                        "--exact",
+                        "projects::tests::recents_remembered_by_processes_at_once_all_land",
+                        "--test-threads=1",
+                    ])
+                    .env("CONCAT_RECENTS_CHILD", format!("{config}|{who}"))
+                    .stdout(std::process::Stdio::null())
+                    .spawn()
+                    .expect("a child")
+            })
+            .collect();
+        for mut child in children {
+            assert!(child.wait().expect("waits").success(), "a child failed");
+        }
+        let read = read_recents(Path::new(&config));
+        assert_eq!(read.len(), 4 * EACH, "every process's projects are kept");
+    }
+
+    /// Projects remembered from many threads at once leave a list that
+    /// reads and holds every one of them, and no temporary behind.
+    #[test]
+    fn recents_remembered_at_once_all_land_and_still_read() {
+        let config = PathBuf::from(scratch("recents-at-once"));
+        let threads: Vec<_> = (0..8)
+            .map(|thread| {
+                let config = config.clone();
+                std::thread::spawn(move || {
+                    for round in 0..10 {
+                        let info = ProjectInfo {
+                            path: format!("/projects/{thread}-{round}-{}", "x".repeat(thread * 40)),
+                            name: format!("{thread}-{round}"),
+                            width: 8,
+                            height: 8,
+                            rate_num: 30,
+                            rate_den: 1,
+                            canvas: [0, 0, 0, 255],
+                            opened_at: round,
+                        };
+                        remember(&config, &info).expect("remembers");
+                    }
+                })
+            })
+            .collect();
+        for thread in threads {
+            thread.join().expect("a thread");
+        }
+        let bytes = std::fs::read(config.join(RECENTS)).expect("a list");
+        let read: Vec<ProjectInfo> = serde_json::from_slice(&bytes).expect("reads");
+        assert_eq!(read.len(), 80.min(MAX_RECENTS));
+        let left: Vec<_> = std::fs::read_dir(&config)
+            .expect("the folder")
+            .filter_map(Result::ok)
+            .filter(|entry| entry.file_name().to_string_lossy().contains(".saving."))
+            .collect();
+        assert!(left.is_empty(), "no temporary is left behind");
     }
 
     #[test]
@@ -1081,6 +1302,82 @@ mod tests {
         assert_eq!(temporaries(&root), 0, "no temporary is left behind");
 
         let _ = std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o755));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn clear_cache_preserves_derived_media_and_referenced_files() {
+        use crate::test_doc::Doc;
+        use concat_doc::model::{Media, MediaKind, Size};
+
+        let root = scratch("clear-cache-keeps");
+        let root_path = Path::new(&root);
+        std::fs::write(root_path.join(MANIFEST), b"{}").expect("manifest");
+        let cache = root_path.join("cache");
+        std::fs::create_dir_all(cache.join("art")).expect("art dir");
+        std::fs::create_dir_all(cache.join("audio")).expect("audio dir");
+
+        let custom_still = cache.join("custom-still.png");
+        let mut doc = Doc::new();
+        doc.media(Media {
+            path: custom_still.to_string_lossy().into_owned(),
+            name: "custom-still.png".to_owned(),
+            kind: MediaKind::Image,
+            size: Size::new(16, 9),
+            ..Media::default()
+        });
+        concat_doc::save::save_document(&crate::session::document_path(root_path), &doc.0)
+            .expect("saves document");
+
+        let kept = [
+            cache.join("freeze-c1-500.png"),
+            cache.join("freeze-c2-1000.jpg"),
+            cache.join("enhance-deadbeef-2x.png"),
+            cache.join("reverse-deadbeef-0-1000.mp4"),
+            custom_still,
+        ];
+        let swept = [
+            cache.join("poster.jpg"),
+            cache.join("abc-b1000.peaks"),
+            cache.join("art").join("thumb.jpg"),
+            cache.join("audio").join("clip.pcm"),
+            cache.join(".freeze-c1-0.png.1.0.part"),
+            cache.join("freeze-partial.png.part"),
+        ];
+        for file in kept.iter().chain(swept.iter()) {
+            std::fs::write(file, b"data").expect("writes file");
+        }
+
+        let removed = clear_cache(&root).expect("clears");
+        assert_eq!(removed, swept.len());
+        for file in &kept {
+            assert!(
+                file.is_file(),
+                "expected {} to be preserved",
+                file.display()
+            );
+        }
+        for file in &swept {
+            assert!(!file.exists(), "expected {} to be removed", file.display());
+        }
+        assert!(!cache.join("art").exists());
+        assert!(!cache.join("audio").exists());
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn clear_cache_removes_empty_cache_folder_when_nothing_is_kept() {
+        let root = scratch("clear-cache-empty");
+        let cache = Path::new(&root).join("cache");
+        std::fs::create_dir_all(cache.join("art")).expect("art dir");
+        std::fs::write(cache.join("poster.jpg"), b"poster").expect("poster");
+        std::fs::write(cache.join("art").join("thumb.jpg"), b"thumb").expect("thumb");
+
+        assert_eq!(clear_cache(&root).expect("clears"), 2);
+        assert!(!cache.exists());
+        assert_eq!(clear_cache(&root).expect("idempotent"), 0);
+
         let _ = std::fs::remove_dir_all(&root);
     }
 }

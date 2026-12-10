@@ -509,6 +509,10 @@ pub enum Gesture {
         lanes: Vec<f32>,
         /// The pointer has left the dead zone around the press.
         started: bool,
+        /// The clip was last shown lifted to a lane above by a neighbour in
+        /// its way, rather than resting against it: it takes a longer pull
+        /// back to come down again, so the two never flicker between.
+        lifted: bool,
     },
     Trim {
         clip: String,
@@ -759,6 +763,7 @@ pub struct Models {
     pub stage: Rc<VecModel<StageItemData>>,
     pub guides: Rc<VecModel<StageGuideData>>,
     pub media: Rc<VecModel<MediaItemData>>,
+    pub templates: Rc<VecModel<TemplateCardData>>,
     pub video_effects: Rc<VecModel<EffectData>>,
     pub audio_effects: Rc<VecModel<EffectData>>,
     /// The catalogue's shelves, one list per kind, and the shelf labels.
@@ -829,6 +834,8 @@ pub struct Models {
     pub speech_model_details: Rc<VecModel<SharedString>>,
     pub speakers: Rc<VecModel<SharedString>>,
     pub speaker_details: Rc<VecModel<SharedString>>,
+    /// The speech sheet's languages; see `SpeechPane::language_rows`.
+    pub speech_languages: Rc<VecModel<SharedString>>,
     pub speaker_avatars: Rc<VecModel<crate::ui::AvatarData>>,
     pub speech_samples: Rc<VecModel<SharedString>>,
     /// The microphones the voiceover panel lists.
@@ -850,8 +857,6 @@ pub struct Models {
     pub seats: Rc<VecModel<SeatBox>>,
     pub dividers: Rc<VecModel<DockDivider>>,
     pub recents: Rc<VecModel<RecentProjectData>>,
-    /// The Text page's presets, published once from the loaded list.
-    pub text_presets: Rc<VecModel<TextPresetData>>,
     /// The Latin ones, for the Text page's Styles shelf.
     pub style_presets: Rc<VecModel<TextPresetData>>,
     /// The rest, by the writing they are for, for its Languages shelf.
@@ -860,8 +865,10 @@ pub struct Models {
     pub font_families: Rc<VecModel<SharedString>>,
     /// Those of them the font picker's search lets through.
     pub font_matches: Rc<VecModel<SharedString>>,
-    /// The text presets the captions' style search lets through.
-    pub caption_styles: Rc<VecModel<TextPresetData>>,
+    /// The caption styles' cards.
+    pub caption_cards: Rc<VecModel<crate::ui::CaptionStyleCard>>,
+    /// The caption list's rows.
+    pub caption_rows: Rc<VecModel<crate::ui::CaptionRowData>>,
 }
 
 impl Models {
@@ -873,6 +880,7 @@ impl Models {
             stage: Rc::new(VecModel::default()),
             guides: Rc::new(VecModel::default()),
             media: Rc::new(VecModel::default()),
+            templates: Rc::new(VecModel::default()),
             video_effects: Rc::new(VecModel::default()),
             audio_effects: Rc::new(VecModel::default()),
             catalogue_effects: Rc::new(VecModel::default()),
@@ -916,6 +924,7 @@ impl Models {
             speech_model_details: Rc::new(VecModel::default()),
             speakers: Rc::new(VecModel::default()),
             speaker_details: Rc::new(VecModel::default()),
+            speech_languages: Rc::new(VecModel::default()),
             speaker_avatars: Rc::new(VecModel::default()),
             speech_samples: Rc::new(VecModel::default()),
             voiceover_devices: Rc::new(VecModel::default()),
@@ -933,12 +942,12 @@ impl Models {
             seats: Rc::new(VecModel::default()),
             dividers: Rc::new(VecModel::default()),
             recents: Rc::new(VecModel::default()),
-            text_presets: Rc::new(VecModel::default()),
             style_presets: Rc::new(VecModel::default()),
             language_presets: Rc::new(VecModel::default()),
             font_families: Rc::new(VecModel::default()),
             font_matches: Rc::new(VecModel::default()),
-            caption_styles: Rc::new(VecModel::default()),
+            caption_cards: Rc::new(VecModel::default()),
+            caption_rows: Rc::new(VecModel::default()),
         }
     }
 }
@@ -1053,6 +1062,8 @@ pub struct Studio {
     /// Unsaved changes, and the timer that writes them.
     dirty: bool,
     autosave: slint::Timer,
+    /// The user's saved template bundles, loaded at startup and after saves.
+    saved_templates: Vec<concat_host::templates::TemplateInfo>,
 
     // ── the bin ──
     pub media: crate::panes::media_bin::MediaBin,
@@ -1097,10 +1108,6 @@ pub struct Studio {
     pub playhead: f32,
     pub playing: bool,
     transport: slint::Timer,
-    /// The phone's lanes carrying on after a finger throws them, and the
-    /// beat that moves them while they do; see `panes::glide`.
-    coast: crate::panes::glide::Coast,
-    glide_beat: slint::Timer,
     /// The preview axis: the instant under the pointer while it crosses the
     /// lanes, which the monitor shows instead of the playhead's. None when
     /// the pointer is elsewhere, or the axis is off, or the cut is playing.
@@ -1126,6 +1133,18 @@ pub struct Studio {
     /// into. Read through [`Studio::selected_transition`], which holds it
     /// to an empty clip selection and a clip that still has one.
     pub transition_selected: Option<String>,
+    /// The monitor has the whole window, and the window the whole screen:
+    /// the full-screen preview. A fact of the sitting, not a preference -
+    /// the next launch opens on the panels. Read it through
+    /// [`Studio::preview_full`], which knows there is no monitor on the
+    /// launch screen.
+    pub preview_full: bool,
+    /// What the window was last told about it, and whether it already
+    /// covered the screen before the preview asked: a window its person
+    /// made full-screen stays so when the preview gives the screen back.
+    /// See `sync_full_screen` in lib.rs.
+    pub full_screen_shown: bool,
+    pub window_was_full: bool,
     pub open_menu: i32,
     pub menu_bar_token: i32,
     pub menu_target: Option<String>,
@@ -1169,6 +1188,9 @@ pub struct Studio {
     /// Where the inspector should go, and a count that changes every time
     /// something is applied from the library; see `Editor.inspector-jump-token`.
     pub inspector_jump: (i32, &'static str, &'static str),
+    /// Bumped when a title is double-clicked on the stage: the inspector
+    /// opens its words for typing. See `Editor.words-edit-token`.
+    pub words_edit: i32,
     /// Bumped when the library should show its Media page: a file the
     /// editor just made and put in the bin. See `Editor.media-jump-token`.
     pub media_jump: i32,
@@ -2021,6 +2043,7 @@ fn command_kind(command: &Command) -> &'static str {
             }
         }
         Command::PlaceCaptions { .. } => "Add captions",
+        Command::EditCaptions { .. } => "Edit captions",
         Command::SetCaptionLook { look: Some(_), .. } => "Caption style",
         Command::SetCaptionLook { look: None, .. } => "Captions to titles",
         Command::SetCover { cover: Some(_) } => "Set cover",
@@ -2945,6 +2968,7 @@ impl Studio {
         let languages = i18n::languages(&host.dirs);
         let recents = projects::recents(&host.dirs.config);
         let text_presets = presets::all(&host.dirs);
+        let saved_templates = templates::list(&host.dirs.config);
         let mut studio = Self {
             prefs,
             library: Default::default(),
@@ -2953,6 +2977,7 @@ impl Studio {
             document: Document::default(),
             dirty: false,
             autosave: slint::Timer::default(),
+            saved_templates,
             media: crate::panes::media_bin::MediaBin::default(),
             peaks: HashMap::new(),
             beats: HashMap::new(),
@@ -2973,8 +2998,6 @@ impl Studio {
             // ~20px a second: a ten-second cut fits a pane at its default width.
             playing: false,
             transport: slint::Timer::default(),
-            coast: crate::panes::glide::Coast::default(),
-            glide_beat: slint::Timer::default(),
             hover: None,
             hover_hush: slint::Timer::default(),
             clipboard: Vec::new(),
@@ -2985,6 +3008,9 @@ impl Studio {
             unread_pending: None,
             confirm: None,
             transition_selected: None,
+            preview_full: false,
+            full_screen_shown: false,
+            window_was_full: false,
             open_menu: -1,
             menu_bar_token: 0,
             menu_target: None,
@@ -3008,6 +3034,7 @@ impl Studio {
             gesture: Gesture::None,
             stage_guides: Vec::new(),
             inspector_jump: (0, "", ""),
+            words_edit: 0,
             media_jump: 0,
             captions_jump: 0,
             audition: None,
@@ -3436,6 +3463,90 @@ mod tests {
             detach_plan(Kind::Audio, false, true, false),
             DetachPlan::NoSound
         );
+    }
+
+    /// A scrubbed playhead lands on the nearest target inside the pull, and
+    /// where it was asked to go when none is that near.
+    #[test]
+    fn a_scrub_is_pulled_to_the_nearest_edge_in_reach() {
+        // Every number here is exact in binary, the edge of the pull too.
+        // No steps here: the targets alone.
+        let pulled = |time, targets: &[f32]| {
+            super::edit::scrub_lands(time, 0.25, targets.iter().copied(), None)
+        };
+        let edges = [0.0, 2.0, 2.5, 5.0];
+        assert_eq!(pulled(2.125, &edges), 2.0);
+        assert_eq!(pulled(2.375, &edges), 2.5);
+        assert_eq!(pulled(3.5, &edges), 3.5);
+        // On the edge of the pull is outside it.
+        assert_eq!(pulled(4.75, &edges), 4.75);
+        assert_eq!(pulled(1.0, &[]), 1.0);
+    }
+
+    /// A stepped scrub lands on the nearest frame of the timeline's rate,
+    /// a whole rate or a slowed one, on the nearest of every five frames,
+    /// or on the nearest half second; a snap target inside the pull wins
+    /// over the steps, and Smooth leaves the scrub where it was asked.
+    #[test]
+    fn a_stepped_scrub_lands_on_the_grid_unless_a_target_is_in_reach() {
+        use super::edit::scrub_lands;
+        use crate::prefs::PlayheadStep;
+        use concat_doc::Rate;
+
+        let none: [f32; 0] = [];
+        // Where a landing puts the playhead, as the document reads it back:
+        // the frame showing there, which must be the frame stepped to and
+        // not the one before it, and how far that is from the frame's
+        // first tick.
+        let lands_on = |rate: Rate, landed: f32, k: i64| {
+            let at = doc_view::tick(f64::from(landed));
+            assert_eq!(rate.frame_at(at), Some(k), "{landed} s at {rate}");
+            let start = doc_view::secs(rate.frame_start(k).unwrap());
+            // As near as the playhead's own seconds can say it.
+            let grain = 2.0 * f64::from(f32::EPSILON) * start.max(1.0);
+            assert!(
+                (doc_view::secs(at) - start).abs() <= grain,
+                "{landed} s is not the start of frame {k} at {rate}"
+            );
+        };
+
+        // Thirty a second: 1.01 s is frame 30, 1.02 s nearer frame 31.
+        let thirty = PlayheadStep::Frame.grid(Rate::FPS_30);
+        lands_on(Rate::FPS_30, scrub_lands(1.01, 0.0, none, thirty), 30);
+        lands_on(Rate::FPS_30, scrub_lands(1.02, 0.0, none, thirty), 31);
+        // 29.97: frame 300 starts at 10.01 s, and 10.02 s is still on it;
+        // an hour in, frame 107,892 is still that frame and no other.
+        let slowed = PlayheadStep::Frame.grid(Rate::FPS_29_97);
+        lands_on(Rate::FPS_29_97, scrub_lands(10.02, 0.0, none, slowed), 300);
+        let hour = doc_view::secs(Rate::FPS_29_97.frame_start(107_892).unwrap()) as f32 + 0.004;
+        lands_on(
+            Rate::FPS_29_97,
+            scrub_lands(hour, 0.0, none, slowed),
+            107_892,
+        );
+        // Every five frames at thirty: 0.2 s is frame 6, nearest to 5.
+        let fives = PlayheadStep::Frames5.grid(Rate::FPS_30);
+        lands_on(Rate::FPS_30, scrub_lands(0.2, 0.0, none, fives), 5);
+
+        // The half-second grid, whatever the timeline's rate; halfway
+        // goes to the later step.
+        let halves = PlayheadStep::HalfSecond.grid(Rate::FPS_29_97);
+        assert_eq!(scrub_lands(1.2, 0.0, none, halves), 1.0);
+        assert_eq!(scrub_lands(1.3, 0.0, none, halves), 1.5);
+        assert_eq!(scrub_lands(1.25, 0.0, none, halves), 1.5);
+        let seconds = PlayheadStep::Second.grid(Rate::FPS_30);
+        assert_eq!(scrub_lands(2.6, 0.0, none, seconds), 3.0);
+
+        // A target inside the pull wins over the step; one outside it
+        // leaves the step to decide.
+        assert_eq!(scrub_lands(1.2, 0.0625, [1.25], halves), 1.25);
+        assert_eq!(scrub_lands(1.2, 0.0625, [1.375], halves), 1.0);
+
+        // Smooth: only the targets pull.
+        let smooth = PlayheadStep::Smooth.grid(Rate::FPS_30);
+        assert_eq!(smooth, None);
+        assert_eq!(scrub_lands(1.01, 0.0, none, smooth), 1.01);
+        assert_eq!(scrub_lands(1.01, 0.0625, [1.0], smooth), 1.0);
     }
 
     /// A click on a clip is a move to where it already is, and is no edit:

@@ -109,6 +109,7 @@ export component Seat inherits Rectangle {
             pane-removed => { root.removed(); }
 
             items: Editor.media;
+            templates: Editor.templates;
             count-all: Editor.media-count-all;
             count-video: Editor.media-count-video;
             count-audio: Editor.media-count-audio;
@@ -129,8 +130,7 @@ export component Seat inherits Rectangle {
             captions-text-edited(text) => { Editor.captions-text-edited(text); }
             captions-model-changed(index) => { Editor.captions-model-changed(index); }
             captions-language-changed(index) => { Editor.captions-language-changed(index); }
-            captions-placement-changed(index) => { Editor.captions-placement-changed(index); }
-            captions-size-changed(index) => { Editor.captions-size-changed(index); }
+            captions-split-changed(index) => { Editor.captions-split-changed(index); }
             captions-begin => { Editor.captions-begin(); }
             captions-cancel => { Editor.captions-cancel(); }
             captions-import-srt => { Editor.captions-import-srt(); }
@@ -181,6 +181,7 @@ export component Seat inherits Rectangle {
             audition-filter(id) => { Editor.library-audition-filter(id); }
             apply-audio(id) => { Editor.library-apply-audio(id); }
             save-template => { Editor.library-save-template(); }
+            use-template(path) => { Editor.library-use-template(path); }
             import-lut => { Editor.library-import-lut(); }
             add-adjustment(label) => { Editor.library-add-adjustment(label); }
             apply-lut(id, label) => { Editor.library-apply-lut(id, label); }
@@ -197,6 +198,8 @@ export component Seat inherits Rectangle {
             pane-seat: root.index;
             pane-removable: Editor.seats.length > 1;
             pane-removed => { root.removed(); }
+            full: Editor.preview-full;
+            full-toggled => { Editor.shortcut("preview-full"); }
 
             previewing: Editor.library-audition != "";
             preview-ended => { Editor.library-audition-filter(Editor.library-audition); }
@@ -246,6 +249,7 @@ export component Seat inherits Rectangle {
                 Editor.blur();
                 Editor.stage-pressed(x, y, additive);
             }
+            stage-double-pressed(x, y) => { Editor.stage-double-pressed(x, y); }
             stage-grip-pressed(id, grip, x, y) => {
                 Editor.blur();
                 Editor.stage-grip-pressed(id, grip, x, y);
@@ -306,6 +310,7 @@ export component Seat inherits Rectangle {
             jump-token: Editor.inspector-jump-token;
             jump-tab: Editor.inspector-jump-tab;
             jump-section: Editor.inspector-jump-section;
+            words-token: Editor.words-edit-token;
             chain-add(audio, id) => { Editor.chain-add(audio, id); }
             chain-toggle(audio, index) => { Editor.chain-toggle(audio, index); }
             chain-move-by(audio, index, delta) => { Editor.chain-move-by(audio, index, delta); }
@@ -445,11 +450,13 @@ export component Seat inherits Rectangle {
             key-marks: Editor.key-marks;
             tool: Editor.tool;
             snap: Editor.snap;
+            playhead-snap: Editor.playhead-snap;
             magnetic: Editor.magnetic;
             linkage: Editor.linkage;
             pan-mode: Editor.pan-mode;
             trim-follow: Editor.trim-follow;
             meters-shown: Editor.meters-shown;
+            click-moves-playhead: Editor.click-moves-playhead;
             preview-axis: Editor.preview-axis;
             preview-axis-audio: Editor.preview-axis-audio;
             selected-count: Editor.selected-count;
@@ -478,6 +485,7 @@ export component Seat inherits Rectangle {
             tab-moved(from, to) => { Editor.tab-moved(from, to); }
             tool-changed(tool) => { Editor.tool-changed(tool); }
             snap-changed(snap) => { Editor.snap-changed(snap); }
+            playhead-snap-changed(on) => { Editor.playhead-snap-changed(on); }
             magnetic-changed(on) => { Editor.magnetic-changed(on); }
             linkage-changed(on) => { Editor.linkage-changed(on); }
             pan-changed(on) => { Editor.pan-changed(on); }
