@@ -249,11 +249,16 @@ impl Studio {
                 // A project of an earlier Concat, just made into one of
                 // this one, is said instead: its document is new, so it
                 // has nothing unread.
+                // Clips Kitty (PATCHES.md, "The project model"): inside Clips
+                // Kitty the earlier-project notice is not raised: the app
+                // opens a 3.0 clip as it always did, and the original file
+                // is kept beside it (`concat.earlier.json`).
                 let unread = self.session.as_ref().and_then(|session| {
-                    session
-                        .imported()
-                        .map(earlier_notice)
-                        .or_else(|| unread_notice(session.notes()))
+                    match session.imported() {
+                        Some(_) if crate::embed::active() => None,
+                        Some(notes) => Some(earlier_notice(notes)),
+                        None => unread_notice(session.notes()),
+                    }
                 });
 
                 // Log missing media to file for debugging
