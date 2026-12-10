@@ -1444,7 +1444,9 @@ pub fn engine_blend(blend: &Blend) -> concat_core::Blend {
 pub fn doc_blend(blend: concat_core::Blend) -> Blend {
     use concat_core::Blend as Engine;
     match blend {
-        Engine::Normal => Blend::Normal,
+        // Clips Kitty (PATCHES.md section 15): the display-gamma over is
+        // never a document's own blend, only the `kittyBlend` key's.
+        Engine::Normal | Engine::Display => Blend::Normal,
         Engine::Multiply => Blend::Multiply,
         Engine::Screen => Blend::Screen,
         Engine::Add => Blend::Add,
