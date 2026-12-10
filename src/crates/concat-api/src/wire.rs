@@ -3221,6 +3221,35 @@ pub fn is<I: TypedId>(any: concat_doc::AnyId) -> bool {
     any.typed::<I>().is_some()
 }
 
+/// Whether Clips Kitty started this process (Clips Kitty, PATCHES.md
+/// section 16): `CLIPS_KITTY_HOST=1`, set by its automation and its
+/// embedded editor's launch only.
+pub fn kitty_host() -> bool {
+    std::env::var("CLIPS_KITTY_HOST").is_ok_and(|v| v == "1")
+}
+
+/// The files a `kittyPatch` names with `{"$probe": path}`, probed.
+pub fn probe_patch(patch: &serde_json::Value) -> Result<Vec<(String, m::Media)>, String> {
+    let mut out = Vec::new();
+    if let Some(put) = patch
+        .get("media")
+        .and_then(|t| t.get("put"))
+        .and_then(serde_json::Value::as_object)
+    {
+        for record in put.values() {
+            if let Some(path) = record.get("$probe").and_then(serde_json::Value::as_str)
+                && !out.iter().any(|(p, _): &(String, m::Media)| p == path)
+            {
+                let media = concat_host::media::probe(path)
+                    .map_err(|error| format!("{path} could not be read: {error}"))?
+                    .to_new_media();
+                out.push((path.to_owned(), media));
+            }
+        }
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3265,33 +3294,4 @@ mod tests {
         let error = to_doc(&document, &command).expect_err("refused");
         assert!(error.contains("start"), "{error}");
     }
-}
-
-/// Whether Clips Kitty started this process (Clips Kitty, PATCHES.md
-/// section 16): `CLIPS_KITTY_HOST=1`, set by its automation and its
-/// embedded editor's launch only.
-pub fn kitty_host() -> bool {
-    std::env::var("CLIPS_KITTY_HOST").is_ok_and(|v| v == "1")
-}
-
-/// The files a `kittyPatch` names with `{"$probe": path}`, probed.
-pub fn probe_patch(patch: &serde_json::Value) -> Result<Vec<(String, m::Media)>, String> {
-    let mut out = Vec::new();
-    if let Some(put) = patch
-        .get("media")
-        .and_then(|t| t.get("put"))
-        .and_then(serde_json::Value::as_object)
-    {
-        for record in put.values() {
-            if let Some(path) = record.get("$probe").and_then(serde_json::Value::as_str)
-                && !out.iter().any(|(p, _): &(String, m::Media)| p == path)
-            {
-                let media = concat_host::media::probe(path)
-                    .map_err(|error| format!("{path} could not be read: {error}"))?
-                    .to_new_media();
-                out.push((path.to_owned(), media));
-            }
-        }
-    }
-    Ok(out)
 }

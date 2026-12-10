@@ -481,6 +481,7 @@ impl Studio {
     /// for an edit the host makes to the project on screen, the host
     /// being the one to tell (Clips Kitty, `crate::kitty_live`, PATCHES.md
     /// section 16). `None` with no project open.
+    #[cfg_attr(not(windows), allow(dead_code))]
     pub(crate) fn try_apply(
         &mut self,
         command: Command,

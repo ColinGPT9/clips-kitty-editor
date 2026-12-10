@@ -990,7 +990,7 @@ mod tests {
         let _two = Client::connect(&server);
         assert!(eventually(|| server.connections() == 2));
         let mut third = Client::reach(&server);
-        let refused = third.auth(server.token());
+        let refused = third.auth(&server.token());
         assert!(
             refused.get("error").is_some(),
             "a third caller is refused: {refused}"

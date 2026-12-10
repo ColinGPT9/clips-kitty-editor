@@ -286,7 +286,7 @@ pub(crate) fn parse_apply(
         Some(Value::String(job)) if !job.is_empty() => Some(job.clone()),
         Some(_) => return Err(Refusal::new("not_allowed", "job is a name")),
     };
-    let mut command = match params.get("command") {
+    let command = match params.get("command") {
         Some(command @ Value::Object(_)) => command.clone(),
         _ => {
             return Err(Refusal::new(
