@@ -125,12 +125,21 @@ mod tests {
     #[test]
     fn notes_of_our_keys_alone_go_and_mixed_ones_name_the_rest() {
         let kept = settle_notes(vec![
-            note("clip c1", "kept kittyRole, kittyTimeLink, which this version has no place for"),
-            note("clip c2", "kept glow, kittyBlend, which this version has no place for"),
+            note(
+                "clip c1",
+                "kept kittyRole, kittyTimeLink, which this version has no place for",
+            ),
+            note(
+                "clip c2",
+                "kept glow, kittyBlend, which this version has no place for",
+            ),
             note("clip c3", "its speed was rounded"),
         ]);
         assert_eq!(kept.len(), 2);
-        assert_eq!(kept[0].what, "kept glow, which this version has no place for");
+        assert_eq!(
+            kept[0].what,
+            "kept glow, which this version has no place for"
+        );
         assert_eq!(kept[1].what, "its speed was rounded");
     }
 
@@ -172,13 +181,19 @@ mod tests {
         assert!(model.residual.fields.iter().all(|(n, _)| n != "imported"));
         for (old, id) in &imported.sequences {
             let s = model.sequences.get(*id).expect("a sequence");
-            assert_eq!(kitty::get_str(&s.residual, WAS).as_deref(), Some(old.as_str()));
+            assert_eq!(
+                kitty::get_str(&s.residual, WAS).as_deref(),
+                Some(old.as_str())
+            );
         }
         let mut blends = 0;
         let mut links = 0;
         for (_, item) in model.items.iter() {
             if kitty::get_str(&item.residual, "kittyBlend").as_deref() == Some("display") {
-                assert_eq!(kitty::get(&item.residual, "kittyAnimation"), Some(json!({"id": "x"})));
+                assert_eq!(
+                    kitty::get(&item.residual, "kittyAnimation"),
+                    Some(json!({"id": "x"}))
+                );
                 assert!(item.residual.fields.iter().any(|(n, _)| n == "kittyBlend"));
                 blends += 1;
             }
@@ -191,7 +206,9 @@ mod tests {
         let anim = model
             .lanes
             .iter()
-            .filter(|(_, lane)| kitty::get_str(&lane.residual, "kittyRole").as_deref() == Some("anim"))
+            .filter(|(_, lane)| {
+                kitty::get_str(&lane.residual, "kittyRole").as_deref() == Some("anim")
+            })
             .count();
         assert_eq!(anim, 2, "the overflow lane keeps the track's role");
         assert!(

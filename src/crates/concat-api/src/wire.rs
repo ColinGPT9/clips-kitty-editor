@@ -2677,7 +2677,10 @@ pub fn to_doc(model: &Model, command: &Command) -> Result<doc::Command, String> 
         },
         W::KittyPatch { patch } => {
             if !kitty_host() {
-                return Err("kittyPatch is Clips Kitty's own; this process was not started by it".to_owned());
+                return Err(
+                    "kittyPatch is Clips Kitty's own; this process was not started by it"
+                        .to_owned(),
+                );
             }
             let mut patch = serde_json::Value::Object(patch.clone());
             if let Some(fields) = patch.as_object_mut() {

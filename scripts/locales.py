@@ -167,6 +167,13 @@ def kitty_problems() -> list[str]:
     English in locales-kitty/en.json, en.json lists nothing the source does
     not use, and every file there has the same keys as en.json."""
     used = {key for key in code_keys() if key.startswith(KITTY_PREFIX)}
+    # Features parked until they are ported to the new project model
+    # (kitty-parked/README.md) keep their words: a key their code uses
+    # counts as used.
+    for path in [*(ROOT / "kitty-parked").rglob("*.rs"), *(ROOT / "kitty-parked").rglob("*.diff")]:
+        used.update(key for key in (unescape(m.group(1)) for m in
+                    RUST_CALL.finditer(live(path.read_text(encoding="utf-8"), True)))
+                    if key.startswith(KITTY_PREFIX))
     if not KITTY_LOCALES.is_dir():
         return [f"no English: {key!r} - add it to locales-kitty/en.json" for key in sorted(used)]
     english = {k for k in read(KITTY_LOCALES / "en.json") if k != "_"}

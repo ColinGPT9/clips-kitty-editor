@@ -6,10 +6,10 @@
 
 mod fixture;
 
+use concat_doc::Origin;
 use concat_doc::commands::{Command, run};
 use concat_doc::kitty;
 use concat_doc::model::{Content, Heard, Item, Title};
-use concat_doc::Origin;
 use fixture::{at, cut, fixture, len, place};
 use serde_json::{Value, json};
 
@@ -45,10 +45,16 @@ fn new_records_are_made_with_their_references_and_our_keys() {
     let item = out.applied.minted[1].typed().expect("an item id");
     assert_eq!(out.applied.created, Some(out.applied.minted[1]));
     let lane_record = model.lanes.get(lane).expect("the lane");
-    assert_eq!(kitty::get_str(&lane_record.residual, "kittyRole").as_deref(), Some("anim"));
+    assert_eq!(
+        kitty::get_str(&lane_record.residual, "kittyRole").as_deref(),
+        Some("anim")
+    );
     let item_record = model.items.get(item).expect("the item");
     assert_eq!(item_record.lane, lane);
-    assert_eq!(kitty::get_str(&item_record.residual, "kittyBlend").as_deref(), Some("display"));
+    assert_eq!(
+        kitty::get_str(&item_record.residual, "kittyBlend").as_deref(),
+        Some("display")
+    );
     assert_eq!(
         kitty::get(&item_record.residual, "kittyAnimation"),
         Some(json!({"file": "a.mov"}))
@@ -67,11 +73,17 @@ fn a_patch_with_one_bad_record_changes_nothing() {
         "lanes": {"put": {"new:1": {"sequence": f.seq.to_string(), "order": "t"}}},
         "items": {"put": {"new:1": {"lane": "new:9", "start": 0, "len": 100}}}
     });
-    assert!(run(&f.doc, &patch(p), Origin(0)).is_err(), "new:9 is made by nothing");
+    assert!(
+        run(&f.doc, &patch(p), Origin(0)).is_err(),
+        "new:9 is made by nothing"
+    );
     let p = json!({"op": "kittyPatch", "items": {"remove": ["c999"]}});
     assert!(run(&f.doc, &patch(p), Origin(0)).is_err(), "not there");
     let p = json!({"op": "kittyPatch", "document": {"glow": 1}});
-    assert!(run(&f.doc, &patch(p), Origin(0)).is_err(), "not one of ours");
+    assert!(
+        run(&f.doc, &patch(p), Origin(0)).is_err(),
+        "not one of ours"
+    );
     let mut doc = f.doc.clone();
     let piece = place(&mut doc, cut(f.low, 0.0, 2.0, f.video));
     let p = json!({"op": "kittyPatch", "lanes": {"remove": [f.low.to_string()]}});
@@ -111,7 +123,11 @@ fn a_piece_put_on_its_own_id_moves_and_keeps_what_was_heard_in_it() {
     let p = json!({"op": "kittyPatch", "items": {"put": {piece.to_string(): record}}});
     let out = run(&doc, &patch(p), Origin(0)).expect("made");
     let after = out.commit.expect("a change").into_document();
-    let heard = after.tables().items.get(caption).expect("the caption stays");
+    let heard = after
+        .tables()
+        .items
+        .get(caption)
+        .expect("the caption stays");
     assert!(heard.heard.is_some(), "still heard in its piece");
     assert_eq!(heard.start, at(2.0), "and gone with it");
 }

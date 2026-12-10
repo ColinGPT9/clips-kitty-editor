@@ -2237,7 +2237,11 @@ fn command_words(command: &Command) -> String {
                     })
                     .sum()
             };
-            format!("{kind}: {} put, {} taken away", count("put"), count("remove"))
+            format!(
+                "{kind}: {} put, {} taken away",
+                count("put"),
+                count("remove")
+            )
         }
         Command::UpdateMediaPath { path, .. } => {
             format!("{kind} to {}", file_name_of(path))

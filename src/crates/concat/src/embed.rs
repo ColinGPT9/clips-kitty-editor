@@ -934,15 +934,10 @@ fn switch_project(studio: &mut crate::studio::Studio, path: &str) -> Result<(), 
         .ok_or_else(|| "the project's folder is not valid Unicode".to_owned())?
         .to_owned();
     // Read and checked before the open project is touched: a folder that
-    // is no project, or one another process holds, leaves it as it was.
+    // is no project leaves it as it was. One another process holds is
+    // refused by the open itself (Concat dropped the lock's peek in
+    // v0.2.14, #940), and then the project that was open opens again.
     concat_host::projects::open(&folder)?;
-    if let Some(owner) = concat_host::lock::ProjectLock::holder(Path::new(&folder)) {
-        let pid = owner
-            .pid
-            .map(|pid| pid.to_string())
-            .unwrap_or_else(|| "?".to_owned());
-        return Err(crate::i18n::tf("studio.projectOpenElsewhere", &[&pid]));
-    }
     let before = studio
         .session
         .as_ref()

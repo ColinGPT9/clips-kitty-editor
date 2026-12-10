@@ -104,7 +104,9 @@ pub(crate) fn observe(studio: &Studio) -> u64 {
         .session
         .as_ref()
         .map(|session| (session.path().to_owned(), session.document().revision().0));
-    let mut seen = SEEN.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut seen = SEEN
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     if *seen != now {
         *seen = now;
         REVISION.fetch_add(1, Ordering::Relaxed);
@@ -307,7 +309,10 @@ pub(crate) fn parse_apply(
             .and_then(|item| item.get("$probe"))
             .and_then(Value::as_str)
     {
-        if command["item"].as_object().is_some_and(|item| item.len() != 1) {
+        if command["item"]
+            .as_object()
+            .is_some_and(|item| item.len() != 1)
+        {
             return Err(Refusal::new("failed", "$probe stands alone, naming a file"));
         }
         let media = probe(path).map_err(|why| Refusal::new("failed", why))?;
@@ -328,7 +333,6 @@ pub(crate) fn parse_apply(
         command,
     })
 }
-
 
 /// What a `host.live_read` asks for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -501,11 +505,14 @@ fn land(
     check_rev(rev, before)?;
     let command = match command {
         Asked::Doc(command) => command,
-        Asked::Wire(wanted) => wire::to_doc(studio.doc(), &wanted)
-            .map_err(|why| Refusal::new("not_allowed", why))?,
+        Asked::Wire(wanted) => {
+            wire::to_doc(studio.doc(), &wanted).map_err(|why| Refusal::new("not_allowed", why))?
+        }
     };
     let minted = match &command {
-        DocCommand::KittyPatch { patch, .. } => Some(concat_doc::file::kitty_patch::new_names(patch)),
+        DocCommand::KittyPatch { patch, .. } => {
+            Some(concat_doc::file::kitty_patch::new_names(patch))
+        }
         _ => None,
     };
     let applied = studio

@@ -78,7 +78,11 @@ pub fn set(residual: &mut Residual, key: &str, value: Option<&Value>) {
 
 /// Takes `key` out of `imported`; `imported` goes when it is left empty.
 fn drop_imported(residual: &mut Residual, key: &str) {
-    let Some(at) = residual.fields.iter().position(|(name, _)| name == IMPORTED) else {
+    let Some(at) = residual
+        .fields
+        .iter()
+        .position(|(name, _)| name == IMPORTED)
+    else {
         return;
     };
     let Ok(Value::Object(mut map)) = serde_json::from_str::<Value>(residual.fields[at].1.as_str())
@@ -99,7 +103,11 @@ fn drop_imported(residual: &mut Residual, key: &str) {
 /// (a top-level field of the same name wins); the other `imported` fields
 /// stay where they are. Answers whether anything moved.
 pub fn lift(residual: &mut Residual) -> bool {
-    let Some(at) = residual.fields.iter().position(|(name, _)| name == IMPORTED) else {
+    let Some(at) = residual
+        .fields
+        .iter()
+        .position(|(name, _)| name == IMPORTED)
+    else {
         return false;
     };
     let Ok(Value::Object(map)) = serde_json::from_str::<Value>(residual.fields[at].1.as_str())
