@@ -1,0 +1,150 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Clips Kitty contributors
+
+//! `kittyPatch` (Clips Kitty, PATCHES.md section 16): records put and taken
+//! away in the file's own form, as one edit, all or nothing.
+
+mod fixture;
+
+use concat_doc::commands::{Command, run};
+use concat_doc::kitty;
+use concat_doc::model::{Content, Heard, Item, Title};
+use concat_doc::Origin;
+use fixture::{at, cut, fixture, len, place};
+use serde_json::{Value, json};
+
+fn patch(value: Value) -> Command {
+    Command::KittyPatch {
+        patch: value,
+        probed: Vec::new(),
+    }
+}
+
+#[test]
+fn new_records_are_made_with_their_references_and_our_keys() {
+    let f = fixture();
+    let p = json!({
+        "op": "kittyPatch",
+        "lanes": {"put": {"new:1": {"sequence": f.seq.to_string(), "order": "t", "kittyRole": "anim"}}},
+        "items": {"put": {"new:1": {
+            "lane": "new:1", "start": 0, "len": len(0.5).get(),
+            "content": {"media": {"media": f.video.to_string()}},
+            "kittyBlend": "display", "kittyAnimation": {"file": "a.mov"}
+        }}},
+        "document": {"kittyPhonePreview": "tiktok"}
+    });
+    let out = run(&f.doc, &patch(p.clone()), Origin(0)).expect("made");
+    let doc = out.commit.expect("a change").into_document();
+    let model = doc.tables();
+    assert_eq!(out.applied.minted.len(), 2, "a lane, then an item");
+    assert_eq!(
+        concat_doc::file::kitty_patch::new_names(&p),
+        vec![("lanes", "new:1".to_owned()), ("items", "new:1".to_owned())]
+    );
+    let lane = out.applied.minted[0].typed().expect("a lane id");
+    let item = out.applied.minted[1].typed().expect("an item id");
+    assert_eq!(out.applied.created, Some(out.applied.minted[1]));
+    let lane_record = model.lanes.get(lane).expect("the lane");
+    assert_eq!(kitty::get_str(&lane_record.residual, "kittyRole").as_deref(), Some("anim"));
+    let item_record = model.items.get(item).expect("the item");
+    assert_eq!(item_record.lane, lane);
+    assert_eq!(kitty::get_str(&item_record.residual, "kittyBlend").as_deref(), Some("display"));
+    assert_eq!(
+        kitty::get(&item_record.residual, "kittyAnimation"),
+        Some(json!({"file": "a.mov"}))
+    );
+    assert_eq!(
+        kitty::get_str(&model.residual, "kittyPhonePreview").as_deref(),
+        Some("tiktok")
+    );
+}
+
+#[test]
+fn a_patch_with_one_bad_record_changes_nothing() {
+    let f = fixture();
+    let p = json!({
+        "op": "kittyPatch",
+        "lanes": {"put": {"new:1": {"sequence": f.seq.to_string(), "order": "t"}}},
+        "items": {"put": {"new:1": {"lane": "new:9", "start": 0, "len": 100}}}
+    });
+    assert!(run(&f.doc, &patch(p), Origin(0)).is_err(), "new:9 is made by nothing");
+    let p = json!({"op": "kittyPatch", "items": {"remove": ["c999"]}});
+    assert!(run(&f.doc, &patch(p), Origin(0)).is_err(), "not there");
+    let p = json!({"op": "kittyPatch", "document": {"glow": 1}});
+    assert!(run(&f.doc, &patch(p), Origin(0)).is_err(), "not one of ours");
+    let mut doc = f.doc.clone();
+    let piece = place(&mut doc, cut(f.low, 0.0, 2.0, f.video));
+    let p = json!({"op": "kittyPatch", "lanes": {"remove": [f.low.to_string()]}});
+    assert!(
+        run(&doc, &patch(p), Origin(0)).is_err(),
+        "a piece would be left on a lane taken away"
+    );
+    assert!(doc.tables().items.get(piece).is_some());
+}
+
+#[test]
+fn a_piece_put_on_its_own_id_moves_and_keeps_what_was_heard_in_it() {
+    let f = fixture();
+    let mut doc = f.doc.clone();
+    let piece = place(&mut doc, cut(f.low, 0.0, 4.0, f.video));
+    let mut caption = Item::new(
+        f.high,
+        at(1.0),
+        len(1.0),
+        Content::Title(Title {
+            content: "hello there".into(),
+            ..Title::default()
+        }),
+    );
+    caption.heard = Some(Heard {
+        clip: piece,
+        from: at(1.0),
+        to: at(2.0),
+    });
+    let caption = place(&mut doc, caption);
+    // The piece moved a second later, on its own id, as Clips Kitty puts
+    // a changed piece.
+    let written = concat_doc::file::write(&doc);
+    let file: Value = serde_json::from_str(&written).expect("json");
+    let mut record = file["items"][piece.to_string()].clone();
+    record["start"] = json!(at(1.0).get());
+    let p = json!({"op": "kittyPatch", "items": {"put": {piece.to_string(): record}}});
+    let out = run(&doc, &patch(p), Origin(0)).expect("made");
+    let after = out.commit.expect("a change").into_document();
+    let heard = after.tables().items.get(caption).expect("the caption stays");
+    assert!(heard.heard.is_some(), "still heard in its piece");
+    assert_eq!(heard.start, at(2.0), "and gone with it");
+}
+
+#[test]
+fn a_piece_taken_away_leaves_what_was_heard_in_it() {
+    let f = fixture();
+    let mut doc = f.doc.clone();
+    let piece = place(&mut doc, cut(f.low, 0.0, 4.0, f.video));
+    let mut caption = Item::new(
+        f.high,
+        at(1.0),
+        len(1.0),
+        Content::Title(Title {
+            content: "hello there".into(),
+            ..Title::default()
+        }),
+    );
+    caption.heard = Some(Heard {
+        clip: piece,
+        from: at(1.0),
+        to: at(2.0),
+    });
+    let caption = place(&mut doc, caption);
+    let p = json!({"op": "kittyPatch", "items": {"remove": [piece.to_string()]}});
+    let out = run(&doc, &patch(p), Origin(0)).expect("made");
+    let after = out.commit.expect("a change").into_document();
+    assert!(after.tables().items.get(piece).is_none());
+    let kept = after
+        .tables()
+        .items
+        .get(caption)
+        .expect("upstream would take it away with its piece; Clips Kitty keeps it");
+    assert!(kept.heard.is_none(), "no longer heard");
+    assert_eq!(kept.start, at(1.0), "where it was");
+}

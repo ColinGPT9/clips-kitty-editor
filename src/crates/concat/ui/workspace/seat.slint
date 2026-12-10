@@ -4,13 +4,14 @@
 import { Theme } from "../theme/theme.slint";
 import { Payload } from "../util.slint";
 import { DockSide } from "../dock.slint";
-import { PaneKind } from "pane-switcher.slint";
+import { PaneGrip, PaneKind } from "pane-switcher.slint";
 import { Editor } from "../editor.slint";
 import { ConfigPane } from "config-pane.slint";
 import { MediaPane, SourcePreview } from "media-pane.slint";
 import { PreviewPane } from "preview-pane.slint";
 import { TimelinePane } from "timeline-pane.slint";
 import { KeyframesPane } from "keyframes-pane.slint";
+import { SpeechPane } from "speech-pane.slint";
 
 // One box of the workspace, showing whichever view its `kind` names.
 //
@@ -82,6 +83,20 @@ export component Seat inherits Rectangle {
                 : y < root.height / 2 ? DockSide.top : DockSide.bottom);
     }
 
+    // The header strip as a handle. First of the children, so it lies under
+    // every panel and the header's own buttons, tabs and chips keep their
+    // presses; see `PaneGrip`. The timeline's header is its tab strip (a 1px
+    // rule and 32px of tabs); every other panel's is the shared 52px bar
+    // (see PaneHeader).
+    PaneGrip {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.kind == PaneKind.timeline ? 33px : 52px;
+        kind: root.kind;
+        seat: root.index;
+    }
+
     if root.kind == PaneKind.media: MediaPane {
             x: 0;
             y: 0;
@@ -94,6 +109,7 @@ export component Seat inherits Rectangle {
             pane-removed => { root.removed(); }
 
             items: Editor.media;
+            templates: Editor.templates;
             count-all: Editor.media-count-all;
             count-video: Editor.media-count-video;
             count-audio: Editor.media-count-audio;
@@ -114,8 +130,7 @@ export component Seat inherits Rectangle {
             captions-text-edited(text) => { Editor.captions-text-edited(text); }
             captions-model-changed(index) => { Editor.captions-model-changed(index); }
             captions-language-changed(index) => { Editor.captions-language-changed(index); }
-            captions-placement-changed(index) => { Editor.captions-placement-changed(index); }
-            captions-size-changed(index) => { Editor.captions-size-changed(index); }
+            captions-split-changed(index) => { Editor.captions-split-changed(index); }
             captions-begin => { Editor.captions-begin(); }
             captions-cancel => { Editor.captions-cancel(); }
             captions-import-srt => { Editor.captions-import-srt(); }
@@ -159,10 +174,13 @@ export component Seat inherits Rectangle {
             import-media => { Editor.import-media(); }
             filter-changed(filter) => { Editor.media-filter-changed(filter); }
             sort-changed(index) => { Editor.media-sort-changed(index); }
-            floor-pressed => { Editor.blur(); }
-            select(id, additive) => {
+            floor-pressed => {
                 Editor.blur();
-                Editor.media-select(id, additive);
+                Editor.media-focused();
+            }
+            select(id, toggle, range) => {
+                Editor.blur();
+                Editor.media-select(id, toggle, range);
             }
             band-selected(columns, from-col, to-col, from-row, to-row, additive) => {
                 Editor.media-band-selected(columns, from-col, to-col,
@@ -198,6 +216,7 @@ export component Seat inherits Rectangle {
             audition-filter(id) => { Editor.library-audition-filter(id); }
             apply-audio(id) => { Editor.library-apply-audio(id); }
             save-template => { Editor.library-save-template(); }
+            use-template(path) => { Editor.library-use-template(path); }
             import-lut => { Editor.library-import-lut(); }
             add-adjustment(label) => { Editor.library-add-adjustment(label); }
             apply-lut(id, label) => { Editor.library-apply-lut(id, label); }
@@ -214,6 +233,8 @@ export component Seat inherits Rectangle {
             pane-seat: root.index;
             pane-removable: Editor.seats.length > 1;
             pane-removed => { root.removed(); }
+            full: Editor.preview-full;
+            full-toggled => { Editor.shortcut("preview-full"); }
 
             previewing: Editor.library-audition != "";
             preview-ended => { Editor.library-audition-filter(Editor.library-audition); }
@@ -279,6 +300,7 @@ export component Seat inherits Rectangle {
                 Editor.blur();
                 Editor.stage-pressed(x, y, additive);
             }
+            stage-double-pressed(x, y) => { Editor.stage-double-pressed(x, y); }
             stage-grip-pressed(id, grip, x, y) => {
                 Editor.blur();
                 Editor.stage-grip-pressed(id, grip, x, y);
@@ -339,6 +361,7 @@ export component Seat inherits Rectangle {
             jump-token: Editor.inspector-jump-token;
             jump-tab: Editor.inspector-jump-tab;
             jump-section: Editor.inspector-jump-section;
+            words-token: Editor.words-edit-token;
             chain-add(audio, id) => { Editor.chain-add(audio, id); }
             chain-toggle(audio, index) => { Editor.chain-toggle(audio, index); }
             chain-move-by(audio, index, delta) => { Editor.chain-move-by(audio, index, delta); }
@@ -446,6 +469,18 @@ export component Seat inherits Rectangle {
             clip-commit => { Editor.clip-commit(); }
     }
 
+    if root.kind == PaneKind.speech: SpeechPane {
+            x: 0;
+            y: 0;
+            width: root.width;
+            height: root.height;
+
+            pane-picked(kind) => { root.picked(kind); }
+            pane-seat: root.index;
+            pane-removable: Editor.seats.length > 1;
+            pane-removed => { root.removed(); }
+    }
+
     if root.kind == PaneKind.timeline: TimelinePane {
             x: 0;
             y: 0;
@@ -466,11 +501,13 @@ export component Seat inherits Rectangle {
             key-marks: Editor.key-marks;
             tool: Editor.tool;
             snap: Editor.snap;
+            playhead-snap: Editor.playhead-snap;
             magnetic: Editor.magnetic;
             linkage: Editor.linkage;
             pan-mode: Editor.pan-mode;
             trim-follow: Editor.trim-follow;
             meters-shown: Editor.meters-shown;
+            click-moves-playhead: Editor.click-moves-playhead;
             preview-axis: Editor.preview-axis;
             preview-axis-audio: Editor.preview-axis-audio;
             snap-at: Editor.snap-at;
@@ -501,6 +538,7 @@ export component Seat inherits Rectangle {
             tab-moved(from, to) => { Editor.tab-moved(from, to); }
             tool-changed(tool) => { Editor.tool-changed(tool); }
             snap-changed(snap) => { Editor.snap-changed(snap); }
+            playhead-snap-changed(on) => { Editor.playhead-snap-changed(on); }
             magnetic-changed(on) => { Editor.magnetic-changed(on); }
             linkage-changed(on) => { Editor.linkage-changed(on); }
             pan-changed(on) => { Editor.pan-changed(on); }

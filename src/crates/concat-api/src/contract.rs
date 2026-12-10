@@ -7,19 +7,20 @@
 //! it, every release carries it, and the developer docs are built from
 //! it, so the reference cannot drift from the build it describes.
 
-use concat_host::session::EditorView;
+use crate::message::EditorView;
 use concat_host::{ProjectInfo, media::MediaSummary, templates::TemplateInfo};
 use schemars::{JsonSchema, SchemaGenerator, generate::SchemaSettings};
 use serde_json::{Map, Value, json};
 
 use crate::message::{
-    API_VERSION, ApiError, Done, ErrorCode, Event, JobStatus, PackageInfo, Picture, Request,
+    API_VERSION, ApiError, CaptionInfo, CaptionStyleInfo, CaptionsEdited, ClipBounds, Done,
+    ErrorCode, Event, JobStatus, ModelsInfo, PackageInfo, PeaksInfo, Picture, Request, ShapeCard,
     Started, VersionInfo, Written,
 };
 
 /// Where the published document lives: the website (ConcatApp/website)
 /// serves each release's copy at this path.
-const ID: &str = "https://concat.standalones.org/concat-api.schema.json";
+const ID: &str = "https://concatapp.com/concat-api.schema.json";
 
 /// The contract document. Its shape:
 ///
@@ -73,18 +74,37 @@ fn reply_schema(method: &str, generator: &mut SchemaGenerator) -> Option<Value> 
         | "edit.undo"
         | "edit.redo"
         | "media.import"
-        | "template.instantiate" => of::<EditorView>(generator),
-        "project.close" | "project.save" | "export.cancel" => of::<Done>(generator),
+        | "template.instantiate"
+        | "captions.place"
+        | "captions.import"
+        | "clips.freeze"
+        | "clips.replace"
+        | "clips.useReversed" => of::<EditorView>(generator),
+        "project.close" | "project.save" | "export.cancel" | "captions.cancel"
+        | "models.delete" | "speech.cancel" | "reverse.cancel" => of::<Done>(generator),
         "project.list" => of::<Vec<ProjectInfo>>(generator),
         "project.document" => json!({
             "type": "object",
             "description": "The `concat.json` a save would write, as it stands."
         }),
         "media.probe" => of::<MediaSummary>(generator),
+        "project.cover" => of::<Written>(generator),
         "catalogue.list" => of::<Vec<PackageInfo>>(generator),
         "template.list" => of::<Vec<TemplateInfo>>(generator),
         "template.save" => of::<TemplateInfo>(generator),
-        "export.run" => of::<Started>(generator),
+        "export.run"
+        | "captions.transcribe"
+        | "models.download"
+        | "speech.speak"
+        | "clips.reverse" => of::<Started>(generator),
+        "models.list" => of::<ModelsInfo>(generator),
+        "shapes.list" => of::<Vec<ShapeCard>>(generator),
+        "captions.styles" => of::<Vec<CaptionStyleInfo>>(generator),
+        "captions.list" => of::<Vec<CaptionInfo>>(generator),
+        "captions.edit" => of::<CaptionsEdited>(generator),
+        "clips.bounds" => of::<Vec<ClipBounds>>(generator),
+        "media.filmstrip" => of::<Picture>(generator),
+        "media.peaks" => of::<PeaksInfo>(generator),
         "export.status" => of::<JobStatus>(generator),
         "preview.frame" => json!({
             "description": "The file written when the request names an `output`; the picture itself when it does not.",
@@ -135,14 +155,16 @@ mod tests {
             .expect("one alternative per method");
         assert_eq!(replies.len(), variants.len(), "every method is named");
         assert!(replies.contains_key("edit.apply") && replies.contains_key("preview.frame"));
+        assert!(replies.contains_key("captions.styles"));
         let defs = contract["$defs"].as_object().expect("defs");
         for name in [
             "Command",
             "EditorView",
-            "Project",
-            "Clip",
             "ShapeStyle",
             "Event",
+            "CaptionStyleInfo",
+            "WordLooks",
+            "CaptionLayoutChange",
         ] {
             assert!(defs.contains_key(name), "{name} is defined");
         }

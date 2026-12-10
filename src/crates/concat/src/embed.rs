@@ -233,9 +233,6 @@ pub fn set(embed: Embed) -> Result<(), String> {
             );
         }
         imp::watch_parent(parent);
-        // Clips Kitty K6: a listing for AI apps left by an editor that
-        // ended with the switch on goes (kitty_outside.rs).
-        crate::kitty_outside::clear_stale_soon();
         Ok(())
     }
     #[cfg(not(windows))]
@@ -813,8 +810,8 @@ fn state(
         // "animations" the Animations page and host.animations (kitty_anim.rs,
         // section 19); "save" the sheet's Save words (`--export-save` and
         // host.open_project's `save`, section 20).
-        "features": ["languages", "live", "outside", "animations", "save"],
-        "outside": crate::kitty_outside::state(),
+        "features": ["languages", "live", "animations", "save"],
+        "outside": json!({ "on": false, "reason": "off" }),
         "asks": asks,
         "version": env!("CARGO_PKG_VERSION"),
         "pid": std::process::id(),
@@ -1636,9 +1633,6 @@ mod imp {
                 Ok(json!({}))
             }
             "host.close" => {
-                // Clips Kitty K6: AI apps lose the editor first, and its
-                // listing goes (kitty_outside.rs).
-                crate::kitty_outside::turn_off();
                 close("as the host asked");
                 Ok(json!({}))
             }
@@ -1661,9 +1655,10 @@ mod imp {
             "host.live_read" | "host.live_apply" | "host.live_undo" => {
                 Ok(crate::kitty_live::host_message(method, params))
             }
-            // Clips Kitty K6: AI apps on this PC edit the project on
-            // screen (kitty_outside.rs, PATCHES.md section 17).
-            "host.set_outside" => crate::kitty_outside::host_message(params),
+            // Clips Kitty K6 (PATCHES.md section 17): AI apps on this PC
+            // are not ported to this Concat yet; "outside" is not among
+            // `host.state`'s features, and the switch answers so.
+            "host.set_outside" => Err("AI apps on this PC are not part of this build".to_owned()),
             // Off unless the process started with the test switch: then it
             // falls through to the answer any unknown method gets, word
             // for word.
@@ -2266,7 +2261,7 @@ mod tests {
         assert_eq!(empty["hostApi"], 3);
         assert_eq!(
             empty["features"],
-            serde_json::json!(["languages", "live", "outside", "animations", "save"])
+            serde_json::json!(["languages", "live", "animations", "save"])
         );
         assert_eq!(empty["outside"]["on"], false, "AI apps are off until asked");
         assert_eq!(empty["outside"]["reason"], "off");

@@ -1845,24 +1845,40 @@ pub(crate) fn receive(
     Ok((json!({}), changed))
 }
 
+/// The residual key of an animation layer: the file it was made from.
+const ANIMATION_KEY: &str = "kittyAnimation";
+
+/// The animation file `item` is the layer of, when it is one.
+fn animation_of(item: &concat_doc::model::Item) -> Option<String> {
+    concat_doc::kitty::get_str(&item.residual, ANIMATION_KEY)
+}
+
 /// The timeline as the page needs it, from the studio.
 #[cfg_attr(not(windows), allow(dead_code))]
 fn ctx_of(studio: &crate::studio::Studio) -> Ctx {
-    use crate::studio::kitty_snap;
-    let timeline = studio.timeline();
+    use crate::doc_view;
+    let doc = studio.doc();
+    let showing = doc_view::showing(doc);
+    let items: Vec<_> = showing
+        .map(|sequence| doc_view::items_of(doc, sequence))
+        .unwrap_or_default();
     let selected = match studio.selection.as_slice() {
-        [id] => timeline.clip(id).and_then(|clip| {
-            clip.extra
-                .get(kitty_snap::ANIMATION_KEY)
-                .and_then(Value::as_str)
-                .map(|file| (file.to_owned(), clip.start, clip.duration))
+        [id] => doc_view::item_by(doc, id).and_then(|item| {
+            animation_of(item).map(|file| (file, doc_view::start_s(item), doc_view::len_s(item)))
         }),
         _ => None,
     };
+    // The program ends where the last piece that is not an animation
+    // layer does.
+    let end = items
+        .iter()
+        .filter(|(_, item)| animation_of(item).is_none())
+        .map(|(_, item)| doc_view::end_s(item))
+        .reduce(f64::max);
     let rate = f64::from(studio.frame_rate());
     Ctx {
         playhead: f64::from(studio.playhead).max(0.0),
-        end: kitty_snap::program_end(&timeline.clips).map(f64::from),
+        end,
         frame: if rate > 0.0 { 1.0 / rate } else { 1.0 / 30.0 },
         selected,
     }
@@ -1889,17 +1905,13 @@ fn select_layer(file: &str) {
             let Ok(studio) = shell.studio.try_borrow() else {
                 return;
             };
-            studio
-                .timeline()
-                .clips
-                .iter()
-                .find(|clip| {
-                    clip.extra
-                        .get(crate::studio::kitty_snap::ANIMATION_KEY)
-                        .and_then(Value::as_str)
-                        .is_some_and(|held| same_file(held, file))
-                })
-                .map(|clip| clip.id.clone())
+            let doc = studio.doc();
+            crate::doc_view::showing(doc)
+                .map(|sequence| crate::doc_view::items_of(doc, sequence))
+                .unwrap_or_default()
+                .into_iter()
+                .find(|(_, item)| animation_of(item).is_some_and(|held| same_file(&held, file)))
+                .map(|(id, _)| id.to_string())
         };
         if let Some(id) = id
             && let Ok(mut studio) = shell.studio.try_borrow_mut()

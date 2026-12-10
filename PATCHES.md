@@ -9,7 +9,7 @@ this one does. Concat's name is kept where it is a fact: the credit in
 Settings > About, the licence and notice files, this file, and the source.
 
 - Source of this build: https://github.com/ColinGPT9/clips-kitty-editor (branch `kitty/embed`)
-- Built from: https://github.com/jub0t/Concat (release `v0.2.12`, 995b2054, merged in on 2026-11-20; see "Updating from Concat")
+- Built from: https://github.com/jub0t/Concat (release `v0.2.13`, 0fab8e2f, merged in on 2026-11-30; see "Updating from Concat")
 - Licence: AGPL-3.0-or-later, unchanged. [LICENSE](LICENSE) and
   [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) ship with every build, with this file.
 
@@ -99,8 +99,8 @@ every caller of the network module.
 | Found | What it did | In this build |
 |---|---|---|
 | `concat-host/src/updates.rs` (`api.github.com/repos/jub0t/Concat/releases`), reached only from Settings > Version | lists Concat's releases, downloads and installs one | **Off.** The Version page is not in Settings (it would install Concat over this editor), and `check_updates` returns at once (`brand::UPDATES` is false). The code stays for merges. |
-| Launch screen links: guides, "report a problem", Discord, "what's new", release notes (`panes/start.rs`) | open a web page when clicked | "Report a problem" opens Clips Kitty's own issues (`brand::REPORT_URL`, github.com/ColinGPT9/clips-studio/issues): this build's repository has its issues switched off, so a link there would not open. GitHub, "what's new" and release notes open this build's own repository (its front page, this file). The Discord card is gone from the launch screen: it is left off both card lists in `ui/start.slint` (`Learn.desk`, `Learn.phone`), because Clips Kitty has no Discord of its own and the card used to open the switched-off issues page; `link("discord")` is None. The card's definition stays, so its locale line stays in use and the locales stay upstream's. The two guide links still open Concat's guides, which describe the editor's features. Embedded, the launch screen is not shown at all. |
-| Model downloads (`concat-host/src/models.rs`): `github.com/jub0t/Concat/releases/download/models-v1/...`, `huggingface.co`, `hf-mirror.com`, and the model authors' own release pages | fetch a speech, cut-out, enhance or voice model when a person presses Download for that feature | **Kept, unchanged.** They are downloads a person starts, of files this editor needs to do what was asked. Settings names the first source without claiming it and without naming another product: "Project mirror (GitHub)", with github.com as its detail (it is the upstream project's GitHub release). The sound library's offline line says "Could not reach the sound library". Both are this build's own lines (`brand::OVERRIDES`, read first by `i18n::t`), in English for every language, so the locales stay upstream's. |
+| Launch screen links: guides, "report a problem", Discord, "what's new", release notes (`panes/start.rs`) | open a web page when clicked | "Report a problem" opens Clips Kitty's own issues (`brand::REPORT_URL`, github.com/ColinGPT9/clips-studio/issues): this build's repository has its issues switched off, so a link there would not open. GitHub, "what's new" and release notes open this build's own repository (its front page, this file). The Discord card is gone from the launch screen: it is left off both card lists in `ui/start.slint` (`Learn.desk`, `Learn.phone`), because Clips Kitty has no Discord of its own and the card used to open the switched-off issues page; `link("discord")` is None. The card's definition stays, so its locale line stays in use and the locales stay upstream's. Since v0.2.13 the launch screen also has a "Concat Hub" card (concatapp.com: its library, forum and news); it is hidden in this build (`Brand.show-hub` in `ui/brand.slint`, read by both places `ui/start.slint` draws it), since that site is the upstream project's. The two guide links still open Concat's guides, which describe the editor's features. Embedded, the launch screen is not shown at all. |
+| Model downloads (`concat-host/src/models.rs`): `github.com/jub0t/Concat/releases/download/models-v1/...`, `huggingface.co`, `hf-mirror.com`, and the model authors' own release pages | fetch a speech, cut-out, enhance or voice model when a person presses Download for that feature | **Kept, except the voice model** (section 10: no Chatterbox in this build). They are downloads a person starts, of files this editor needs to do what was asked. Settings names the first source without claiming it and without naming another product: "Project mirror (GitHub)", with github.com as its detail (it is the upstream project's GitHub release). The sound library's offline line says "Could not reach the sound library". Both are this build's own lines (`brand::OVERRIDES`, read first by `i18n::t`), in English for every language, so the locales stay upstream's. |
 | Sound library (`raw.githubusercontent.com/concatapp/assets`, and that repository's releases) | fetches the list of free sounds when a person opens the Audio page's shelf and presses Load; a sound when one is picked | **Kept, unchanged**, for the same reason. |
 | Telemetry, analytics, crash upload, a "what's new" fetch, an update check at start | | **None found.** Nothing is sent anywhere without a press; the crash handler writes a local log only. |
 
@@ -219,7 +219,7 @@ and the window need not be in front or have the focus.
 `host.state` (every key always present; `project` is null on the empty screen):
 
 ```json
-{"hostApi": 3, "version": "0.2.12", "pid": 1234,
+{"hostApi": 3, "version": "0.2.14", "pid": 1234,
  "visible": true, "focused": false,
  "graphics": {"software": false, "adapter": "<name>", "backend": "Direct3D 12"},
  "project": {"path": "<dir>", "name": "My clip", "dirty": false},
@@ -446,6 +446,11 @@ Plain bug fixes, standalone as well as embedded; each could go upstream as it is
   `concat-project/src/lib.rs` (0.14-1.30 and 1.30-1.94 share a lane; a real
   overlap still gets its own). Projects made before keep their lanes until
   they are made again.
+  **Since v0.2.13** upstream's concat-doc (which replaced concat-project)
+  places on whole ticks (705,600,000 a second), each time rounded from the
+  seconds it was given, so a start plus a length lands on the next start
+  exactly and the tolerance has nothing left to absorb; the patch went with
+  the crate.
 
 Not fixed here: characters typed as `VK_PACKET` (a key-down and key-up with
 `KEYEVENTF_UNICODE`, as some automation, remote-control and on-screen
@@ -1448,6 +1453,27 @@ so does a language tab (its file is a video of its own; section 12).
   word for Save, taken from Concat's own `studio.save` and `common.saved`.
 - Tests: `embed` (the target's `save`), `launch` (`--export-save`, once),
   `panes::export::a_clip_of_the_host_s_says_save`.
+## 21. No voice models (Chatterbox and Kokoro)
+
+Clips Kitty ships no voice model and downloads none (the owner's rule of
+2026-11-12). Concat's text to speech is Chatterbox Turbo, fetched from
+Hugging Face when a person presses Download in Settings > Speech, and read
+with four stock voices carried in the program (`concat-speech/voices/`).
+This build leaves both out:
+
+- `src/crates/concat/Cargo.toml` turns on `concat-speech` with `beats`,
+  `isolate` and `parakeet` only, not `chatterbox` and not `kokoro` (Concat
+  v0.2.14 brought Kokoro back for many voices in eight languages). Without
+  the features those modules (their download addresses included) and the
+  stock voices are not compiled in; a read answers "The studio voice is not
+  part of this build".
+- `concat-speech/src/tts.rs`, `offered`: Chatterbox and Kokoro are each
+  offered only in a build with its feature, so Settings > Speech lists no
+  voice model to download (upstream offers them whatever the build).
+  Its test reads `cfg!(feature = "chatterbox")` and `cfg!(feature = "kokoro")`.
+
+Speech to text (whisper, and Parakeet since v0.2.14), voice isolation
+(DeepFilterNet, carried in the program) and beats are not voices and stay.
 
 ## Updating from Concat
 
@@ -1456,6 +1482,16 @@ How the fork takes Concat's fixes: merge the release tag into `kitty/embed`
 on Actions, and try it inside Clips Kitty (open a clip, type in a caption,
 split, delete, export). `upstream-check.yml` (section 8) tries the merge and
 the build weekly and says when one is waiting.
+
+### Updated to v0.2.13 (2026-11-30, branch `kitty/concat-embed`)
+
+| | |
+|---|---|
+| Upstream taken | `v0.2.13` (0fab8e2f, 2026-11-27): 179 commits, 862 files. The big one: `concat-project` is gone; every crate reads `concat-doc`'s document (whole ticks, typed ids), saved as `project.concat` beside a `concat.json` that now holds only the name and frame. A project of an earlier build is imported on open (its manifest kept as `concat.earlier.json`), Clips Kitty's own clip keys (`kittyRole`, `kittyTimeLink`, `kittyLookLink`, `kittyBlend`) carried over as unread fields |
+| Conflicted | 15 files on `kitty/embed`: 12 content (session, lib, export, settings, start, platform, prefs, edit, keyframes, project_files, speech.slint, start.slint) and 3 of ours in the removed `concat-project` (the caption lane tolerance, which concat-doc's ticks make unneeded: section 9) |
+| Also changed | the launch screen's new "Concat Hub" card hidden (section 5); concat-doc's and the import's messages naming Concat say this build's name (section 1); Chatterbox left out (section 10); two compile fixes the merge needed (`publish.rs`, the embedded server's start in `settings.rs`) |
+| Wall time | about 25 minutes for the merge and the resolutions; 2 builds on Actions (the first stopped on 3 compile errors, 11 minutes; run 46576103778 at aae81039 green, 68 minutes with its tests and the smoke run); a headless smoke run of Clips Kitty's own build path (make a clip's project, open it, split, change a volume, export: passed) |
+| Not done | `kitty/combined`'s feature branches (linked clips, display-gamma layers, reframe, phone preview, Other languages) are written against `concat-project` and must be ported to `concat-doc` before they can sit on v0.2.13; and the Clips Kitty app reads and writes `concat.json`'s timelines itself, which v0.2.13 no longer keeps there. See `D:/clips_research/kitty-editor/concat-0.2.13/REPORT.md` on the owner's PC |
 
 ### First trial: v0.2.12 (2026-11-20)
 

@@ -109,17 +109,7 @@ impl StabilizeJob {
             clip.source_start,
             clip.source_start + clip.duration.max(0.0) * speed,
         );
-        let correction = stabilize::path::correct(
-            &motion,
-            range,
-            speed,
-            &stabilize::Settings {
-                smoothness: settings.smoothness,
-                max_zoom: settings.max_zoom,
-                tripod: settings.tripod,
-                keep_rotation: settings.keep_rotation,
-            },
-        );
+        let correction = stabilize::path::correct(&motion, range, speed, &settings);
         (!correction.is_empty()).then_some(StabilizeJob { correction })
     }
 
@@ -337,9 +327,12 @@ pub(crate) fn build_timeline(
             engine_clip.retime = clip.engine_curve();
         }
         engine_clip.animation = animation_of(&clip.animation);
-        engine_clip.motion = clip.motion.as_ref().and_then(|motion| motion.engine());
+        engine_clip.motion = clip.motion.filter(|motion| !motion.is_empty());
+        engine_clip.frozen = clip
+            .frozen
+            .map(|(local, length)| concat_core::timeline::Frozen { local, length });
         engine_clip.blend = concat_core::timeline::Blend::parse(&clip.blend);
-        engine_clip.masks = clip.masks.iter().map(Mask::engine).collect();
+        engine_clip.masks.clone_from(&clip.masks);
         engine_clip.overscan = overscan_of(clip);
         engine_clip.transform = Transform {
             scale: clip.scale,
@@ -372,34 +365,23 @@ pub(crate) fn build_timeline(
             let planned = planned_geometry(clip);
             let steadied = StabilizeJob::of(clip);
             if let Some(size) = fitted_size(request, clip, planned.is_some()) {
-                // A picture drawn larger - by its scale and stretch, keys
-                // included, or by a stabilization's zoom - is decoded that
-                // much larger too, up to the file's own size, so the
-                // enlargement costs no sharpness the file had. A reframed
-                // 9:16 shot of a 16:9 source is drawn about 3.2 times its
-                // fit, and decoded at its fit it came out soft.
-                let steady = steadied.as_ref().map_or(1.0, |job| job.zoom().max(1.0));
-                let zoom = magnification(clip) * steady;
+                // A picture drawn larger than its fitted size - by its scale,
+                // its stretch, its keys or a stabilizer's zoom - is decoded
+                // that much larger too, up to the file's own size, so being
+                // drawn large costs no sharpness the file had. Decoded at
+                // the fitted size, a 16:9 clip scaled up on a 9:16 frame was
+                // a third of its width blown up (#989). Not for a clip with
+                // shader effects: those run at the fitted size, their sizes
+                // tuned in its pixels, so a larger picture would only be
+                // drawn down to it again first.
+                let drawn = if shaded(&clip.effects).is_empty() {
+                    drawn_scale(clip.scale, clip.stretch_x, clip.stretch_y, &clip.animation)
+                } else {
+                    1.0
+                };
+                let zoom = steadied.as_ref().map_or(1.0, |job| job.zoom().max(1.0)) * drawn;
                 let size = match (clip.media_width, clip.media_height) {
-                    (Some(width), Some(height)) if zoom > 1.0 => {
-                        let grow = zoom
-                            .min(f64::from(width) / f64::from(size.0.max(1)))
-                            .min(f64::from(height) / f64::from(size.1.max(1)))
-                            .max(1.0);
-                        let grown = (
-                            ((f64::from(size.0) * grow).round() as u32).max(2) & !1,
-                            ((f64::from(size.1) * grow).round() as u32).max(2) & !1,
-                        );
-                        // Within a rounding of the file's own size is the
-                        // file's own size: 1918 by 1080 from a 1920 by 1080
-                        // file would be one more resample for nothing.
-                        let file = (width.max(2) & !1, height.max(2) & !1);
-                        if grown.0.abs_diff(file.0) <= 2 && grown.1.abs_diff(file.1) <= 2 {
-                            file
-                        } else {
-                            grown
-                        }
-                    }
+                    (Some(width), Some(height)) => grown(size, (width, height), zoom),
                     _ => size,
                 };
                 decode_sizes.insert(id, size);
@@ -414,7 +396,7 @@ pub(crate) fn build_timeline(
                 geometry.insert(id, planned);
             }
             if let Some(range) = clip.color_range {
-                ranges.insert(id, crate::engine_range(range));
+                ranges.insert(id, range);
             }
             let effects = shaded(&clip.effects);
             if !effects.is_empty() {
@@ -541,23 +523,6 @@ pub(crate) fn animation_of(keys: &[ExportKey]) -> Option<Animation> {
     (!animation.is_empty()).then_some(animation)
 }
 
-/// The most the clip is ever drawn over its fitted size: its scale times
-/// its larger stretch, each by the largest key it has. Keys multiply the
-/// clip's own values, so a key's largest value is the most it adds. Never
-/// below one: a picture drawn smaller is decoded at its fit, as before.
-pub(crate) fn magnification(clip: &ExportClip) -> f64 {
-    let most = |property: &str| {
-        let values = clip.animation.iter().filter(|key| key.property == property);
-        let most = values.map(|key| key.value.abs()).fold(f64::NAN, f64::max);
-        if most.is_finite() { most } else { 1.0 }
-    };
-    let scale = clip.scale.abs() * most("scale");
-    let wide = clip.stretch_x.abs() * most("stretchX");
-    let tall = clip.stretch_y.abs() * most("stretchY");
-    // Not a number is one, as `max` has it.
-    (scale * wide.max(tall)).max(1.0)
-}
-
 /// The source's contain-fitted size inside the output frame, or `None` when
 /// the UI never learnt the source's dimensions.
 /// `whole` asks for the uncropped picture - the frame plan crops it - at
@@ -599,6 +564,43 @@ pub(crate) fn fitted_size(
     Some((width & !1, height & !1))
 }
 
+/// The most a clip is ever drawn over its fitted size: its scale times the
+/// larger of its two stretches, each times its largest key. A key multiplies
+/// the clip's own value (a user's keys come with a neutral one), so the
+/// largest key bounds every instant. Never under one: a clip drawn smaller
+/// than it fits is still decoded at its fitted size.
+fn drawn_scale(scale: f64, stretch_x: f64, stretch_y: f64, keys: &[crate::ExportKey]) -> f64 {
+    let most = |property: &str| {
+        keys.iter()
+            .filter(|key| key.property == property && key.value.is_finite())
+            .fold(1.0_f64, |most, key| most.max(key.value.abs()))
+    };
+    let stretch = (stretch_x.abs() * most("stretchX")).max(stretch_y.abs() * most("stretchY"));
+    let drawn = scale.abs() * most("scale") * stretch;
+    if drawn.is_finite() {
+        drawn.max(1.0)
+    } else {
+        1.0
+    }
+}
+
+/// `size` made `zoom` times larger, but never past the file's own `media`
+/// size (a decoder asked for more only invents pixels) nor under `size`.
+/// Even both ways, as `fitted_size` keeps it.
+fn grown(size: (u32, u32), media: (u32, u32), zoom: f64) -> (u32, u32) {
+    if zoom <= 1.0 {
+        return size;
+    }
+    let grow = zoom
+        .min(f64::from(media.0) / f64::from(size.0.max(1)))
+        .min(f64::from(media.1) / f64::from(size.1.max(1)))
+        .max(1.0);
+    (
+        ((f64::from(size.0) * grow).round() as u32).max(2) & !1,
+        ((f64::from(size.1) * grow).round() as u32).max(2) & !1,
+    )
+}
+
 /// The clip's overscan, held to what it can mean: one, or more for a
 /// picture several frames across; a number that is not one is one.
 fn overscan_of(clip: &ExportClip) -> f64 {
@@ -623,4 +625,50 @@ pub(crate) fn clip_end(clip: &ExportClip, rate: FrameRate, origin: f64) -> Ratio
 /// keeps the raw local placement; video retains its original global grid.
 pub(crate) fn quantise_at(seconds: f64, rate: FrameRate, origin: f64) -> Rational {
     quantise(seconds + origin, rate) - quantise(origin, rate)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{drawn_scale, grown};
+    use crate::ExportKey;
+
+    fn key(property: &str, value: f64) -> ExportKey {
+        ExportKey {
+            property: property.to_owned(),
+            at: 0.5,
+            value,
+            ease: [0.0, 0.0, 1.0, 1.0],
+        }
+    }
+
+    /// #989: a 1920x1080 clip at 227% on a 1080x1920 frame fits at 1080x608,
+    /// and is drawn 2452 wide: it is decoded at the file's full size, not
+    /// at the fitted third of it (608 is 607.5 rounded, so the width comes
+    /// out two pixels short of the file's).
+    #[test]
+    fn a_clip_scaled_up_is_decoded_up_to_its_files_size() {
+        let zoom = drawn_scale(2.27, 1.0, 1.0, &[]);
+        assert_eq!(grown((1080, 608), (1920, 1080), zoom), (1918, 1080));
+        assert_eq!(grown((1080, 608), (1920, 1080), 1.5), (1620, 912));
+    }
+
+    #[test]
+    fn a_clip_drawn_at_or_under_its_fit_keeps_its_fitted_size() {
+        assert_eq!(drawn_scale(1.0, 1.0, 1.0, &[]), 1.0);
+        assert_eq!(drawn_scale(0.5, 1.0, 1.0, &[]), 1.0);
+        assert_eq!(grown((1080, 608), (1920, 1080), 1.0), (1080, 608));
+        // A file smaller than its fit is never asked for less than the fit.
+        assert_eq!(grown((1080, 608), (640, 360), 3.0), (1080, 608));
+    }
+
+    #[test]
+    fn keys_and_stretches_count_at_their_largest() {
+        let keys = [key("scale", 1.0), key("scale", 2.0), key("offsetX", 9.0)];
+        assert_eq!(drawn_scale(1.0, 1.0, 1.0, &keys), 2.0);
+        assert_eq!(
+            drawn_scale(1.5, 1.0, 1.2, &[key("stretchY", 2.0)]),
+            1.5 * 2.4
+        );
+        assert_eq!(drawn_scale(f64::NAN, 1.0, 1.0, &[]), 1.0);
+    }
 }

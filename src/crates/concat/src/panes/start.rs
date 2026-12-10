@@ -94,8 +94,11 @@ pub fn shown<'a>(
     shown
 }
 
-/// The official site, which the guides and the developer docs are pages of.
-const SITE: &str = "https://concat.standalones.org";
+/// The official site, which the guides and the developer docs are pages of:
+/// the same site as [`HOME`], under its own paths.
+const SITE: &str = "https://concatapp.com";
+/// Concat's home on the web: its library and its forum.
+const HOME: &str = "https://concatapp.com/";
 /// The repository: the code, the issues, the releases.
 #[allow(dead_code)]
 pub const REPOSITORY: &str = "https://github.com/jub0t/Concat";
@@ -108,7 +111,6 @@ pub const REPOSITORY: &str = "https://github.com/jub0t/Concat";
 pub fn link(name: &str) -> Option<String> {
     Some(match name {
         "guides" => format!("{SITE}/guides/"),
-        "first-edit" => format!("{SITE}/guides/first-edit/"),
         // Clips Kitty's own issues: a fault in a modified build is not
         // the upstream project's to hear about first, and this build's
         // repository has its issues switched off. See concat-host's
@@ -118,10 +120,12 @@ pub fn link(name: &str) -> Option<String> {
         "github" => concat_host::brand::SOURCE_URL.to_owned(),
         // Settings > About's credit: the editor this build is made from.
         "based-on" => concat_host::brand::BASED_ON_URL.to_owned(),
-        // The gradient card: this version's "What's new" post on the
-        // website's blog, the polished telling of its release notes.
+        // The gradient card is Concat's home on the web; this build hides
+        // the card (start.slint, `Brand.show-hub`), so the name is kept
+        // only for a caller that still sends it.
+        "website" => HOME.to_owned(),
         // What this build changes, in place of the upstream project's
-        // news, chat and release notes, which are about Concat's releases.
+        // release notes, which are about Concat's releases.
         "news" | "release-notes" => format!(
             "{}/blob/kitty/embed/PATCHES.md",
             concat_host::brand::SOURCE_URL
@@ -188,43 +192,20 @@ impl Default for StartPane {
 }
 
 /// Where a new project goes unless told otherwise; see [`location_on`].
-/// On an iPhone the folder is made here, so that the Files app shows it
-/// from the first launch and not only from the first project.
 fn default_location() -> String {
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    let desktop = dirs::desktop_dir();
-    #[cfg(any(target_os = "android", target_os = "ios"))]
-    let desktop = None;
-    let location = location_on(std::env::consts::OS, desktop, home_folder);
-    if cfg!(target_os = "ios")
-        && !location.is_empty()
-        && let Err(error) = std::fs::create_dir_all(&location)
-    {
-        log::warn!(
-            "project: wanted the new-project folder {location} and could not make it: {error}; the first project makes it"
-        );
-    }
-    location
+    location_on(dirs::desktop_dir(), home_folder)
 }
 
-/// Where a new project goes on `os`: a Concat folder on the desktop. The
-/// desktop the system names, not `~/Desktop`: on Windows OneDrive often
-/// moves it, and on Linux it is called what the desktop's language calls
-/// it. A phone has no desk. An Android phone's projects live at the top of
-/// the folder the file manager shows for the app. An iPhone's live in the
-/// app's Documents, the one folder of its sandbox the Files app can show:
-/// `~/Desktop` there is a folder the app is not allowed to make, and every
-/// new project failed with EPERM. https://github.com/jub0t/Concat/issues/299
-fn location_on(os: &str, desktop: Option<PathBuf>, home: impl Fn(&str) -> String) -> String {
+/// Where a new project goes: a folder named after this build on the
+/// desktop. The desktop the system names, not `~/Desktop`: on Windows
+/// OneDrive often moves it, and on Linux it is called what the desktop's
+/// language calls it.
+fn location_on(desktop: Option<PathBuf>, home: impl Fn(&str) -> String) -> String {
     // The folder is named after this build; see concat-host's brand.rs.
     const BRAND: &str = concat_host::brand::NAME;
-    match os {
-        "android" => home(BRAND),
-        "ios" => home(&format!("Documents/{BRAND}")),
-        _ => desktop
-            .map(|desktop| desktop.join(BRAND).to_string_lossy().into_owned())
-            .unwrap_or_else(|| home(&format!("Desktop/{BRAND}"))),
-    }
+    desktop
+        .map(|desktop| desktop.join(BRAND).to_string_lossy().into_owned())
+        .unwrap_or_else(|| home(&format!("Desktop/{BRAND}")))
 }
 
 /// What an unnamed project is called, in the interface's language: the name
@@ -628,30 +609,17 @@ impl StartPane {
 mod tests {
     use super::*;
 
-    /// An iPhone's projects go in its Documents, whatever a desktop would
-    /// have said; a desktop's go on the desktop the system names.
+    /// New projects go on the desktop the system names, or under the home
+    /// folder's Desktop when it names none.
     #[test]
-    fn each_platform_has_a_place_for_new_projects() {
+    fn new_projects_go_on_the_desktop() {
         let home = |name: &str| format!("/home/{name}");
-        let desktop = || Some(PathBuf::from("/desk"));
         let brand = concat_host::brand::NAME;
         assert_eq!(
-            location_on("ios", desktop(), home),
-            format!("/home/Documents/{brand}")
-        );
-        assert_eq!(
-            location_on("ios", None, home),
-            format!("/home/Documents/{brand}")
-        );
-        assert_eq!(location_on("android", None, home), format!("/home/{brand}"));
-        assert_eq!(
-            PathBuf::from(location_on("macos", desktop(), home)),
+            PathBuf::from(location_on(Some(PathBuf::from("/desk")), home)),
             Path::new("/desk").join(brand)
         );
-        assert_eq!(
-            location_on("linux", None, home),
-            format!("/home/Desktop/{brand}")
-        );
+        assert_eq!(location_on(None, home), format!("/home/Desktop/{brand}"));
     }
 
     /// The next untitled name skips every folder already there, and starts
@@ -722,9 +690,9 @@ mod tests {
     fn every_link_has_an_address() {
         for name in [
             "guides",
-            "first-edit",
             "report",
             "github",
+            "website",
             "news",
             "release-notes",
         ] {

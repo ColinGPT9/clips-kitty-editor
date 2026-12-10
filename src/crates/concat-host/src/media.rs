@@ -5,15 +5,70 @@
 //! filmstrip, a project's poster - and the caches beside the project that
 //! keep each of those from being computed twice.
 
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use concat_core::frame::{Frame, Signal};
 use concat_core::time::Rational;
 use concat_media::{DecodeOptions, Decoder, FrameSource, SeekableSource};
-use concat_project::model::ColorSpace;
 use serde::Serialize;
 
 use crate::projects;
+
+/// What a file is, as the bin shows it.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Serialize, Clone, Copy, PartialEq, Eq, Debug)]
+#[serde(rename_all = "lowercase")]
+pub enum FileKind {
+    /// Pictures over time, possibly with sound.
+    Video,
+    /// Sound alone.
+    Audio,
+    /// One picture.
+    Image,
+}
+
+impl FileKind {
+    /// The document's word for it.
+    pub fn doc(self) -> concat_doc::model::MediaKind {
+        match self {
+            FileKind::Video => concat_doc::model::MediaKind::Video,
+            FileKind::Audio => concat_doc::model::MediaKind::Audio,
+            FileKind::Image => concat_doc::model::MediaKind::Image,
+        }
+    }
+}
+
+/// What a picture was recorded in.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Serialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum ColorSpace {
+    /// Standard range.
+    #[default]
+    Sdr,
+    /// HDR, hybrid log-gamma.
+    Hlg,
+    /// HDR, perceptual quantiser.
+    Pq,
+}
+
+impl ColorSpace {
+    /// Whether it is standard range.
+    pub fn is_sdr(&self) -> bool {
+        *self == ColorSpace::Sdr
+    }
+
+    /// The document's word for it.
+    pub fn doc(self) -> concat_doc::model::ColorSpace {
+        match self {
+            ColorSpace::Sdr => concat_doc::model::ColorSpace::Sdr,
+            ColorSpace::Hlg => concat_doc::model::ColorSpace::Hlg,
+            ColorSpace::Pq => concat_doc::model::ColorSpace::Pq,
+        }
+    }
+}
 
 /// A video stream, as the UI sees it.
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -73,8 +128,8 @@ impl AudioStreamInfo {
         }
     }
 
-    fn to_track(&self) -> concat_project::model::AudioTrack {
-        concat_project::model::AudioTrack {
+    fn to_stream(&self) -> concat_doc::model::SoundStream {
+        concat_doc::model::SoundStream {
             index: self.index,
             codec: self.codec.clone(),
             channels: self.channels,
@@ -95,7 +150,7 @@ pub struct MediaSummary {
     /// Container duration in seconds, when the container states one.
     pub duration: Option<f64>,
     /// What the file is.
-    pub kind: concat_project::model::MediaKind,
+    pub kind: FileKind,
     /// First video stream, if any.
     pub video: Option<VideoStreamInfo>,
     /// The first audio stream in file order, if any: what a clip plays
@@ -107,36 +162,52 @@ pub struct MediaSummary {
 
 impl MediaSummary {
     /// The bin entry this file becomes, named after its basename.
-    pub fn to_new_media(&self) -> concat_project::commands::NewMedia {
-        concat_project::commands::NewMedia {
+    /// A still has no length; footage and sound the container's, when it
+    /// states one.
+    pub fn to_new_media(&self) -> concat_doc::model::Media {
+        let has_sound = self.audio.is_some() && self.kind != FileKind::Image;
+        let rate = self.video.as_ref().and_then(|video| {
+            let (num, den) = video.frame_rate_fraction.split_once('/')?;
+            concat_doc::Rate::new(num.trim().parse().ok()?, den.trim().parse().ok()?).ok()
+        });
+        let mut streams: Vec<concat_doc::model::SoundStream> = Vec::new();
+        if has_sound {
+            for track in &self.audio_tracks {
+                if !streams.iter().any(|kept| kept.index == track.index) {
+                    streams.push(track.to_stream());
+                }
+            }
+        }
+        concat_doc::model::Media {
             path: self.path.clone(),
             name: Path::new(&self.path)
                 .file_name()
                 .map(|name| name.to_string_lossy().into_owned())
                 .unwrap_or_else(|| self.path.clone()),
-            duration: self.duration,
-            kind: self.kind,
-            width: self.video.as_ref().map(|video| video.width),
-            height: self.video.as_ref().map(|video| video.height),
-            frame_rate: self.video.as_ref().map(|video| video.frame_rate),
-            frame_rate_fraction: self
+            kind: self.kind.doc(),
+            length: match self.kind {
+                FileKind::Image => None,
+                FileKind::Video | FileKind::Audio => self
+                    .duration
+                    .and_then(concat_doc::Tick::from_display_seconds)
+                    .and_then(|end| concat_doc::TickLen::try_from(end.get()).ok()),
+            },
+            rate,
+            size: self
                 .video
                 .as_ref()
-                .map(|video| video.frame_rate_fraction.clone()),
+                .and_then(|video| concat_doc::model::Size::new(video.width, video.height)),
+            has_sound,
+            streams,
             video_codec: self.video.as_ref().map(|video| video.codec.clone()),
             audio_codec: self.audio.as_ref().map(|audio| audio.codec.clone()),
-            has_audio: self.audio.is_some(),
-            audio_tracks: self
-                .audio_tracks
-                .iter()
-                .map(AudioStreamInfo::to_track)
-                .collect(),
-            origin: None,
-            color_space: self
+            color: self
                 .video
                 .as_ref()
                 .map(|video| video.color_space)
-                .unwrap_or_default(),
+                .unwrap_or_default()
+                .doc(),
+            ..concat_doc::model::Media::default()
         }
     }
 }
@@ -160,8 +231,8 @@ const IMAGE_EXTENSIONS: &[&str] = &[
 /// only "no duration" made every JPEG a 0.04-second video. It is a heuristic,
 /// and a deliberately conservative one - misreading an animation as a still
 /// shows its first frame rather than failing.
-fn classify(info: &concat_media::MediaInfo) -> concat_project::model::MediaKind {
-    use concat_project::model::MediaKind;
+fn classify(info: &concat_media::MediaInfo) -> FileKind {
+    use FileKind as MediaKind;
     if info.video.is_none() {
         return MediaKind::Audio;
     }
@@ -362,6 +433,9 @@ pub fn read_artwork(project: &str, key: &str) -> Result<Vec<u8>, String> {
     std::fs::read(&file).map_err(|error| format!("no cached artwork {key}: {error}"))
 }
 
+/// Sequence number for temporary artwork files so concurrent writes never collide.
+static PARTIAL_SEQ: AtomicU64 = AtomicU64::new(0);
+
 /// Stores one artwork file in the project's cache. Best-effort in spirit: a
 /// failed write only means regenerating next launch.
 pub fn write_artwork(project: &str, key: &str, bytes: &[u8]) -> Result<(), String> {
@@ -370,7 +444,17 @@ pub fn write_artwork(project: &str, key: &str, bytes: &[u8]) -> Result<(), Strin
         std::fs::create_dir_all(parent)
             .map_err(|error| format!("could not create {}: {error}", parent.display()))?;
     }
-    std::fs::write(&file, bytes).map_err(|error| format!("could not write {key}: {error}"))
+    let seq = PARTIAL_SEQ.fetch_add(1, Ordering::Relaxed);
+    let partial = file.with_file_name(format!(".{key}.{}.{seq}.part", std::process::id()));
+    if let Err(error) = std::fs::write(&partial, bytes) {
+        let _ = std::fs::remove_file(&partial);
+        return Err(format!("could not write {key}: {error}"));
+    }
+    if let Err(error) = std::fs::rename(&partial, &file) {
+        let _ = std::fs::remove_file(&partial);
+        return Err(format!("could not write {key}: {error}"));
+    }
+    Ok(())
 }
 
 /// A file with this many frames or fewer gets its filmstrip from one pass
@@ -737,7 +821,7 @@ pub fn poster_cache(project: &str) -> PathBuf {
 /// poster on its next appearance and an untouched one costs a stat.
 pub fn poster_frame(project: &str) -> Result<Vec<u8>, String> {
     let root = Path::new(project);
-    let manifest = projects::manifest_path(root);
+    let manifest = crate::session::document_path(root);
     let cached = poster_cache(project);
 
     let fresh = match (std::fs::metadata(&cached), std::fs::metadata(&manifest)) {
@@ -782,16 +866,9 @@ pub fn poster_frame(project: &str) -> Result<Vec<u8>, String> {
 /// clip ends. For the launch screen's cards, read on a worker beside the
 /// poster; None when the manifest cannot be read as a project.
 pub fn timeline_seconds(project: &str) -> Option<f64> {
-    let manifest = projects::manifest_path(Path::new(project));
-    let text = std::fs::read_to_string(manifest).ok()?;
-    let document: serde_json::Value = serde_json::from_str(&text).ok()?;
-    let project = concat_project::from_document(&document)?;
-    let timeline = project
-        .timelines
-        .iter()
-        .find(|timeline| timeline.id == project.active_timeline_id)
-        .or_else(|| project.timelines.first())?;
-    Some(timeline.duration())
+    let document = crate::session::read_document(Path::new(project)).ok()??;
+    let sequence = document.view.showing?;
+    Some(document.end_of(sequence).display_seconds())
 }
 
 /// Below this mean brightness, out of 255, a frame is a black one: a
@@ -822,31 +899,16 @@ pub fn is_dead(frame: &Frame) -> bool {
 /// middle. A still is one moment. Capped, so a timeline of black clips
 /// does not cost a launch a hundred decodes.
 fn poster_moments(project: &str) -> Result<Vec<(String, f64)>, String> {
-    let manifest = projects::manifest_path(Path::new(project));
-    let text = std::fs::read_to_string(&manifest)
-        .map_err(|error| format!("could not read {}: {error}", manifest.display()))?;
-    let document: serde_json::Value =
-        serde_json::from_str(&text).map_err(|error| format!("not a project: {error}"))?;
-
-    // Typed access through the engine's own reader, not hand-parsed JSON -
-    // a schema change breaks this at compile time now, not silently at the
-    // next launch screen.
-    let Some(project) = concat_project::from_document(&document) else {
+    let document = crate::session::read_document(Path::new(project))?;
+    let (Some(document), Some(sequence)) = (
+        document.as_ref(),
+        document.as_ref().and_then(|document| document.view.showing),
+    ) else {
         return Err("the project has no timeline to preview".to_owned());
     };
-    let timeline = project
-        .timelines
-        .iter()
-        .find(|timeline| timeline.id == project.active_timeline_id)
-        .or_else(|| project.timelines.first());
-    let Some(timeline) = timeline else {
-        return Err("the project has no timeline to preview".to_owned());
-    };
-
-    use concat_project::model::ClipKind;
-    let mut clips: Vec<_> = timeline
-        .clips
-        .iter()
+    use concat_export::ClipKind;
+    let mut clips: Vec<_> = concat_export::flatten::clips(document, sequence, None)
+        .into_iter()
         .filter(|clip| clip.kind == ClipKind::Video || clip.kind == ClipKind::Image)
         .collect();
     clips.sort_by(|a, b| a.start.total_cmp(&b.start));
@@ -854,9 +916,7 @@ fn poster_moments(project: &str) -> Result<Vec<(String, f64)>, String> {
     const MOST: usize = 12;
     let mut moments = Vec::new();
     for clip in clips {
-        let Some(media) = project.media.iter().find(|item| item.id == clip.media_id) else {
-            continue;
-        };
+        let media = &clip;
         if clip.kind == ClipKind::Image {
             moments.push((media.path.clone(), 0.0));
         } else {
@@ -881,6 +941,76 @@ fn poster_moments(project: &str) -> Result<Vec<(String, f64)>, String> {
         return Err("nothing on the timeline to preview".to_owned());
     }
     Ok(moments)
+}
+
+/// The picture a freeze of clip `clip_id` holds: the frame `seconds` into
+/// the video at `path`, at its full displayed resolution, written as a
+/// lossless PNG into project `project`'s cache and probed the way an import
+/// is - what `Command::FreezeFrame` takes as its `still`. The window and the
+/// API both freeze through this, so a hold looks the same from either.
+pub fn freeze_still(
+    project: &str,
+    path: &str,
+    clip_id: &str,
+    seconds: f64,
+    color_range: Option<concat_media::ColorRange>,
+) -> Result<concat_doc::model::Media, String> {
+    let frame = frame_at(path, seconds, color_range)?;
+    let bytes = encode_png(&frame)?;
+    let key = format!("freeze-{clip_id}-{}.png", (seconds * 1000.0).round() as i64);
+    write_artwork(project, &key, &bytes)?;
+    let file = artwork_file(project, &key)?;
+    Ok(probe(&file.to_string_lossy())?.to_new_media())
+}
+
+/// One frame of `path` at `seconds`, at its full displayed resolution, decoded
+/// in software. Falls back to the first frame if `seconds` is past the end.
+pub fn frame_at(
+    path: &str,
+    seconds: f64,
+    color_range: Option<concat_media::ColorRange>,
+) -> Result<Frame, String> {
+    let mut options = DecodeOptions::default().in_software().in_range(color_range);
+    if seconds > 0.0 {
+        options = options.starting_at(Rational::approximate(seconds).unwrap_or(Rational::ZERO));
+    }
+    let mut decoder = Decoder::open(path, &options).map_err(describe)?;
+    match decoder.next_frame().map_err(describe)? {
+        Some(frame) => Ok(frame),
+        // Past the end: the file's first frame beats nothing.
+        None => {
+            decoder.seek(Rational::ZERO).map_err(describe)?;
+            decoder
+                .next_frame()
+                .map_err(describe)?
+                .ok_or_else(|| format!("no frame to show for {path}"))
+        }
+    }
+}
+
+/// Encodes an 8-bit RGBA frame as a lossless PNG, dropping the alpha channel
+/// when every pixel is opaque.
+fn encode_png(frame: &Frame) -> Result<Vec<u8>, String> {
+    let opaque = frame.pixels().chunks_exact(4).all(|pixel| pixel[3] == 255);
+    let (colour, data) = if opaque {
+        let mut rgb = Vec::with_capacity(frame.width() as usize * frame.height() as usize * 3);
+        for pixel in frame.pixels().chunks_exact(4) {
+            rgb.extend_from_slice(&pixel[..3]);
+        }
+        (png::ColorType::Rgb, Cow::Owned(rgb))
+    } else {
+        (png::ColorType::Rgba, Cow::Borrowed(frame.pixels()))
+    };
+    let mut bytes = Vec::new();
+    let mut encoder = png::Encoder::new(&mut bytes, frame.width(), frame.height());
+    encoder.set_color(colour);
+    encoder.set_depth(png::BitDepth::Eight);
+    encoder.set_compression(png::Compression::Fast);
+    let fail = |error: png::EncodingError| format!("could not encode PNG: {error}");
+    let mut writer = encoder.write_header().map_err(fail)?;
+    writer.write_image_data(&data).map_err(fail)?;
+    writer.finish().map_err(fail)?;
+    Ok(bytes)
 }
 
 /// One frame of `path` at `seconds`, scaled to `width` across with the
@@ -1015,8 +1145,8 @@ mod tests {
     /// runs for seconds is not.
     #[test]
     fn a_picture_that_lasts_one_frame_is_a_still() {
+        use FileKind as MediaKind;
         use concat_core::time::Rational;
-        use concat_project::model::MediaKind;
         assert_eq!(classify(&probed("/a.png", None)), MediaKind::Image);
         assert_eq!(
             classify(&probed("/a.jpg", Some(Rational::new(1, 25)))),
@@ -1282,9 +1412,10 @@ mod tests {
     /// poster rather than a black one, and nothing black is cached.
     #[test]
     fn a_poster_is_never_a_black_frame() {
+        use crate::test_doc::{Doc, at, long};
         use concat_core::time::FrameRate;
+        use concat_doc::commands::Command;
         use concat_media::{EncodeOptions, Encoder, FrameSink};
-        use concat_project::{Command, DocumentSettings, Editor, commands::NewMedia};
 
         let scratch =
             std::env::temp_dir().join(format!("concat-poster-test-{}", std::process::id()));
@@ -1320,46 +1451,23 @@ mod tests {
         encoder.finish().expect("finishes");
 
         let project_with = |name: &str, file: &Path| -> String {
-            let mut editor = Editor::new();
-            let media_id = editor
-                .apply(Command::AddMedia {
-                    item: NewMedia {
-                        path: file.to_string_lossy().into_owned(),
-                        name: "clip.mp4".to_owned(),
-                        duration: Some(4.0),
-                        kind: concat_project::model::MediaKind::Video,
-                        width: Some(64),
-                        height: Some(32),
-                        frame_rate: Some(30.0),
-                        frame_rate_fraction: Some("30/1".to_owned()),
-                        video_codec: Some("h264".to_owned()),
-                        audio_codec: None,
-                        has_audio: false,
-                        audio_tracks: Vec::new(),
-                        origin: None,
-                        color_space: Default::default(),
-                    },
-                })
-                .expect("adds")
-                .created_id
-                .expect("id");
-            editor
-                .apply(Command::AddClipAtFirstFree {
-                    media_id,
-                    start: 0.0,
-                })
-                .expect("places");
-            let settings = DocumentSettings {
-                canvas: [0, 0, 0, 255],
-                name: name.to_owned(),
-                width: 64,
-                height: 32,
-                rate_num: 30,
-                rate_den: 1,
-            };
-            let document = concat_project::to_document(&settings, editor.project());
+            let mut doc = Doc::new();
+            let media = doc.media(concat_doc::model::Media {
+                path: file.to_string_lossy().into_owned(),
+                name: "clip.mp4".to_owned(),
+                kind: concat_doc::model::MediaKind::Video,
+                length: Some(long(4.0)),
+                size: concat_doc::model::Size::new(64, 32),
+                ..concat_doc::model::Media::default()
+            });
+            doc.apply(Command::AddClipAtFirstFree {
+                media,
+                start: at(0.0),
+            });
             let root = scratch.join(name);
-            projects::save(&root.to_string_lossy(), &document).expect("saves");
+            std::fs::create_dir_all(&root).expect("a folder");
+            concat_doc::save::save_document(&crate::session::document_path(&root), &doc.0)
+                .expect("saves");
             root.to_string_lossy().into_owned()
         };
 
@@ -1381,6 +1489,95 @@ mod tests {
             !poster_cache(&black).is_file(),
             "and nothing black was cached"
         );
+
+        let _ = std::fs::remove_dir_all(&scratch);
+    }
+
+    #[test]
+    fn encode_png_preserves_alpha_and_drops_opaque_alpha() {
+        let mut opaque = Frame::black(8, 6);
+        opaque.fill([10, 120, 230, 255]);
+        let bytes = encode_png(&opaque).expect("encodes opaque");
+        let decoder = png::Decoder::new(std::io::Cursor::new(&bytes));
+        let mut reader = decoder.read_info().expect("header");
+        let mut buf = vec![0u8; reader.output_buffer_size()];
+        let info = reader.next_frame(&mut buf).expect("pixels");
+        buf.truncate(info.buffer_size());
+        assert_eq!((info.width, info.height), (8, 6));
+        assert_eq!(info.bit_depth, png::BitDepth::Eight);
+        assert_eq!(info.color_type, png::ColorType::Rgb);
+        assert!(buf.chunks_exact(3).all(|p| p == [10, 120, 230]));
+
+        let mut translucent = Frame::black(4, 4);
+        translucent.fill([40, 80, 160, 128]);
+        let bytes = encode_png(&translucent).expect("encodes translucent");
+        let decoder = png::Decoder::new(std::io::Cursor::new(&bytes));
+        let mut reader = decoder.read_info().expect("header");
+        let mut buf = vec![0u8; reader.output_buffer_size()];
+        let info = reader.next_frame(&mut buf).expect("pixels");
+        buf.truncate(info.buffer_size());
+        assert_eq!((info.width, info.height), (4, 4));
+        assert_eq!(info.bit_depth, png::BitDepth::Eight);
+        assert_eq!(info.color_type, png::ColorType::Rgba);
+        assert!(buf.chunks_exact(4).all(|p| p == [40, 80, 160, 128]));
+    }
+
+    #[test]
+    fn freeze_still_writes_full_resolution_lossless_png() {
+        use concat_core::time::FrameRate;
+        use concat_media::{EncodeOptions, Encoder, FrameSink};
+
+        let scratch =
+            std::env::temp_dir().join(format!("concat-freeze-still-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&scratch);
+        let project_dir = scratch.join("proj");
+        std::fs::create_dir_all(&project_dir).expect("project dir");
+        std::fs::write(project_dir.join("concat.json"), b"{}").expect("manifest");
+        let project = project_dir.to_string_lossy().into_owned();
+
+        let write_clip = |name: &str, width: u32, height: u32, fill: [u8; 4]| -> String {
+            let path = scratch.join(name);
+            let mut encoder = Encoder::create(
+                &path,
+                width,
+                height,
+                FrameRate::THIRTY,
+                &EncodeOptions::default(),
+            )
+            .expect("encodes");
+            let mut frame = Frame::black(width, height);
+            frame.fill(fill);
+            for _ in 0..15u32 {
+                encoder.write_frame(&frame).expect("writes");
+            }
+            encoder.finish().expect("finishes");
+            path.to_string_lossy().into_owned()
+        };
+
+        let big_path = write_clip("big.mp4", 1440, 810, [200, 90, 40, 255]);
+        let frozen = freeze_still(&project, &big_path, "c1", 0.25, None).expect("freezes big");
+        assert_eq!(frozen.kind, concat_doc::model::MediaKind::Image);
+        assert_eq!(frozen.name, "freeze-c1-250.png");
+        assert!(frozen.path.ends_with("freeze-c1-250.png"));
+        assert_eq!(frozen.size, concat_doc::model::Size::new(1440, 810));
+        assert_eq!(frozen.video_codec.as_deref(), Some("png"));
+
+        let png_bytes = std::fs::read(&frozen.path).expect("reads png");
+        let decoder = png::Decoder::new(std::io::Cursor::new(&png_bytes));
+        let reader = decoder.read_info().expect("valid png");
+        assert_eq!((reader.info().width, reader.info().height), (1440, 810));
+        assert_eq!(reader.info().bit_depth, png::BitDepth::Eight);
+        assert_eq!(reader.info().color_type, png::ColorType::Rgb);
+
+        assert_eq!(
+            frame_at(&frozen.path, 0.0, None).expect("reads png"),
+            frame_at(&big_path, 0.25, None).expect("reads video"),
+        );
+
+        let small_path = write_clip("small.mp4", 320, 180, [40, 140, 210, 255]);
+        let small_frozen =
+            freeze_still(&project, &small_path, "c2", 0.0, None).expect("freezes small");
+        assert_eq!(small_frozen.size, concat_doc::model::Size::new(320, 180));
 
         let _ = std::fs::remove_dir_all(&scratch);
     }

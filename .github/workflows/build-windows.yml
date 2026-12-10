@@ -178,7 +178,10 @@ jobs:
           cargo test --release -p concat --lib --target x86_64-pc-windows-msvc kitty_ 2>&1 | tail -n 40
           cargo test --release -p concat --lib --target x86_64-pc-windows-msvc language_names:: 2>&1 | tail -n 20
           cargo test --release -p concat --lib --target x86_64-pc-windows-msvc panes::captions:: 2>&1 | tail -n 20
-          cargo test --release -p concat-project --lib --target x86_64-pc-windows-msvc kitty_patch 2>&1 | tail -n 30
+          cargo test --release -p concat-doc --lib --target x86_64-pc-windows-msvc kitty 2>&1 | tail -n 30
+          cargo test --release -p concat-doc --test kitty_patch --target x86_64-pc-windows-msvc 2>&1 | tail -n 40
+          cargo test --release -p concat-import --lib --target x86_64-pc-windows-msvc kitty 2>&1 | tail -n 30
+          cargo test --release -p concat-export --lib --target x86_64-pc-windows-msvc kitty_blend 2>&1 | tail -n 30
           cargo test --release -p concat-host --lib --target x86_64-pc-windows-msvc session:: 2>&1 | tail -n 20
 
       - name: Stage (Windows)

@@ -606,6 +606,8 @@ component StageOverlay inherits Rectangle {
     in property <bool> picking;
 
     callback pressed(x: float, y: float, additive: bool);
+    /// The second press of a double-click on the floor, where `pressed` is.
+    callback double-pressed(x: float, y: float);
     callback grip-pressed(id: string, grip: int, x: float, y: float);
     callback dragged(x: float, y: float, snap: bool);
     callback released();
@@ -674,6 +676,12 @@ component StageOverlay inherits Rectangle {
                     self.panning = false;
                     root.pan-released();
                 }
+            }
+        }
+        // A brush and an eyedropper keep their presses; so does the view.
+        double-clicked => {
+            if (!root.painting && !root.picking && !self.panning) {
+                root.double-pressed(self.mouse-x / root.width, self.mouse-y / root.height);
             }
         }
         moved => {
@@ -846,6 +854,7 @@ export component PreviewPane inherits Rectangle {
 
     // The stage's own gestures; see the Editor global for what each means.
     callback stage-pressed(x: float, y: float, additive: bool);
+    callback stage-double-pressed(x: float, y: float);
     /// The picture's right-click menu chose Save Video Frame As.
     /// https://github.com/jub0t/Concat/issues/238
     callback save-frame();
@@ -866,16 +875,13 @@ export component PreviewPane inherits Rectangle {
     /// That row was used.
     callback pane-removed();
 
-    /// The stage alone: no header over it and no transport under it. The
-    /// phone's monitor, which has a transport of its own on the row below
-    /// and states the output nowhere - see ui/phone/. The stage keeps
-    /// every gesture it has: a drag moves a picture, a press on the well
-    /// pans the view, a double tap fits it again.
-    in property <bool> bare: false;
-
-    /// Fits the frame to the pane again, from outside: the phone's way to
-    /// the button the transport carries.
-    public function fit-view() { viewport.fit(); }
+    /// The full-screen preview: this pane is the whole window. Its header
+    /// goes - there is no arrangement to change from here - and its corners
+    /// square off against the screen's; the transport stays, with the way
+    /// back at its end.
+    in property <bool> full: false;
+    /// The transport's full-screen button, either way.
+    callback full-toggled();
 
     // `OUTPUTS` in studio.rs, row for row.
     property <[int]> ratios-w: [1920, 3840, 1080, 1080, 1080, 1080, 1440, 2560];
@@ -898,7 +904,9 @@ export component PreviewPane inherits Rectangle {
     changed frames => { root.seed(); }
 
     Pane {
-        if !root.bare: PaneHeader {
+        border-radius: root.full ? 0px : Theme.r-lg;
+
+        if !root.full: PaneHeader {
             title: I18n.t("common.preview");
 
             // The output, stated rather than implied. Tabular-ish and dim: it
@@ -937,9 +945,7 @@ export component PreviewPane inherits Rectangle {
             background: Theme.well;
             clip: true;
 
-            // Less air on a phone, where the pane is the screen's width and
-            // every pixel of margin is a pixel the picture does not get.
-            property <length> pad: root.bare ? 8px : 16px;
+            property <length> pad: 16px;
             property <length> room-w: Math.max(1px, self.width - 2 * self.pad);
             property <length> room-h: Math.max(1px, self.height - 2 * self.pad);
 
@@ -1076,9 +1082,9 @@ export component PreviewPane inherits Rectangle {
                 double-clicked => { viewport.fit(); }
 
             // Clips Kitty: what a reframed picture's crop leaves out, in the
-            // well where the frame would put it, under black at 65% (as
-            // OpenShorts dims it). Under the stage, which draws the frame
-            // itself on top; the viewport clips what runs past the pane.
+            // well where the frame would put it, under black at 65%. Under
+            // the stage, which draws the frame itself on top; the viewport
+            // clips what runs past the pane.
             if root.has-ghost && root.has-picture: Rectangle {
                 x: stage.x + (root.ghost-cx - root.ghost-w / 2) * stage.width;
                 y: stage.y + (root.ghost-cy - root.ghost-h / 2) * stage.height;
@@ -1194,6 +1200,7 @@ export component PreviewPane inherits Rectangle {
                 painting: root.painting;
                 picking: root.picking;
                 pressed(x, y, additive) => { root.stage-pressed(x, y, additive); }
+                double-pressed(x, y) => { root.stage-double-pressed(x, y); }
                 grip-pressed(id, grip, x, y) => { root.stage-grip-pressed(id, grip, x, y); }
                 dragged(x, y, snap) => { root.stage-dragged(x, y, snap); }
                 released => { root.stage-released(); }
@@ -1319,7 +1326,7 @@ export component PreviewPane inherits Rectangle {
         }
 
         // ── the transport ────────────────────────────────────────────────
-        if !root.bare: Rectangle {
+        Rectangle {
             height: 46px;
             background: Theme.panel;
 
@@ -1331,6 +1338,14 @@ export component PreviewPane inherits Rectangle {
                 background: Theme.line;
             }
 
+            // A narrow pane sheds the row's least-used parts first, so the
+            // right end - the full-screen button with it - is never cut
+            // off. In order, from widths measured off the row (buttons 26,
+            // the timecode 116, the ratio 46, the quality about 70, the
+            // total about 105): the quality under 612 px, the ratio under
+            // 536, the total under 484, and the four frame and skip
+            // buttons under 370. What always stays fits a 250 px pane:
+            // the timecode, play, the way back to fit and full screen.
             HorizontalLayout {
                 padding-left: 10px;
                 padding-right: 10px;
@@ -1364,7 +1379,7 @@ export component PreviewPane inherits Rectangle {
                         }
                     }
 
-                    Text {
+                    if root.width >= 484px: Text {
                         text: "/ " + Fmt.frames-timecode(root.duration, root.frame-rate);
                         color: Theme.fg-dim;
                         font-family: Theme.font-technical;
@@ -1379,13 +1394,13 @@ export component PreviewPane inherits Rectangle {
                     spacing: 2px;
                     alignment: center;
 
-                    IconButton {
+                    if root.width >= 370px: IconButton {
                         glyph: Glyph.skip-back;
                         label: I18n.t("common.goToStart");
                         enabled: !root.at-start;
                         clicked => { root.seek(0); }
                     }
-                    IconButton {
+                    if root.width >= 370px: IconButton {
                         glyph: Glyph.step-back;
                         label: I18n.t("previewPane.previousFrame");
                         enabled: !root.at-start;
@@ -1402,13 +1417,13 @@ export component PreviewPane inherits Rectangle {
                         clicked => { root.play-toggled(); }
                     }
 
-                    IconButton {
+                    if root.width >= 370px: IconButton {
                         glyph: Glyph.step-forward;
                         label: I18n.t("previewPane.nextFrame");
                         enabled: !root.at-end;
                         clicked => { root.step(1); }
                     }
-                    IconButton {
+                    if root.width >= 370px: IconButton {
                         glyph: Glyph.skip-forward;
                         label: I18n.t("common.goToEnd");
                         enabled: !root.at-end;
@@ -1422,21 +1437,7 @@ export component PreviewPane inherits Rectangle {
                     spacing: 6px;
                     alignment: end;
 
-                    // Clips Kitty's Phone preview: which app's interface
-                    // is drawn over the picture, if any.
-                    VerticalLayout {
-                        alignment: center;
-                        PhonePicker {
-                            options: root.phone-options;
-                            current: root.phone-index;
-                            allowed: root.phone-allowed;
-                            tip: root.phone-tip;
-                            warn: root.phone-warn;
-                            picked(index) => { root.phone-picked(index); }
-                        }
-                    }
-
-                    VerticalLayout {
+                    if root.width >= 536px: VerticalLayout {
                         alignment: center;
                         RatioPicker {
                             widths: root.ratios-w;
@@ -1450,7 +1451,7 @@ export component PreviewPane inherits Rectangle {
                     // What fraction of the frame the engine composites for the
                     // monitor, and the reason a 4K timeline stays scrubbable
                     // on a laptop.
-                    VerticalLayout {
+                    if root.width >= 612px: VerticalLayout {
                         alignment: center;
                         Select {
                             snug: true;
@@ -1472,6 +1473,19 @@ export component PreviewPane inherits Rectangle {
                             label: I18n.t("previewPane.fitFramePane");
                             enabled: !viewport.fitted;
                             clicked => { viewport.fit(); }
+                        }
+                    }
+
+                    // The picture over the whole screen, and back: last in
+                    // the row, where every player keeps it.
+                    VerticalLayout {
+                        alignment: center;
+                        IconButton {
+                            glyph: root.full ? Glyph.full-screen-exit : Glyph.full-screen;
+                            label: root.full
+                                ? I18n.t("previewPane.exitFullScreen")
+                                : I18n.t("previewPane.fullScreen");
+                            clicked => { root.full-toggled(); }
                         }
                     }
                 }

@@ -71,7 +71,8 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
-use concat_project::Command;
+use concat_api::wire;
+use concat_doc::commands::Command as DocCommand;
 use serde_json::{Map, Value, json};
 
 use crate::host::Shell;
@@ -88,9 +89,27 @@ pub(crate) const JOBS_KEPT: usize = 32;
 /// `host.state`.
 static REVISION: AtomicU64 = AtomicU64::new(0);
 
-/// The window published at revision `revision`.
-pub(crate) fn note_revision(revision: u64) {
-    REVISION.store(revision, Ordering::Relaxed);
+/// The project and its document's revision when the count last moved.
+static SEEN: Mutex<Option<(String, u64)>> = Mutex::new(None);
+
+/// The window's revision: a count that moves on with every change to the
+/// document - each edit, undo and redo, and each project opened or
+/// closed - so an edit made for one revision is refused at another. The
+/// document's own revision counts the changes of one session only, so the
+/// count is kept here, moved on whenever the project or its revision is
+/// not the one seen last. Called by every publish (studio/publish.rs) and
+/// by each live call.
+pub(crate) fn observe(studio: &Studio) -> u64 {
+    let now = studio
+        .session
+        .as_ref()
+        .map(|session| (session.path().to_owned(), session.document().revision().0));
+    let mut seen = SEEN.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if *seen != now {
+        *seen = now;
+        REVISION.fetch_add(1, Ordering::Relaxed);
+    }
+    REVISION.load(Ordering::Relaxed)
 }
 
 /// The revision `host.state` reports.
@@ -223,7 +242,17 @@ pub(crate) struct Apply {
     pub path: String,
     pub rev: Option<u64>,
     pub job: Option<String>,
-    pub command: Command,
+    pub command: Asked,
+}
+
+/// The edit asked for: one of the API's commands (its JSON, as
+/// `edit.apply` takes it), made into the document's own on the window,
+/// where the document is; or a command already the document's own (a
+/// `kittyPatch`, a file probed for `addMedia`).
+#[derive(Debug)]
+pub(crate) enum Asked {
+    Wire(wire::Command),
+    Doc(DocCommand),
 }
 
 fn path_of(params: &Value) -> Result<String, Refusal> {
@@ -240,7 +269,7 @@ fn path_of(params: &Value) -> Result<String, Refusal> {
 /// `{"$probe": path}`. Nothing here touches the window.
 pub(crate) fn parse_apply(
     params: &Value,
-    probe: impl Fn(&str) -> Result<Value, String>,
+    probe: impl Fn(&str) -> Result<concat_doc::model::Media, String>,
 ) -> Result<Apply, Refusal> {
     let path = path_of(params)?;
     let rev = match params.get("rev") {
@@ -264,13 +293,34 @@ pub(crate) fn parse_apply(
             ));
         }
     };
-    resolve_probes(&mut command, &probe).map_err(|why| Refusal::new("failed", why))?;
-    let command = serde_json::from_value::<Command>(command).map_err(|error| {
-        Refusal::new(
-            "not_allowed",
-            format!("that is not a command the editor knows: {error}"),
-        )
-    })?;
+    let op = command.get("op").and_then(Value::as_str).unwrap_or("");
+    let command = if op == "kittyPatch" {
+        // Probed here, off the window's thread.
+        let probed = wire::probe_patch(&command).map_err(|why| Refusal::new("failed", why))?;
+        Asked::Doc(DocCommand::KittyPatch {
+            patch: command,
+            probed,
+        })
+    } else if op == "addMedia"
+        && let Some(path) = command
+            .get("item")
+            .and_then(|item| item.get("$probe"))
+            .and_then(Value::as_str)
+    {
+        if command["item"].as_object().is_some_and(|item| item.len() != 1) {
+            return Err(Refusal::new("failed", "$probe stands alone, naming a file"));
+        }
+        let media = probe(path).map_err(|why| Refusal::new("failed", why))?;
+        Asked::Doc(DocCommand::AddMedia { media })
+    } else {
+        let wanted = serde_json::from_value::<wire::Command>(command).map_err(|error| {
+            Refusal::new(
+                "not_allowed",
+                format!("that is not a command the editor knows: {error}"),
+            )
+        })?;
+        Asked::Wire(wanted)
+    };
     Ok(Apply {
         path,
         rev,
@@ -279,35 +329,6 @@ pub(crate) fn parse_apply(
     })
 }
 
-/// Puts the probed file in place of every `{"$probe": path}`.
-pub(crate) fn resolve_probes(
-    value: &mut Value,
-    probe: &impl Fn(&str) -> Result<Value, String>,
-) -> Result<(), String> {
-    match value {
-        Value::Object(fields) => {
-            if let Some(path) = fields.get("$probe") {
-                let path = match (path, fields.len()) {
-                    (Value::String(path), 1) => path.clone(),
-                    _ => return Err("$probe stands alone, naming a file".to_owned()),
-                };
-                *value = probe(&path)?;
-                return Ok(());
-            }
-            for field in fields.values_mut() {
-                resolve_probes(field, probe)?;
-            }
-            Ok(())
-        }
-        Value::Array(items) => {
-            for item in items {
-                resolve_probes(item, probe)?;
-            }
-            Ok(())
-        }
-        _ => Ok(()),
-    }
-}
 
 /// What a `host.live_read` asks for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -372,10 +393,9 @@ pub(crate) fn host_message(method: &str, params: &Value) -> Value {
     })
 }
 
-/// A file described as `media.import` describes one.
-fn probe_file(path: &str) -> Result<Value, String> {
-    let item = concat_host::media::probe(path)?.to_new_media();
-    serde_json::to_value(item).map_err(|error| error.to_string())
+/// A file as the bin holds one.
+fn probe_file(path: &str) -> Result<concat_doc::model::Media, String> {
+    Ok(concat_host::media::probe(path)?.to_new_media())
 }
 
 /// Runs `body` on the event loop, and waits for its answer.
@@ -467,7 +487,7 @@ fn land(
     path: &str,
     rev: Option<u64>,
     job: Option<&str>,
-    command: Command,
+    command: Asked,
 ) -> Result<Value, Refusal> {
     // Again: the field's commit runs the window's own handlers.
     guard(window_of(studio, path), path, true)?;
@@ -477,25 +497,47 @@ fn land(
         again["again"] = json!(true);
         return Ok(again);
     }
-    let before = studio.revision();
+    let before = observe(studio);
     check_rev(rev, before)?;
-    let view = studio
+    let command = match command {
+        Asked::Doc(command) => command,
+        Asked::Wire(wanted) => wire::to_doc(studio.doc(), &wanted)
+            .map_err(|why| Refusal::new("not_allowed", why))?,
+    };
+    let minted = match &command {
+        DocCommand::KittyPatch { patch, .. } => Some(concat_doc::file::kitty_patch::new_names(patch)),
+        _ => None,
+    };
+    let applied = studio
         .try_apply(command)
         .ok_or_else(|| not_shown(path))?
         .map_err(|why| Refusal::new("failed", why))?;
-    let answer = json!({
+    let can_undo = studio
+        .session
+        .as_ref()
+        .is_some_and(|session| session.can_undo());
+    let mut answer = json!({
         "rev_before": before,
-        "rev_after": studio.revision(),
-        "created_id": view.created_id,
-        "can_undo": view.can_undo,
+        "rev_after": observe(studio),
+        "created_id": applied.created.map(|id| id.to_string()),
+        "can_undo": can_undo,
         "ui_micros": 0,
     });
+    // A kittyPatch's `new:` names and the ids they became.
+    if let Some(names) = minted {
+        let made: Map<String, Value> = names
+            .into_iter()
+            .zip(applied.minted.iter())
+            .map(|((_, name), id)| (name, json!(id.to_string())))
+            .collect();
+        answer["made"] = Value::Object(made);
+    }
     if let Some(job) = job {
         jobs().remember(job, answer.clone());
     }
     log::info!(
         "live: an edit landed on the project on screen, rev {before} to {}",
-        studio.revision()
+        observe(studio)
     );
     Ok(answer)
 }
@@ -538,7 +580,7 @@ fn undo(params: &Value) -> Result<Value, Refusal> {
 /// The undo itself, on the event loop.
 fn step_back(studio: &mut Studio, path: &str, rev: u64) -> Result<Value, Refusal> {
     guard(window_of(studio, path), path, true)?;
-    let before = studio.revision();
+    let before = observe(studio);
     check_rev(Some(rev), before)?;
     if !studio
         .session
@@ -549,13 +591,11 @@ fn step_back(studio: &mut Studio, path: &str, rev: u64) -> Result<Value, Refusal
     }
     studio.undo();
     let session = studio.session.as_ref().ok_or_else(|| not_shown(path))?;
-    log::info!(
-        "live: an undo landed on the project on screen, rev {before} to {}",
-        studio.revision()
-    );
+    let after = observe(studio);
+    log::info!("live: an undo landed on the project on screen, rev {before} to {after}");
     Ok(json!({
         "rev_before": before,
-        "rev_after": studio.revision(),
+        "rev_after": after,
         "can_undo": session.can_undo(),
         "can_redo": session.can_redo(),
         "ui_micros": 0,
@@ -564,7 +604,7 @@ fn step_back(studio: &mut Studio, path: &str, rev: u64) -> Result<Value, Refusal
 
 /// What a read takes on the event loop.
 struct Taken {
-    session: Option<concat_host::Session>,
+    document: Option<concat_doc::Document<concat_doc::model::Model>>,
     rev: u64,
     playhead: f32,
     selection: Vec<String>,
@@ -581,8 +621,8 @@ fn read(params: &Value) -> Result<Value, Refusal> {
             taken = guard(window_of(&studio, &path), &path, false).and_then(|()| {
                 let session = studio.session.as_ref().ok_or_else(|| not_shown(&path))?;
                 Ok(Taken {
-                    session: wanted.document.then(|| session.snapshot()),
-                    rev: studio.revision(),
+                    document: wanted.document.then(|| session.document()),
+                    rev: observe(&studio),
                     playhead: studio.playhead,
                     selection: studio.selection.clone(),
                     ui_micros: 0,
@@ -597,9 +637,13 @@ fn read(params: &Value) -> Result<Value, Refusal> {
     answer.insert("rev".to_owned(), json!(taken.rev));
     answer.insert("ui_micros".to_owned(), json!(taken.ui_micros));
     answer.insert("jobs".to_owned(), json!(jobs().ids()));
-    if let Some(session) = &taken.session {
-        // Written out here, on the server's thread, not on the window's.
-        answer.insert("document".to_owned(), session.document());
+    if let Some(document) = &taken.document {
+        // Written out here, on the server's thread, not on the window's:
+        // project.concat's own form, as a saved file has it.
+        let text = concat_doc::file::write(document);
+        let value = serde_json::from_str(&text).unwrap_or(Value::Null);
+        answer.insert("document".to_owned(), value);
+        answer.insert("form".to_owned(), json!("project.concat"));
     }
     if wanted.playhead {
         answer.insert("playhead".to_owned(), json!(taken.playhead));
@@ -614,7 +658,7 @@ fn read(params: &Value) -> Result<Value, Refusal> {
 mod tests {
     use super::*;
 
-    fn no_probe(path: &str) -> Result<Value, String> {
+    fn no_probe(path: &str) -> Result<concat_doc::model::Media, String> {
         Err(format!("{path} was not to be probed"))
     }
 
@@ -715,14 +759,20 @@ mod tests {
         assert_eq!(asked.path, "D:/p/x");
         assert_eq!(asked.rev, Some(41));
         assert_eq!(asked.job.as_deref(), Some("j-17"));
-        assert!(matches!(asked.command, Command::Batch { .. }));
+        assert!(matches!(
+            asked.command,
+            Asked::Wire(wire::Command::Batch { .. })
+        ));
         let open = parse_apply(
             &json!({"path": "D:/p/x", "rev": null, "command": {"op": "kittyPatch"}}),
             no_probe,
         )
         .expect("rev and job may be left out");
         assert_eq!(open.rev, None);
-        assert!(matches!(open.command, Command::KittyPatch { .. }));
+        assert!(matches!(
+            open.command,
+            Asked::Doc(DocCommand::KittyPatch { .. })
+        ));
     }
 
     #[test]
@@ -759,12 +809,11 @@ mod tests {
 
     #[test]
     fn kitty_live_a_probe_stands_in_for_the_file() {
-        let probed = |path: &str| -> Result<Value, String> {
-            Ok(json!({
-                "path": path, "name": "cam.mp4", "duration": 10.0, "kind": "video",
-                "width": 1920, "height": 1080, "frameRate": 30.0, "frameRateFraction": "30/1",
-                "videoCodec": "h264", "audioCodec": null, "hasAudio": false
-            }))
+        let probed = |path: &str| -> Result<concat_doc::model::Media, String> {
+            Ok(concat_doc::model::Media {
+                path: path.to_owned(),
+                ..Default::default()
+            })
         };
         let asked = parse_apply(
             &json!({"path": "P", "rev": 1, "command": {"op": "addMedia", "item": {"$probe": "D:/p/cam.mp4"}}}),
@@ -772,7 +821,7 @@ mod tests {
         )
         .expect("reads");
         match asked.command {
-            Command::AddMedia { item } => assert_eq!(item.path, "D:/p/cam.mp4"),
+            Asked::Doc(DocCommand::AddMedia { media }) => assert_eq!(media.path, "D:/p/cam.mp4"),
             other => panic!("not addMedia: {other:?}"),
         }
         let failed = parse_apply(
@@ -781,8 +830,12 @@ mod tests {
         )
         .expect_err("a file that will not probe");
         assert_eq!(failed.code, "failed");
-        let mut crowded = json!({"$probe": "D:/a.mp4", "name": "x"});
-        assert!(resolve_probes(&mut crowded, &probed).is_err());
+        let crowded = parse_apply(
+            &json!({"path": "P", "rev": 1, "command": {"op": "addMedia", "item": {"$probe": "D:/a.mp4", "name": "x"}}}),
+            probed,
+        )
+        .expect_err("a probe stands alone");
+        assert_eq!(crowded.code, "failed");
     }
 
     #[test]
