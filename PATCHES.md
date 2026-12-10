@@ -8,8 +8,8 @@ It is not Concat and is not offered as Concat: Concat's
 this one does. Concat's name is kept where it is a fact: the credit in
 Settings > About, the licence and notice files, this file, and the source.
 
-- Source of this build: https://github.com/ColinGPT9/clips-kitty-editor (branch `kitty/embed`)
-- Built from: https://github.com/jub0t/Concat (release `v0.2.13`, 0fab8e2f, merged in on 2026-11-30; see "Updating from Concat")
+- Source of this build: https://github.com/ColinGPT9/clips-kitty-editor (branch `kitty/concat-port`; its embed base is `kitty/port-base`)
+- Built from: https://github.com/jub0t/Concat (release `v0.2.14`, ef21b152, merged in on 2026-12-10; see "Updating from Concat")
 - Licence: AGPL-3.0-or-later, unchanged. [LICENSE](LICENSE) and
   [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) ship with every build, with this file.
 
@@ -18,6 +18,8 @@ as upstream's does, apart from the name, the icon, the colours, the data
 folder and the removed update page.
 
 ## 1. The name, in as few places as possible
+
+**On v0.2.14:** Carried to v0.2.14 unchanged (on the embed base). v0.2.14 added no new Concat line a person sees in this build.
 
 The brand is kept in three places so that merging upstream stays cheap:
 
@@ -57,6 +59,8 @@ What reads them:
 
 ## 2. Its own data folder
 
+**On v0.2.14:** Carried to v0.2.14 unchanged.
+
 `com.clipskitty.editor` in place of `app.concat.editor` (`dirs.rs` reads
 `brand::IDENTIFIER`): settings in `%APPDATA%\com.clipskitty.editor`, models,
 caches and logs in `%LOCALAPPDATA%\com.clipskitty.editor`. Nothing is shared
@@ -70,6 +74,8 @@ Environment variable names are kept as upstream's (`CONCAT_EMBED_TOKEN`,
 would touch dozens of files on every merge.
 
 ## 3. Colours
+
+**On v0.2.14:** Carried to v0.2.14 unchanged.
 
 Clips Kitty's theme, from its `theme.css`: base `#0a1628`, surface `#13243d`,
 raised `#1c3354`, ink `#f1f5f9`, muted `#94a3b8`, accent `#38bdf8`.
@@ -86,12 +92,16 @@ raised `#1c3354`, ink `#f1f5f9`, muted `#94a3b8`, accent `#38bdf8`.
 
 ## 4. Credit
 
+**On v0.2.14:** Carried to v0.2.14 unchanged.
+
 Settings > About shows the name and version, then "Based on Concat",
 "AGPL-3.0-or-later" (on screen, and in the section's hint), and two links:
 Concat's repository and this build's own source (`ui/dialogs/settings.slint`,
 reading `brand.slint`).
 
 ## 5. No calls to the upstream project's servers on the editor's behalf
+
+**On v0.2.14:** Carried to v0.2.14. The launch screen still leaves out upstream's Discord line (`start.slint`, which v0.2.14 put back on its list).
 
 Searched for: every `http://` and `https://` literal in the Rust sources, and
 every caller of the network module.
@@ -105,6 +115,8 @@ every caller of the network module.
 | Telemetry, analytics, crash upload, a "what's new" fetch, an update check at start | | **None found.** Nothing is sent anywhere without a press; the crash handler writes a local log only. |
 
 ## 6. `--embed`: the editor inside another program's window (Windows)
+
+**On v0.2.14:** Carried to v0.2.14 (embed base `kitty/port-base`). The phone shell is gone upstream, so its branches in `platform.rs`, `publish.rs`, `app.slint`, `export.slint` and `settings.slint` went with it; the embed branches stay. `host.state` reports `hostApi` 3 with features `languages`, `live`, `animations`, `save` (no `outside` until section 17 is ported). `host.input` is unchanged code on Slint 1.19.1.
 
 ```
 clips-kitty-editor.exe --embed <HWND, decimal or 0x hex>
@@ -387,9 +399,13 @@ in the Windows build.
 
 ## 7. "The first pause after launch is dropped" (stage 1's report)
 
+**On v0.2.14:** Carried to v0.2.14 unchanged (`keep_focus_after_key`).
+
 See the end of this file for what was found.
 
 ## 8. Build
+
+**On v0.2.14:** v0.2.14 pins Rust 1.95.0 and Slint 1.19.1. The test step runs the new modules (`concat-doc` kitty and `tests/kitty_patch.rs`, `concat-import` kitty, `concat-export` kitty_blend); the old `concat-project` line is gone.
 
 `.github/workflows/build-windows.yml` (by hand): the same environment as
 upstream's Windows job, the `release` profile with thin LTO, and the staged
@@ -409,6 +425,8 @@ nothing and opens nothing: the kept merge is made on the owner's PC, below.
 read-only token.
 
 ## 9. Fixes that apply without `--embed` too
+
+**On v0.2.14:** On v0.2.14: the field-press focus fix sits on upstream's moved script box in the captions sheet; the export's real size and the sheet closing on another project are kept; the caption lane float tolerance went with `concat-project` (whole ticks make it moot).
 
 Plain bug fixes, standalone as well as embedded; each could go upstream as it is.
 
@@ -461,6 +479,8 @@ window shares the host's input queue, which makes that order likely. A
 physical keyboard never sends `VK_PACKET`; the fix belongs in winit.
 
 ## 10. Linked clips
+
+**On v0.2.14:** **Parked on v0.2.14.** The code lived in `concat-project` (`links.rs`, hooks in its commands), which upstream deleted; it is in the history of `kitty/combined`. The keys are kept on every record (`kittyTimeLink`, `kittyLookLink` in the residual, see "The project model"), so nothing a person made is lost, but a timing edit no longer reaches the other sections of a column and a caption restyle reaches only that caption until it is ported (`concat-doc` commands, with upstream's heard captions and caption lanes doing part of it).
 
 A gaming clip is one picture cut into sections (gameplay, webcam, game UI),
 each section its own lane, all copies of the main lane's pieces. Clips Kitty
@@ -533,16 +553,16 @@ look diff), `links_tests.rs` (ours), and small hooks: `commands/mod.rs`
 itself), `commands/properties.rs` `MatchClip`
 (keeps the target's links).
 
-## 11. Reframe (OpenShorts-style)
+## 11. Reframe
+
+**On v0.2.14:** **Parked on v0.2.14** (not compiled; `kitty-parked/concat/src/studio/reframe.rs`, `ghost.rs`, `reframe_tests.rs`). The `kittyReframe` tag is kept on every converted item with its 3.0 value; a tagged picture moves like any other until the slide, the faded outside and Automatic framing are ported to `doc_view`.
 
 Clips Kitty opens a tall clip cut from a wide video as the wide source in
 the tall frame (Fill), cut at each camera shot and placed where its
 automatic framing put it, so the sides the crop leaves out are still there.
-This build lets a person see those sides and slide a shot left or right,
-the way OpenShorts' reframe editor does
-(https://github.com/mutonby/openshorts, MIT; its notice is below and in
-THIRD_PARTY_NOTICES.md). Only clips the app tags are touched: every other
-clip behaves exactly as upstream's.
+This build lets a person see those sides and slide a shot left or right.
+Only clips the app tags are touched: every other clip behaves exactly as
+upstream's.
 
 - **The tag.** One clip key kept in `Clip::extra` (no model change, so every
   build keeps it and upstream ignores it): `kittyReframe`
@@ -561,22 +581,18 @@ clip behaves exactly as upstream's.
   16:9 in 9:16; upstream's +-1.0 stays for every other picture). A crop slide
   moves the window the other way, keeps how much is cut, and stops at the
   source's edges. A slid shot gets one position for its whole length: its
-  keys on that axis are dropped, as OpenShorts locks a scene to one crop
-  (`reframe_v2.py`). On release the shot's placements, the keys it lost and
+  keys on that axis are dropped, so the shot holds one crop. On release the shot's placements, the keys it lost and
   its crops are one batch, so one undo puts it all back. The slide (like
   any move on the stage, not a brush stroke) starts only once the pointer is
   three stage pixels from the press, so a click that jitters selects and
   never freezes a shot's automatic pan.
-- **Sharp export.** A picture drawn larger than its fit (its scale times its
-  larger stretch, keys included, as a Fill shot of a wide source is, about
-  3.2 times) is decoded that much larger, up to the file's own size, as a
-  stabilized picture already was. Upstream decoded it at its fit (1080 by
-  608 for 1080p in a 9:16 frame) and enlarged that, which came out soft.
+- **Sharp export.** Dropped with v0.2.14: Concat now decodes a picture drawn
+  larger than its fit at up to its file's size itself (upstream #989,
+  7f7852ab), which is what this build's change did.
 - **The faded outside.** While one tagged picture is selected, the cut is
   paused and the picture overhangs the frame, its whole source frame at the
   playhead (no crop, placement, keys, masks or effects) is drawn in the well
-  around the stage where the frame would put it, under black at 65%
-  (OpenShorts' `bg-black/65`). The stage's own frame is drawn over it, the
+  around the stage where the frame would put it, under black at 65%. The stage's own frame is drawn over it, the
   view's zoom (Ctrl+wheel) shows more of it, and it follows a slide. It is
   drawn by a monitor of its own over the window's reader pool (a plan of its
   own, so the monitor's plan stays), at most 960 pixels wide, and is hidden
@@ -602,31 +618,9 @@ outside), `studio/keyboard.rs` (the row's action), `studio/publish.rs`,
 `ui/workspace/seat.slint` and `ui/workspace/preview-pane.slint` (the faded
 picture under the stage, and the stage's three-pixel start), and the fork's own locale set (`kitty.reframe.automatic` in `locales-kitty/`, section 12's rule).
 
-OpenShorts' notice, for the behaviour this section follows:
-
-    MIT License
-
-    Copyright (c) 2024 OpenShorts
-
-    Permission is hereby granted, free of charge, to any person obtaining a copy
-    of this software and associated documentation files (the "Software"), to deal
-    in the Software without restriction, including without limitation the rights
-    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-    copies of the Software, and to permit persons to whom the Software is
-    furnished to do so, subject to the following conditions:
-
-    The above copyright notice and this permission notice shall be included in all
-    copies or substantial portions of the Software.
-
-    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-    SOFTWARE.
-
 ## 12. Other languages (subtitles and dubbing in the editor)
+
+**On v0.2.14:** Ported to v0.2.14. The reducer (`kitty_langs.rs`) was model-free and is unchanged; the page moved from Text > Captions (upstream's Captions page became a Library tab of its own, tab 9) to a second shelf of that Captions tab, `captions-category` 1, in `media-pane.slint`. A language tab is found by its sequence id or name (`panes/export.rs`, `showing_tab`). The host must remap its stored tab ids after conversion (`kittyWas`).
 
 Clips Kitty makes a tab per language in a clip's project: the captions
 translated in the project's own look, and, if asked, the voice dubbed on a
@@ -756,6 +750,8 @@ page, the pinned foot), `ui/app.slint` (the structs), `scripts/locales.py`,
 
 ## 13. Language names: the shown name, then the own name
 
+**On v0.2.14:** Ported to v0.2.14 (Settings' list a live model again: `Models::languages`, relabelled in `keyframes.rs`).
+
 Wherever the editor lists or picks a language, it shows the language's
 name in the language the interface is set to, then its own name in
 brackets: "Chinese (中文)" in English, "Chino (中文)" in Spanish, "英语
@@ -822,6 +818,8 @@ Files: `scripts/language-names.mjs`, `src/crates/concat/language-names.json`,
 (two test lines).
 
 ## 14. Phone preview
+
+**On v0.2.14:** **Parked on v0.2.14** (`kitty-parked/concat/src/phone.rs`, its tests and fixture). Its Slint (`phone-layer.slint`, the picker) is still in the tree but nothing fills it, so it never shows; `host.state`'s `phone` is null. The project hint `kittyPhonePreview` is kept in the document's residual.
 
 Clips Kitty's own Phone preview: in the preview's tray, a picker (Phone
 preview off, TikTok, Instagram Reels, YouTube Shorts) draws that app's
@@ -911,6 +909,8 @@ locale files stay word for word, section 12).
 
 ## 15. Animation layers: the display-gamma "over"
 
+**On v0.2.14:** Ported to v0.2.14. `concat-export/src/kitty_blend.rs` reads `kittyBlend` from a document item's residual (top level, or under `imported` for a project converted without the hook); `flatten.rs` names the blend, and the window's monitor and the export both flatten there. `concat-core` `Blend::Display` and `concat-render` `kitty_display.rs` are unchanged.
+
 Clips Kitty puts each HyperFrames animation (a transparent ProRes 4444
 MOV) on a lane of its own above the clip, where it can be moved, trimmed,
 resized, faded and deleted like any other layer. The editor already keeps
@@ -969,6 +969,8 @@ the ground claim, the draw's pipeline). No words a person sees, so no
 locale lines.
 
 ## 16. Live edits on the project on screen (KL)
+
+**On v0.2.14:** Ported to v0.2.14. `host.live_apply` takes one of the API's wire commands (`concat-api` `wire::Command`, made into the document's own on the window with `wire::to_doc`) or a `kittyPatch` v2 (see "The project model"); `addMedia` with `{"$probe": path}` is probed off the window. The answer carries `created_id` and, for a patch, `made` (each `new:` name and the id it became). `host.live_read` returns the document in `project.concat`'s own form (`"form": "project.concat"`). The revision is kept in `kitty_live::observe`, moved on whenever the project or its document's revision changes. `Studio::try_apply` (studio/edit.rs) applies without the notice. `Session::snapshot` is gone: the session's document is a cheap copy.
 
 Clips Kitty changes the project it shows (a new layout from its Layout
 picker; later its animations and its panels' edits) without closing the
@@ -1061,6 +1063,8 @@ patch), `concat/src/studio/publish.rs` (the revision for `host.state`),
 (the new tests). No words a person sees, so no locale lines.
 
 ## 17. AI apps on this PC edit the project on screen (K6)
+
+**On v0.2.14:** **Parked on v0.2.14** (`kitty-parked/concat/src/kitty_outside.rs`). v0.2.14's `concat-api` was rewritten (JSON-RPC only), so the WindowLink and the gate must be written again; `host.set_outside` answers that it is not part of this build, and `outside` is not among `host.state`'s features. The next update plans AI Chat on Concat's own MCP server instead.
 
 Clips Kitty has a switch in its Settings, "Let AI apps edit the open
 project", off by default. While it is on, an AI app the person runs on
@@ -1172,6 +1176,8 @@ window").
 
 ## 18. Animation layers: snap guide and end cap
 
+**On v0.2.14:** **Parked on v0.2.14** (`kitty-parked/concat/src/studio/kitty_snap.rs`). v0.2.14 has its own resting against a neighbour (#943, #961). The Animations page reads the program's end and the selected layer from the document itself (`kitty_anim.rs`, `ctx_of`).
+
 Two small changes to the timeline, for Clips Kitty's AI Chat animation
 layers (section 15). Found in a click-through: a trimmed edge did snap, but
 nothing on the lanes showed it, and an animation layer's end could be
@@ -1216,6 +1222,8 @@ close), `ui/editor.slint`, `ui/workspace/seat.slint`,
 `ui/timeline/lanes.slint`. No words a person sees, so no locale lines.
 
 ## 19. Animations by hand (a Library tab of its own)
+
+**On v0.2.14:** Ported to v0.2.14: the page and its reducer are unchanged; `ctx_of` and `select_layer` read `kittyAnimation` from the document's items.
 
 Clips Kitty renders HyperFrames' ready-made blocks (and its own templates,
 the GG pop first) as animation layers. AI Chat could already pick one; this
@@ -1346,6 +1354,8 @@ engine has none), and picture settings.
 
 ### 17a. Black-box fix round 1
 
+**On v0.2.14:** Parked with section 17.
+
 - Previews: the data folder was taken three folders up from the project
   folder, but the Concat project sits in `<id>/p/<name>`, so every preview
   picture was dropped ("No preview for this one."). `data_root` now finds
@@ -1360,6 +1370,8 @@ engine has none), and picture settings.
   live edit was refused.
 
 ### 19c. Tab reaches every control on the page (2026-12-05)
+
+**On v0.2.14:** Carried with section 19.
 
 The page's own Flickable (above) was not enough: Tab still skipped Place,
 Reset, Start, Use playhead, Length, Until the end and the preview's Play
@@ -1396,6 +1408,8 @@ worked, which is what the click-throughs saw.
 - Test: `kitty_anim_tests::nothing_between_a_control_and_the_page_scroll_clips`.
 
 ### 19d. A narrow panel, the keyboard and tooltips (2026-12-05)
+
+**On v0.2.14:** Carried with section 19.
 
 From the black-box run on the release branch (scenario T1, findings F1-F3):
 with the Library panel dragged narrow, Start shrank to a sliver and "Until
@@ -1436,6 +1450,8 @@ had scrolled away, and inside the Save window.
 
 ## 20. Export says Save for a clip of the host's (2026-12-05)
 
+**On v0.2.14:** Ported to v0.2.14 (the showing tab read from the document).
+
 For a project that is a clip in Clips Kitty, the editor's Export writes the
 edits back into that clip, so the words say Save: the top bar's button, the
 sheet's title, its main button ("Save · ~33 MB"), the progress ("Saving ·
@@ -1454,6 +1470,8 @@ so does a language tab (its file is a video of its own; section 12).
 - Tests: `embed` (the target's `save`), `launch` (`--export-save`, once),
   `panes::export::a_clip_of_the_host_s_says_save`.
 ## 21. No voice models (Chatterbox and Kokoro)
+
+**On v0.2.14:** New on v0.2.14 (was section 10 on `kitty/embed`).
 
 Clips Kitty ships no voice model and downloads none (the owner's rule of
 2026-11-12). Concat's text to speech is Chatterbox Turbo, fetched from
@@ -1475,13 +1493,191 @@ This build leaves both out:
 Speech to text (whisper, and Parakeet since v0.2.14), voice isolation
 (DeepFilterNet, carried in the program) and beats are not voices and stay.
 
+## The project model (v0.2.14)
+
+Concat v0.2.13 replaced the project file: every crate reads `concat-doc`'s
+document (whole ticks, typed ids, lanes in order by key), saved as
+`project.concat`, with `concat.json` keeping only the name and frame. A 3.0
+project (Clips Kitty Editor 0.2.12) is converted on first open by Concat's
+own importer, which keeps the original as `concat.earlier.json`. This build
+adds three things of its own on top:
+
+- **Our keys.** `kittyRole`, `kittyTimeLink`, `kittyLookLink`,
+  `kittyReframe`, `kittyAnimation`, `kittyBlend`, `kittyWas` and
+  `kittyPhonePreview` keep the names and values they had in 3.0, as unknown
+  fields of a record's residual, which every edit keeps.
+  `concat-doc/src/kitty.rs` (ours) reads and writes them (`get`, `get_str`,
+  `set`, `lift`, `all`), the top level first, then the importer's
+  `imported` field. `serde_json` became a dependency of `concat-doc` for it.
+- **The conversion of a 3.0 project** (`concat-import/src/kitty.rs`, ours;
+  one call in `import` before the document is made, and one hook in
+  `timeline.rs`), on every path that converts (the window, `--embed`, the
+  headless API and the MCP server): every `kitty*` key lifted out of
+  `imported` to the record's top level; each sequence stamped `kittyWas`
+  with its timeline's id in the 3.0 file, so Clips Kitty can move the ids
+  it stored (a language's tab, the source tab) to the new ones; the extra
+  lanes the importer makes for clips that overlapped on one track keep that
+  track's keys (`ours_only`); and the notes that only said one of our keys
+  was kept are dropped, so the earlier-project notice counts real
+  approximations only. Tests: `concat-import` `kitty::tests` (a 3.0
+  project with two timelines and an overflow lane).
+- **`kittyPatch` v2** (`concat-doc/src/file/kitty_patch.rs`, ours; hooks:
+  the `Command::KittyPatch` variant, its label and its arm in
+  `commands/mod.rs`, `Draft::minted` in `document.rs`, the module line in
+  `file/mod.rs`, the variant's two names in the window's `studio.rs`, and
+  the wire's `kittyPatch` in `concat-api/src/wire.rs`). The records Clips
+  Kitty changed, in `project.concat`'s own form, put and taken away as one
+  edit and one undo step:
+
+  ```
+  {"op":"kittyPatch",
+   "document":  {"kittyPhonePreview": "tiktok"},
+   "media":     {"put": {"<id>|new:<n>": <record> | {"$probe": path}}, "remove": [ids]},
+   "sequences": {"put": {...}, "remove": [ids], "tabs": [ids], "showing": id},
+   "lanes":     {"put": {...}, "remove": [ids]},
+   "items":     {"put": {...}, "remove": [ids]}}
+  ```
+
+  The draft is written as the file writes it, the patch laid over it, and
+  the result read back by the file's own reader, so a record settles
+  exactly as a saved one does. All or nothing: a reference to nothing, a
+  piece left on a lane taken away, or anything the reader set aside or
+  put right refuses the whole patch with its words. `new:` names are
+  minted per table in the order media, sequences, lanes, items (sorted
+  within each) and resolved in `lane.sequence`, `item.lane`,
+  `content.media.media`, `content.nest.sequence`, `heard.clip`, `link.*`
+  and the view's tabs; the command's `minted` is in that order and the
+  live answer's `made` pairs them. A caption heard in a piece the patch
+  takes away and does not put again stops being heard and stays where it
+  is (upstream takes it away with its piece); Clips Kitty puts a changed
+  piece on its own id, so its captions follow it. A caption the patch
+  itself moves while its piece stays is placed by hand from then on.
+  `document` sets only `kitty*` fields. The wire's `kittyPatch` (an
+  automation or MCP `edit.apply`) is made only in a process started with
+  `CLIPS_KITTY_HOST=1`; `host.live_apply` takes it from the host it is
+  embedded in. Tests: `concat-doc/tests/kitty_patch.rs`.
+
+What a 3.0 project keeps, record by record: media, timelines (as sequences
+and tabs, the showing one too), tracks (as lanes, with their kitty keys),
+every clip with its keys, words, styles, masks, effects and sound, fonts,
+cover and the document's own keys. Converting it again is never needed:
+`concat.earlier.json` is the original, never replaced.
+
 ## Updating from Concat
 
-How the fork takes Concat's fixes: merge the release tag into `kitty/embed`
+How the fork takes Concat's fixes: merge the release tag into the embed base (`kitty/embed`, since v0.2.14 `kitty/port-base`)
 (a merge commit, never a rebase), resolve with this file as the map, build
 on Actions, and try it inside Clips Kitty (open a clip, type in a caption,
 split, delete, export). `upstream-check.yml` (section 8) tries the merge and
 the build weekly and says when one is waiting.
+
+### Updated to v0.2.14 (2026-12-10, branches `kitty/port-base` and `kitty/concat-port`)
+
+| | |
+|---|---|
+| Upstream taken | `v0.2.14` (ef21b152, 2026-12-07): 260 commits after v0.2.12 (179 to v0.2.13, 81 more), 1,132 files. The project model above; caption lanes, heard captions, caption style cards and a Captions tab of the Library; exports in a worker process; Sharp export upstream (#989); Kokoro voices; Parakeet captions; Rust 1.95, Slint 1.19.1 |
+| How | `kitty/port-base` = v0.2.14 merged into `kitty/concat-embed` (v0.2.13 + embed); 8 files conflicted (the phone shell's branches, the voice models, the captions sheet). Then `kitty/port-base` merged into `kitty/concat-port` (= `kitty/combined` a7ae7141, the 3.0 editor); 23 files conflicted, 7 of them the deleted `concat-project` crate and the phone shell. Merge commits only |
+| Ported | sections 12, 13, 15, 16, 19, 20, the conversion of 3.0 projects and `kittyPatch` v2 (above) |
+| Parked | sections 10 (time and look links), 11 (reframe), 14 (phone preview), 17 (AI apps on this PC), 18 (snap guide and end cap): their code is in `kitty-parked/` (not compiled) or in `kitty/combined`'s history; every key they read is kept on the records |
+| Dropped | Sharp export (upstream does it), the caption lane tolerance (ticks), the phone shell's hooks |
+| Removed | the reframe helpers' outside notice and every mention of that project, from code, this file and THIRD_PARTY_NOTICES.md (the owner's decision of 2026-12-07); the fork's reframe code is its own Rust, so no licence file is owed. One commit message of 3.0's history (a28ecfe4) still names it; history is not rewritten |
+
+Every file `kitty/combined` changed against `kitty/embed`, and where it went:
+
+| File | Section | On v0.2.14 |
+|---|---|---|
+| `.gitattributes` | 8 | kept |
+| `.github/README.md` | 1 | kept |
+| `.github/workflows/build-windows.yml` | 8 | kept; test list updated |
+| `.github/workflows/ci.yml` | 8 | kept |
+| `.github/workflows/upstream-check.yml` | 8 | kept |
+| `PATCHES.md` | - | updated |
+| `README.md` | 1 | kept |
+| `THIRD_PARTY_NOTICES.md` | 11 | reframe notice removed |
+| `docs/CONCAT-README.md` | 1 | kept |
+| `scripts/language-names.mjs` | 13 | kept |
+| `scripts/locales.py` | 12 | kept |
+| `concat-api/src/lib.rs` | 17 | parked (WindowLink); upstream's file taken |
+| `concat-cli/src/main.rs` | 6 | kept |
+| `concat-core/src/timeline.rs` | 15 | kept |
+| `concat-export/src/flatten.rs` | 15 | ported (blend hook on doc items) |
+| `concat-export/src/kitty_blend.rs` | 15 | ported |
+| `concat-export/src/lib.rs` | 11, 15 | blend module kept; sharp export test dropped |
+| `concat-export/src/resolve.rs` | 11 | dropped: upstream #989 |
+| `concat-host/src/session.rs` | 16 | `snapshot` dropped (the document is a cheap copy) |
+| `concat-mcp/src/backend.rs` | 17 | kept (words only) |
+| `concat-project/src/commands/clips.rs` | 10, 16 | dropped with the crate; `links.rs` parked, `kitty_patch.rs` rewritten as concat-doc `file/kitty_patch.rs` |
+| `concat-project/src/commands/mod.rs` | 10, 16 | dropped with the crate; `links.rs` parked, `kitty_patch.rs` rewritten as concat-doc `file/kitty_patch.rs` |
+| `concat-project/src/commands/properties.rs` | 10, 16 | dropped with the crate; `links.rs` parked, `kitty_patch.rs` rewritten as concat-doc `file/kitty_patch.rs` |
+| `concat-project/src/doc.rs` | 10, 16 | dropped with the crate; `links.rs` parked, `kitty_patch.rs` rewritten as concat-doc `file/kitty_patch.rs` |
+| `concat-project/src/editor.rs` | 10, 16 | dropped with the crate; `links.rs` parked, `kitty_patch.rs` rewritten as concat-doc `file/kitty_patch.rs` |
+| `concat-project/src/kitty_patch.rs` | 10, 16 | dropped with the crate; `links.rs` parked, `kitty_patch.rs` rewritten as concat-doc `file/kitty_patch.rs` |
+| `concat-project/src/kitty_patch_tests.rs` | 10, 16 | dropped with the crate; `links.rs` parked, `kitty_patch.rs` rewritten as concat-doc `file/kitty_patch.rs` |
+| `concat-project/src/lib.rs` | 10, 16 | dropped with the crate; `links.rs` parked, `kitty_patch.rs` rewritten as concat-doc `file/kitty_patch.rs` |
+| `concat-project/src/links.rs` | 10, 16 | dropped with the crate; `links.rs` parked, `kitty_patch.rs` rewritten as concat-doc `file/kitty_patch.rs` |
+| `concat-project/src/links_tests.rs` | 10, 16 | dropped with the crate; `links.rs` parked, `kitty_patch.rs` rewritten as concat-doc `file/kitty_patch.rs` |
+| `concat-render/src/gpu.rs` | 15 | kept |
+| `concat-render/src/gpu/kitty_tests.rs` | 15 | kept |
+| `concat-render/src/kitty_display.rs` | 15 | kept |
+| `concat-render/src/lib.rs` | 15 | kept |
+| `concat-render/src/reference.rs` | 15 | kept |
+| `concat-server/src/json.rs` | 17 | kept (the gate's hook, unused until 17 is ported) |
+| `concat-server/src/lib.rs` | 17 | kept (as above) |
+| `concat/language-names.json` | 13 | kept |
+| `concat/locales-kitty/*.json (27)` | 12, 19, 20 | kept |
+| `concat/src/embed.rs` | 6, 12, 16, 17, 19 | kept; AI apps switch answers "not part of this build" |
+| `concat/src/i18n.rs` | 13 | kept |
+| `concat/src/kitty-allowed-ops.txt` | 17 | parked with 17 (v0.2.14 wire has no matchClip) |
+| `concat/src/kitty_anim.rs` | 19 | ported |
+| `concat/src/kitty_anim_tests.rs` | 19 | kept |
+| `concat/src/kitty_i18n.rs` | 12 | kept |
+| `concat/src/kitty_langs.rs` | 12 | kept |
+| `concat/src/kitty_langs_tests.rs` | 12 | kept |
+| `concat/src/kitty_live.rs` | 16 | ported |
+| `concat/src/kitty_outside.rs` | 17 | parked |
+| `concat/src/language_names.rs` | 13 | kept |
+| `concat/src/launch.rs` | 6, 20 | kept |
+| `concat/src/lib.rs` | 12-19 | kept for 12, 13, 16, 19; phone and outside hooks parked |
+| `concat/src/panes/captions.rs` | 13 | kept |
+| `concat/src/panes/export.rs` | 6, 20 | ported (showing tab from the document) |
+| `concat/src/panes/monitor.rs` | 11 | parked (upstream's taken) |
+| `concat/src/panes/settings.rs` | 13 | kept |
+| `concat/src/phone.rs` | 14 | parked |
+| `concat/src/phone_fixture.json` | 14 | parked |
+| `concat/src/phone_tests.rs` | 14 | parked |
+| `concat/src/prefs.rs` | 14 | kept (`phone_preview` setting, unused until 14 is ported) |
+| `concat/src/studio.rs` | 11, 13, 14, 16, 18 | upstream's taken; `Models::languages`, `same_folder`, KittyPatch names re-added |
+| `concat/src/studio/edit.rs` | 16, 18 | upstream's taken; `try_apply` re-added; snap guide parked |
+| `concat/src/studio/gestures.rs` | 11, 18 | parked (upstream's taken) |
+| `concat/src/studio/ghost.rs` | 11 | parked |
+| `concat/src/studio/keyboard.rs` | 11 | parked (upstream's taken) |
+| `concat/src/studio/keyframes.rs` | 11, 13 | upstream's taken; languages relabel re-added; reframe row parked |
+| `concat/src/studio/kitty_snap.rs` | 18 | parked |
+| `concat/src/studio/project_files.rs` | 14, 18 | parked (upstream's taken) |
+| `concat/src/studio/publish.rs` | 6, 14, 16, 17, 18 | upstream's taken; revision observe re-added; phone, outside note, snap guide, ghost parked |
+| `concat/src/studio/reframe.rs` | 11 | parked |
+| `concat/src/studio/reframe_tests.rs` | 11 | parked |
+| `concat/src/studio/stage.rs` | 11, 14 | parked (upstream's taken) |
+| `concat/ui/app.slint` | 12, 19 | kept |
+| `concat/ui/dialogs/captions.slint` | 9 | kept on upstream's moved box |
+| `concat/ui/dialogs/export.slint` | 6, 20 | kept |
+| `concat/ui/dialogs/kitty-anim-controls.slint` | 19 | kept |
+| `concat/ui/dialogs/kitty-animations.slint` | 19 | kept |
+| `concat/ui/dialogs/kitty-languages.slint` | 12 | kept |
+| `concat/ui/dialogs/settings.slint` | 6, 13 | kept |
+| `concat/ui/editor.slint` | 11, 12, 14, 18, 19 | kept (parked features' properties stay unset) |
+| `concat/ui/icons.slint` | 12, 19 | kept |
+| `concat/ui/phone/editor.slint` | 14 | dropped (upstream removed the phone shell) |
+| `concat/ui/primitives/modal.slint` | 13 | kept beside upstream's `choice-enabled` |
+| `concat/ui/primitives/select.slint` | 13 | kept |
+| `concat/ui/timeline/lanes.slint` | 18 | kept, unset (snap guide parked) |
+| `concat/ui/timeline/model.slint` | 18 | kept, unset |
+| `concat/ui/title-bar.slint` | 20 | kept |
+| `concat/ui/workspace/media-pane.slint` | 12, 19 | ported (Other languages under the Captions tab) |
+| `concat/ui/workspace/phone-layer.slint` | 14 | kept, unset |
+| `concat/ui/workspace/preview-pane.slint` | 11, 14 | kept, unset; the phone picker row taken out |
+| `concat/ui/workspace/seat.slint` | 11, 14 | kept, unset |
+| `concat/ui/workspace/timeline-pane.slint` | 18 | kept |
 
 ### Updated to v0.2.13 (2026-11-30, branch `kitty/concat-embed`)
 
@@ -1489,7 +1685,7 @@ the build weekly and says when one is waiting.
 |---|---|
 | Upstream taken | `v0.2.13` (0fab8e2f, 2026-11-27): 179 commits, 862 files. The big one: `concat-project` is gone; every crate reads `concat-doc`'s document (whole ticks, typed ids), saved as `project.concat` beside a `concat.json` that now holds only the name and frame. A project of an earlier build is imported on open (its manifest kept as `concat.earlier.json`), Clips Kitty's own clip keys (`kittyRole`, `kittyTimeLink`, `kittyLookLink`, `kittyBlend`) carried over as unread fields |
 | Conflicted | 15 files on `kitty/embed`: 12 content (session, lib, export, settings, start, platform, prefs, edit, keyframes, project_files, speech.slint, start.slint) and 3 of ours in the removed `concat-project` (the caption lane tolerance, which concat-doc's ticks make unneeded: section 9) |
-| Also changed | the launch screen's new "Concat Hub" card hidden (section 5); concat-doc's and the import's messages naming Concat say this build's name (section 1); Chatterbox left out (section 10); two compile fixes the merge needed (`publish.rs`, the embedded server's start in `settings.rs`) |
+| Also changed | the launch screen's new "Concat Hub" card hidden (section 5); concat-doc's and the import's messages naming Concat say this build's name (section 1); Chatterbox left out (now section 21); two compile fixes the merge needed (`publish.rs`, the embedded server's start in `settings.rs`) |
 | Wall time | about 25 minutes for the merge and the resolutions; 2 builds on Actions (the first stopped on 3 compile errors, 11 minutes; run 46576103778 at aae81039 green, 68 minutes with its tests and the smoke run); a headless smoke run of Clips Kitty's own build path (make a clip's project, open it, split, change a volume, export: passed) |
 | Not done | `kitty/combined`'s feature branches (linked clips, display-gamma layers, reframe, phone preview, Other languages) are written against `concat-project` and must be ported to `concat-doc` before they can sit on v0.2.13; and the Clips Kitty app reads and writes `concat.json`'s timelines itself, which v0.2.13 no longer keeps there. See `D:/clips_research/kitty-editor/concat-0.2.13/REPORT.md` on the owner's PC |
 
