@@ -251,6 +251,9 @@ pub(crate) struct Apply {
 /// `edit.apply` takes it), made into the document's own on the window,
 /// where the document is; or a command already the document's own (a
 /// `kittyPatch`, a file probed for `addMedia`).
+// Made once per edit and dropped after it, as upstream says of its
+// own commands: no box needed.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug)]
 pub(crate) enum Asked {
     Wire(wire::Command),

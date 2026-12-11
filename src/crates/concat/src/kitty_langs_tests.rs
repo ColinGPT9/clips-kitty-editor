@@ -614,13 +614,19 @@ fn ui(relative: &str) -> String {
 #[test]
 fn the_library_shows_the_page_only_where_it_belongs() {
     let pane = ui("workspace/media-pane.slint");
-    assert!(pane.contains("if root.tab == 1 && root.text-category == 3: HorizontalLayout"));
+    // v0.2.14: captions have a Library tab of their own (9); the
+    // languages page is its second row, and upstream's captions page
+    // shows only on the first.
+    assert!(pane.contains(
+        "if root.tab == 9 && root.captions-category == 1 && root.kitty-langs-offered: HorizontalLayout"
+    ));
     assert!(pane.contains("KittyLanguagesForm {"));
     assert!(
-        pane.contains("if root.tab == 1 && root.text-category < 2: HorizontalLayout"),
-        "the preset grid stays off the captions' pages"
+        pane.contains(
+            "if root.tab == 9 && (root.captions-category == 0 || !root.kitty-langs-offered): HorizontalLayout"
+        ),
+        "upstream's captions page stays off the languages page"
     );
-    assert!(!pane.contains("root.text-category != 2"));
     assert!(
         pane.contains("if root.captions-open && root.kitty-langs-offered: CategoryRow"),
         "the row shows only while the host offers it"
@@ -658,7 +664,9 @@ fn the_library_shows_the_page_only_where_it_belongs() {
     assert!(pane.contains(
         "height: Math.max(0px, parent.height - kitty-foot.height - kitty-anim-foot.height);"
     ));
-    assert!(pane.contains("root.tab == 1 && root.text-category == 3 && root.kitty-langs-offered"));
+    assert!(
+        pane.contains("root.tab == 9 && root.captions-category == 1 && root.kitty-langs-offered")
+    );
     let seat = ui("workspace/seat.slint");
     for line in [
         "kitty-langs: Editor.kitty-langs;",

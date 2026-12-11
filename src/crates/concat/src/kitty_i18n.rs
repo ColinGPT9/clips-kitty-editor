@@ -16,7 +16,7 @@ use std::sync::OnceLock;
 
 /// The fork's own locales, as `(code, file)`: the same codes as
 /// `i18n::BUILT_IN`, English first.
-pub(crate) const KITTY: [(&str, &str); 26] = [
+pub(crate) const KITTY: [(&str, &str); 27] = [
     ("en", include_str!("../locales-kitty/en.json")),
     ("ar", include_str!("../locales-kitty/ar.json")),
     ("az", include_str!("../locales-kitty/az.json")),
@@ -28,6 +28,7 @@ pub(crate) const KITTY: [(&str, &str); 26] = [
     ("he", include_str!("../locales-kitty/he.json")),
     ("hi", include_str!("../locales-kitty/hi.json")),
     ("hr", include_str!("../locales-kitty/hr.json")),
+    ("hu", include_str!("../locales-kitty/hu.json")),
     ("id", include_str!("../locales-kitty/id.json")),
     ("it", include_str!("../locales-kitty/it.json")),
     ("ja", include_str!("../locales-kitty/ja.json")),

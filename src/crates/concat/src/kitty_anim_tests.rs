@@ -1237,8 +1237,8 @@ fn the_groups_and_the_library_tabs_take_tab() {
             "property <bool> kitty-anim-keys: root.tab == 90 && root.kitty-anim-offered;"
         )
     );
-    assert_eq!(pane.matches("LibraryTab {\n").count(), 10, "the chips");
-    assert_eq!(pane.matches("keyboard: root.kitty-anim-keys;").count(), 10);
+    assert_eq!(pane.matches("LibraryTab {\n").count(), 11, "the chips");
+    assert_eq!(pane.matches("keyboard: root.kitty-anim-keys;").count(), 11);
     let tab = &pane[pane
         .find("component LibraryTab inherits Rectangle {")
         .unwrap()..];

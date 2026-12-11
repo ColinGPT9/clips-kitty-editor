@@ -1273,7 +1273,8 @@ mod tests {
             ..Preferences::default()
         };
         assert_eq!(picked.custom_accent(), Some("#FF00AA"));
-        assert_eq!(picked.accent_index(NAMES), 0);
+        // Clips Kitty Editor: the default is brand.rs's accent (Sky).
+        assert_eq!(picked.accent_index(NAMES), 1);
         let named = Preferences {
             accent: Some("sky".to_owned()),
             ..Preferences::default()
@@ -1294,7 +1295,8 @@ mod tests {
         let back: Preferences = serde_json::from_str(r#"{"dark": false}"#).unwrap();
         assert_eq!(back.dark, Some(false));
         assert_eq!(back.accent, None);
-        assert_eq!(back.accent_index(NAMES), 0);
+        // Clips Kitty Editor: the default is brand.rs's accent (Sky).
+        assert_eq!(back.accent_index(NAMES), 1);
     }
 
     /// A picked playhead colour is written as its hex and read back as

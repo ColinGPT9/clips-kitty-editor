@@ -1490,10 +1490,10 @@ impl Anim {
 
     fn gave_up(&mut self, waiting: &Waiting) {
         match waiting.kind {
-            "animations.add" | "animations.update" | "animations.delete" => {
-                if self.making_re() == Some(waiting.re) {
-                    self.page.making = Making::Idle;
-                }
+            "animations.add" | "animations.update" | "animations.delete"
+                if self.making_re() == Some(waiting.re) =>
+            {
+                self.page.making = Making::Idle;
             }
             "animations.preview" => {
                 self.page.previews.remove(&waiting.about);
