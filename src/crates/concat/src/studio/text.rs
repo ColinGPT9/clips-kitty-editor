@@ -404,7 +404,10 @@ impl Studio {
                     runs: Vec::new(),
                     ..style.clone()
                 },
-                offset_y: look.offset_y,
+                // kittyPatch: where the captions sit now, when they all sit
+                // at one height (a drag moved them together), not the
+                // height the lane's look held before the drag.
+                offset_y: restyle_offset_y(&echo, &ids, look.offset_y),
             };
             if next.title != look.title {
                 commands.push(Command::SetCaptionLook {
@@ -435,3 +438,27 @@ impl Studio {
         self.last_commit = Some((key, now));
     }
 }
+
+/// kittyPatch (PATCHES section 10): the height a caption lane's restyled
+/// look keeps. When every restyled caption sits at one height (a drag of a
+/// look-linked caption moves them all), that height; otherwise the lane's
+/// own, as upstream does. Without it a colour or size change after a drag
+/// put every caption back where the lane's look had it.
+pub(super) fn restyle_offset_y(echo: &Doc, ids: &[String], lane_offset_y: f64) -> f64 {
+    let mut heights = ids
+        .iter()
+        .filter_map(|id| doc_view::item_by(echo, id))
+        .map(|item| item.picture.offset_y.value);
+    let Some(first) = heights.next() else {
+        return lane_offset_y;
+    };
+    if first.is_finite() && heights.all(|y| (y - first).abs() < 1e-9) {
+        first
+    } else {
+        lane_offset_y
+    }
+}
+
+#[cfg(test)]
+#[path = "kitty_restyle_tests.rs"]
+mod kitty_restyle_tests;
