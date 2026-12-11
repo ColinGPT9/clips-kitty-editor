@@ -480,7 +480,7 @@ physical keyboard never sends `VK_PACKET`; the fix belongs in winit.
 
 ## 10. Linked clips
 
-**On v0.2.14:** **Parked on v0.2.14.** The code lived in `concat-project` (`links.rs`, hooks in its commands), which upstream deleted; it is in the history of `kitty/combined`. The keys are kept on every record (`kittyTimeLink`, `kittyLookLink` in the residual, see "The project model"), so nothing a person made is lost, but a timing edit no longer reaches the other sections of a column and a caption restyle reaches only that caption until it is ported (`concat-doc` commands, with upstream's heard captions and caption lanes doing part of it).
+**On v0.2.14:** **Ported** (`concat-doc/src/commands/kitty_links.rs`, ours). A converted 3.0 gaming clip keeps its columns together: a delete (plain or ripple), a trim of either edge, a speed or speed-curve change, a split and a move of one section's piece reach every piece with the same `kittyTimeLink` in one undo step; a split gives the tails a new link (`<link>@<tail start in ticks>`), so either half still pairs up later; a copy (Duplicate, and Paste on its own timeline, which duplicates) and a freeze frame's new pieces lose the link. A ripple on the main lane does not move a lane that holds a piece of the edited column a second time (`Ed::held`, one filter in `place.rs` `ripple`). The look link is ported the 3.0 way: `updateClip` with a title on a look-linked title lays only the fields it changed over each partner's own title (so a second speaker's colour stays unless the colour itself changed; words and per-word looks stay per title), and `setClipTransform` sets the same values on all of them. "Captions follow the column" now rides on upstream's heard captions: when a 3.0 project is converted, every caption (a title with a `kittyLookLink`) is made heard in the time-linked piece that wholly covers it, a `game` or `picture` section first (`hear_captions`, called from concat-import's `kitty::settle`). Upstream then moves, retimes, cuts and removes it with its piece after every command. Differences from 3.0: a caption that runs across a cut (no one piece covers it) is heard in nothing and stays where it is, where 3.0 trimmed it; a stage drag of a caption shows the others moving with it during the drag (3.0 moved them on release). Hooks: `commands/mod.rs` `apply` (the expansion before the command, the relink after it) and the `held` field of `Ed`; `place.rs` `ripple`. Tests: `concat-import/src/kitty_links_tests.rs` (a converted two-section clip through each edit).
 
 A gaming clip is one picture cut into sections (gameplay, webcam, game UI),
 each section its own lane, all copies of the main lane's pieces. Clips Kitty
@@ -1578,7 +1578,8 @@ the build weekly and says when one is waiting.
 | Upstream taken | `v0.2.14` (ef21b152, 2026-12-07): 260 commits after v0.2.12 (179 to v0.2.13, 81 more), 1,132 files. The project model above; caption lanes, heard captions, caption style cards and a Captions tab of the Library; exports in a worker process; Sharp export upstream (#989); Kokoro voices; Parakeet captions; Rust 1.95, Slint 1.19.1 |
 | How | `kitty/port-base` = v0.2.14 merged into `kitty/concat-embed` (v0.2.13 + embed); 8 files conflicted (the phone shell's branches, the voice models, the captions sheet). Then `kitty/port-base` merged into `kitty/concat-port` (= `kitty/combined` a7ae7141, the 3.0 editor); 23 files conflicted, 7 of them the deleted `concat-project` crate and the phone shell. Merge commits only |
 | Ported | sections 12, 13, 15, 16, 19, 20, the conversion of 3.0 projects and `kittyPatch` v2 (above) |
-| Parked | sections 10 (time and look links), 11 (reframe), 14 (phone preview), 17 (AI apps on this PC), 18 (snap guide and end cap): their code is in `kitty-parked/` (not compiled) or in `kitty/combined`'s history; every key they read is kept on the records |
+| Ported later | section 10 (time and look links): `concat-doc/src/commands/kitty_links.rs`, see section 10 |
+| Parked | sections 11 (reframe), 14 (phone preview), 17 (AI apps on this PC), 18 (snap guide and end cap): their code is in `kitty-parked/` (not compiled) or in `kitty/combined`'s history; every key they read is kept on the records |
 | Dropped | Sharp export (upstream does it), the caption lane tolerance (ticks), the phone shell's hooks |
 | Removed | the reframe helpers' outside notice and every mention of that project, from code, this file and THIRD_PARTY_NOTICES.md (the owner's decision of 2026-12-07); the fork's reframe code is its own Rust, so no licence file is owed. One commit message of 3.0's history (a28ecfe4) still names it; history is not rewritten |
 
@@ -1606,16 +1607,16 @@ Every file `kitty/combined` changed against `kitty/embed`, and where it went:
 | `concat-export/src/resolve.rs` | 11 | dropped: upstream #989 |
 | `concat-host/src/session.rs` | 16 | `snapshot` dropped (the document is a cheap copy) |
 | `concat-mcp/src/backend.rs` | 17 | kept (words only) |
-| `concat-project/src/commands/clips.rs` | 10, 16 | dropped with the crate; `links.rs` parked, `kitty_patch.rs` rewritten as concat-doc `file/kitty_patch.rs` |
-| `concat-project/src/commands/mod.rs` | 10, 16 | dropped with the crate; `links.rs` parked, `kitty_patch.rs` rewritten as concat-doc `file/kitty_patch.rs` |
-| `concat-project/src/commands/properties.rs` | 10, 16 | dropped with the crate; `links.rs` parked, `kitty_patch.rs` rewritten as concat-doc `file/kitty_patch.rs` |
-| `concat-project/src/doc.rs` | 10, 16 | dropped with the crate; `links.rs` parked, `kitty_patch.rs` rewritten as concat-doc `file/kitty_patch.rs` |
-| `concat-project/src/editor.rs` | 10, 16 | dropped with the crate; `links.rs` parked, `kitty_patch.rs` rewritten as concat-doc `file/kitty_patch.rs` |
-| `concat-project/src/kitty_patch.rs` | 10, 16 | dropped with the crate; `links.rs` parked, `kitty_patch.rs` rewritten as concat-doc `file/kitty_patch.rs` |
-| `concat-project/src/kitty_patch_tests.rs` | 10, 16 | dropped with the crate; `links.rs` parked, `kitty_patch.rs` rewritten as concat-doc `file/kitty_patch.rs` |
-| `concat-project/src/lib.rs` | 10, 16 | dropped with the crate; `links.rs` parked, `kitty_patch.rs` rewritten as concat-doc `file/kitty_patch.rs` |
-| `concat-project/src/links.rs` | 10, 16 | dropped with the crate; `links.rs` parked, `kitty_patch.rs` rewritten as concat-doc `file/kitty_patch.rs` |
-| `concat-project/src/links_tests.rs` | 10, 16 | dropped with the crate; `links.rs` parked, `kitty_patch.rs` rewritten as concat-doc `file/kitty_patch.rs` |
+| `concat-project/src/commands/clips.rs` | 10, 16 | dropped with the crate; `links.rs` rewritten as concat-doc `commands/kitty_links.rs`, `kitty_patch.rs` as concat-doc `file/kitty_patch.rs` |
+| `concat-project/src/commands/mod.rs` | 10, 16 | dropped with the crate; `links.rs` rewritten as concat-doc `commands/kitty_links.rs`, `kitty_patch.rs` as concat-doc `file/kitty_patch.rs` |
+| `concat-project/src/commands/properties.rs` | 10, 16 | dropped with the crate; `links.rs` rewritten as concat-doc `commands/kitty_links.rs`, `kitty_patch.rs` as concat-doc `file/kitty_patch.rs` |
+| `concat-project/src/doc.rs` | 10, 16 | dropped with the crate; `links.rs` rewritten as concat-doc `commands/kitty_links.rs`, `kitty_patch.rs` as concat-doc `file/kitty_patch.rs` |
+| `concat-project/src/editor.rs` | 10, 16 | dropped with the crate; `links.rs` rewritten as concat-doc `commands/kitty_links.rs`, `kitty_patch.rs` as concat-doc `file/kitty_patch.rs` |
+| `concat-project/src/kitty_patch.rs` | 10, 16 | dropped with the crate; `links.rs` rewritten as concat-doc `commands/kitty_links.rs`, `kitty_patch.rs` as concat-doc `file/kitty_patch.rs` |
+| `concat-project/src/kitty_patch_tests.rs` | 10, 16 | dropped with the crate; `links.rs` rewritten as concat-doc `commands/kitty_links.rs`, `kitty_patch.rs` as concat-doc `file/kitty_patch.rs` |
+| `concat-project/src/lib.rs` | 10, 16 | dropped with the crate; `links.rs` rewritten as concat-doc `commands/kitty_links.rs`, `kitty_patch.rs` as concat-doc `file/kitty_patch.rs` |
+| `concat-project/src/links.rs` | 10, 16 | dropped with the crate; `links.rs` rewritten as concat-doc `commands/kitty_links.rs`, `kitty_patch.rs` as concat-doc `file/kitty_patch.rs` |
+| `concat-project/src/links_tests.rs` | 10, 16 | dropped with the crate; `links.rs` rewritten as concat-doc `commands/kitty_links.rs`, `kitty_patch.rs` as concat-doc `file/kitty_patch.rs` |
 | `concat-render/src/gpu.rs` | 15 | kept |
 | `concat-render/src/gpu/kitty_tests.rs` | 15 | kept |
 | `concat-render/src/kitty_display.rs` | 15 | kept |

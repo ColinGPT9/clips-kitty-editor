@@ -38,6 +38,8 @@ mod build;
 mod clip;
 // Clips Kitty (PATCHES.md, "The project model"): settles a 3.0 project.
 pub mod kitty;
+#[cfg(test)]
+mod kitty_links_tests;
 mod look;
 mod media;
 mod read;

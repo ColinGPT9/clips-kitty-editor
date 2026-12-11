@@ -259,7 +259,12 @@ impl Ed<'_> {
         let all = lanes(self.d, sequence);
         let linkage = self.d.sequences.get(sequence).is_some_and(|s| s.linkage);
         if linked && linkage && all.first() == Some(&lane) {
-            moving.extend(all.iter().copied().filter(|l| *l != lane));
+            // Clips Kitty: a lane moved by its own linked piece is held.
+            moving.extend(
+                all.iter()
+                    .copied()
+                    .filter(|l| *l != lane && !self.held.contains(l)),
+            );
         }
         for lane in moving {
             self.shift_lane(lane, at, by, except)?;

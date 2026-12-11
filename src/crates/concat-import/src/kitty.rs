@@ -13,7 +13,10 @@
 //! 2. Each sequence is stamped `kittyWas: "<its timeline's id in the
 //!    earlier file>"`, so Clips Kitty can move the ids it stored (a
 //!    language's tab, the source tab) onto the new ones.
-//! 3. The notes that only said a `kitty*` key was kept are dropped, and a
+//! 3. Every caption is made heard in the piece under it
+//!    (`concat_doc::commands::hear_captions`), so it follows its column
+//!    through cuts, deletes, trims, speed changes and moves (section 10).
+//! 4. The notes that only said a `kitty*` key was kept are dropped, and a
 //!    note naming ours among others names the others only: the
 //!    earlier-project notice counts real approximations.
 //!
@@ -67,6 +70,7 @@ pub(crate) fn settle(build: &mut Build, sequences: &BTreeMap<String, SequenceId>
             s.residual.fields.push((WAS.to_owned(), raw));
         });
     }
+    concat_doc::commands::hear_captions(&mut build.model);
     build.notes = settle_notes(std::mem::take(&mut build.notes));
 }
 

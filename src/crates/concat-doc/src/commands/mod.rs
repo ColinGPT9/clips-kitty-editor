@@ -45,6 +45,7 @@ mod captions;
 mod clips;
 pub mod consolidation;
 mod heard;
+mod kitty_links;
 mod look;
 mod place;
 mod project;
@@ -65,6 +66,7 @@ use crate::table::TableError;
 use crate::time::{Tick, TickDur, TickLen};
 
 pub use captions::{CaptionEdit, caption_matches};
+pub use kitty_links::{TIME_LINK, hear_captions, time_link};
 pub use speed::{speed_from_decimal, speed_graph};
 
 /// The shortest a trim, a split or a speed change leaves a clip: a
@@ -1181,8 +1183,19 @@ pub fn apply(draft: &mut Draft<Model>, command: &Command) -> Result<Applied, Com
     let mut ed = Ed {
         d: draft,
         out: Applied::default(),
+        held: std::collections::BTreeSet::new(),
     };
-    ed.apply(command)?;
+    // Clips Kitty: a piece of a linked column takes the others with it
+    // (kitty_links.rs, PATCHES.md section 10).
+    match kitty_links::expand(ed.d, command) {
+        Some(plan) => {
+            ed.held = plan.held;
+            ed.apply(&plan.command)?;
+            ed.held.clear();
+        }
+        None => ed.apply(command)?,
+    }
+    ed.kitty_relink(command)?;
     ed.follow_heard()?;
     Ok(ed.out)
 }
@@ -1191,6 +1204,9 @@ pub fn apply(draft: &mut Draft<Model>, command: &Command) -> Result<Applied, Com
 pub(crate) struct Ed<'a> {
     pub(crate) d: &'a mut Draft<Model>,
     pub(crate) out: Applied,
+    /// Clips Kitty: lanes a linked edit moves by their own piece, which
+    /// the main lane's linkage leaves alone (kitty_links.rs).
+    pub(crate) held: std::collections::BTreeSet<LaneId>,
 }
 
 impl Ed<'_> {
