@@ -164,3 +164,36 @@ fn a_piece_taken_away_leaves_what_was_heard_in_it() {
     assert!(kept.heard.is_none(), "no longer heard");
     assert_eq!(kept.start, at(1.0), "where it was");
 }
+
+#[test]
+fn an_effect_named_by_clips_kittys_own_writer_is_put_and_the_count_goes_past_it() {
+    use concat_doc::TypedId;
+    use concat_doc::model::EffectId;
+    let f = fixture();
+    let put = |id: &str, order: &str| {
+        json!({
+            "op": "kittyPatch",
+            "lanes": {"put": {"new:1": {"sequence": f.seq.to_string(), "order": order}}},
+            "items": {"put": {"new:1": {
+                "lane": "new:1", "start": at(0.0).get(), "len": len(1.0).get(),
+                "content": {"media": {"media": f.video.to_string()}},
+                "effects": [{"id": id, "package": "blur"}]
+            }}}
+        })
+    };
+    let out = run(&f.doc, &patch(put("fx7.1", "t")), Origin(0)).expect("an fx7 id is made");
+    let doc = out.commit.expect("a change").into_document();
+    let first: EffectId = "fx7.1".parse().expect("an effect id");
+    assert!(doc.mint().covers(first.raw()), "the count went past fx7.1");
+    let out = run(&doc, &patch(put("fx7.2", "u")), Origin(0)).expect("and the next one");
+    let doc = out.commit.expect("a change").into_document();
+    let second: EffectId = "fx7.2".parse().expect("an effect id");
+    assert!(doc.mint().covers(second.raw()));
+    let effects: usize = doc
+        .tables()
+        .items
+        .iter()
+        .map(|(_, i)| i.effects.len())
+        .sum();
+    assert_eq!(effects, 2);
+}

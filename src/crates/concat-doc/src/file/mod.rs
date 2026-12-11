@@ -174,6 +174,12 @@ pub struct Opened {
     pub notes: Vec<Note>,
 }
 
+/// The note a file whose count was below its own ids gets (Clips Kitty:
+/// a `kittyPatch` read-back takes the raised count instead of refusing,
+/// PATCHES.md section 16).
+pub(crate) const RAISED_NOTE: &str =
+    "the count new ids are made from was below ids the file holds; it now goes on past them";
+
 /// One thing the person is told about a file they opened.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Note {
@@ -850,9 +856,7 @@ impl<'n, 'a> Reading<'n, 'a> {
         if !said {
             self.cx.notes.push(Note {
                 place: String::new(),
-                what: "the count new ids are made from was below ids the file holds; it now \
-                       goes on past them"
-                    .into(),
+                what: RAISED_NOTE.into(),
             });
         }
         true

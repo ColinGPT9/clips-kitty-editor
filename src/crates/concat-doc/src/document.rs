@@ -577,6 +577,15 @@ impl<S: Schema> Draft<S> {
         &self.mint
     }
 
+    /// Clips Kitty (PATCHES.md section 16): raises the draft's count to
+    /// at least `other`'s, writer by writer, so ids a `kittyPatch` read
+    /// back are never made again.
+    pub(crate) fn kitty_raise_mint(&mut self, other: &Mint) {
+        if let Ok(mint) = Mint::resume(self.mint.counts().chain(other.counts())) {
+            self.mint = mint;
+        }
+    }
+
     /// A new id, from the project's own count.
     ///
     /// The count goes up in the draft, and in the document only if the

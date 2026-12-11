@@ -345,10 +345,14 @@ pub(crate) fn apply(
         Ok(opened) => opened,
         Err(why) => return refused(why.to_string()),
     };
-    if let Some(note) = opened.notes.first() {
+    // An effect or mask Clips Kitty names with its own writer's id
+    // ("fx7.3") raises that writer's count on the way back: the draft takes
+    // the raised count. Any other note refuses the patch.
+    if let Some(note) = opened.notes.iter().find(|n| n.what != super::RAISED_NOTE) {
         return refused(note.to_string());
     }
     *ed.d.tables_mut() = opened.document.tables().clone();
+    ed.d.kitty_raise_mint(opened.document.mint());
     // The first piece made, else the first tab: the API's `createdId`.
     ed.out.created = first.0.or(first.1);
     Ok(())

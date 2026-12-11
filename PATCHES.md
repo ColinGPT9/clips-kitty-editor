@@ -1523,7 +1523,7 @@ adds three things of its own on top:
   project with two timelines and an overflow lane).
 - **`kittyPatch` v2** (`concat-doc/src/file/kitty_patch.rs`, ours; hooks:
   the `Command::KittyPatch` variant, its label and its arm in
-  `commands/mod.rs`, `Draft::minted` in `document.rs`, the module line in
+  `commands/mod.rs`, `Draft::minted` and `Draft::kitty_raise_mint` in `document.rs`, the module line in
   `file/mod.rs`, the variant's two names in the window's `studio.rs`, and
   the wire's `kittyPatch` in `concat-api/src/wire.rs`). The records Clips
   Kitty changed, in `project.concat`'s own form, put and taken away as one
@@ -1542,7 +1542,11 @@ adds three things of its own on top:
   the result read back by the file's own reader, so a record settles
   exactly as a saved one does. All or nothing: a reference to nothing, a
   piece left on a lane taken away, or anything the reader set aside or
-  put right refuses the whole patch with its words. `new:` names are
+  put right refuses the whole patch with its words, but one: an effect or
+  mask id Clips Kitty names with its own writer (`fx7.3`, `mk7.1`) raises
+  that writer's count on the way back, and the draft takes the raised
+  count (`Draft::kitty_raise_mint`, `RAISED_NOTE` in `file/mod.rs`)
+  instead of refusing. `new:` names are
   minted per table in the order media, sequences, lanes, items (sorted
   within each) and resolved in `lane.sequence`, `item.lane`,
   `content.media.media`, `content.nest.sequence`, `heard.clip`, `link.*`
