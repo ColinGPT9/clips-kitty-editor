@@ -1437,6 +1437,20 @@ export component PreviewPane inherits Rectangle {
                     spacing: 6px;
                     alignment: end;
 
+                    // Clips Kitty's Phone preview: which app's interface
+                    // is drawn over the picture, if any.
+                    VerticalLayout {
+                        alignment: center;
+                        PhonePicker {
+                            options: root.phone-options;
+                            current: root.phone-index;
+                            allowed: root.phone-allowed;
+                            tip: root.phone-tip;
+                            warn: root.phone-warn;
+                            picked(index) => { root.phone-picked(index); }
+                        }
+                    }
+
                     if root.width >= 536px: VerticalLayout {
                         alignment: center;
                         RatioPicker {

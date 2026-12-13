@@ -185,6 +185,11 @@ impl Studio {
                 self.dirty = false;
                 self.project_name = info.name.clone();
                 self.export.name = projects::folder_name(&info.name);
+                // Clips Kitty's Phone preview: its file again - Clips Kitty
+                // may have written a newer one since the window started -
+                // and this project's hint (src/phone.rs).
+                let hint = self.doc().residual.clone();
+                self.phone.reload(&self.host.dirs.config, &hint);
                 // The Export sheet's finished (or failed) export was the
                 // last project's: not offered as this one's.
                 self.export.project_changed();

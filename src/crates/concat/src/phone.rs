@@ -16,7 +16,9 @@
 
 use std::path::Path;
 
-use concat_project::model::{Clip, ClipKind};
+use concat_doc::model::ids::Residual;
+
+use crate::doc_view::Kind;
 use serde_json::{Map, Value};
 
 use crate::i18n::{t, tf};
@@ -33,6 +35,9 @@ pub const VERSION: u64 = 1;
 pub const HINT: &str = "kittyPhonePreview";
 /// The tag Clips Kitty's gaming sections carry (its kitty_editor/sections.py).
 pub const ROLE: &str = "kittyRole";
+
+/// The key that links a title to the captions' look.
+pub const LOOK_LINK: &str = "kittyLookLink";
 
 /// The monitor's output picker's names, `OUTPUTS` in studio.rs row for row,
 /// for the greyed picker's reason.
@@ -104,9 +109,9 @@ impl Phone {
 
     /// Reads the file again - Clips Kitty may have written a newer one
     /// since the window started - and takes the opened project's hint.
-    pub fn reload(&mut self, config: &Path, project: &Map<String, Value>) {
+    pub fn reload(&mut self, config: &Path, project: &Residual) {
         self.doc = Doc::load(config);
-        self.hint = project.get(HINT).and_then(Value::as_str).map(str::to_owned);
+        self.hint = concat_doc::kitty::get_str(project, HINT);
     }
 
     /// The apps offered, by id, in the picker's order.
@@ -774,16 +779,20 @@ impl Item {
     /// What `clip` is, by what is on it: a title linked to the captions'
     /// look is a caption and any other title a title; a gaming section by
     /// its role.
-    pub fn of(clip: &Clip) -> Option<Item> {
-        Item::from_parts(clip.kind, &clip.extra)
+    pub fn of(kind: Kind, residual: &Residual) -> Option<Item> {
+        let extra: Map<String, Value> = [ROLE, LOOK_LINK]
+            .into_iter()
+            .filter_map(|key| {
+                concat_doc::kitty::get_str(residual, key)
+                    .map(|value| (key.to_owned(), Value::String(value)))
+            })
+            .collect();
+        Item::from_parts(kind, &extra)
     }
 
-    pub fn from_parts(kind: ClipKind, extra: &Map<String, Value>) -> Option<Item> {
-        if kind == ClipKind::Text {
-            let caption = extra
-                .get(concat_project::links::LOOK_LINK)
-                .and_then(Value::as_str)
-                == Some("captions");
+    pub fn from_parts(kind: Kind, extra: &Map<String, Value>) -> Option<Item> {
+        if kind == Kind::Text {
+            let caption = extra.get(LOOK_LINK).and_then(Value::as_str) == Some("captions");
             return Some(if caption { Item::Caption } else { Item::Title });
         }
         if !kind.is_visual() {

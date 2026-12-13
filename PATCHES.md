@@ -819,7 +819,7 @@ Files: `scripts/language-names.mjs`, `src/crates/concat/language-names.json`,
 
 ## 14. Phone preview
 
-**On v0.2.14:** **Parked on v0.2.14** (`kitty-parked/concat/src/phone.rs`, its tests and fixture). Its Slint (`phone-layer.slint`, the picker) is still in the tree but nothing fills it, so it never shows; `host.state`'s `phone` is null. The project hint `kittyPhonePreview` is kept in the document's residual.
+**On v0.2.14:** Ported to v0.2.14 (2026-12-13, after the port's UX check found it missing). `src/phone.rs` reads a picture's part from the item's residual (`kittyRole`, `kittyLookLink`, through `concat_doc::kitty::get_str`, so a converted 3.0 project's keys inside `imported` count too) and the project's hint from the document's residual (`kittyPhonePreview`); the stage hooks (`stage_items`' rings, `frame_lines` for a move's and a scale's snap, `publish_phone`, `phone_state`, `phone_picked`) are in their own `impl Studio` at the end of `studio/stage.rs`; the picker is back at the head of the preview tray's trailing controls. The `phone` tests run in the Windows build's test step.
 
 Clips Kitty's own Phone preview: in the preview's tray, a picker (Phone
 preview off, TikTok, Instagram Reels, YouTube Shorts) draws that app's
@@ -906,6 +906,15 @@ locale files stay word for word, section 12).
   (`kitty.languages.row` is gone); the page's scroll is pinned to the top
   (a shorter scroll with no `y` was centred and ran under the foot), and
   the foot is opaque.
+
+### A section's title gives way in a narrow panel (2026-12-13)
+
+`DialogSection`'s title (`ui/primitives/modal.slint`) elides (min 24px)
+and a title dropdown (`choices`) may shrink below its natural width, so a
+page in a narrow Library panel (the Captions tab's Auto captions page:
+"Transcribe Custom Voice Audio" and its switch) is never wider than the
+panel. Before, the title's full width was the page's minimum, and the
+page was cut off on the right with no sideways scroll.
 
 ## 15. Animation layers: the display-gamma "over"
 

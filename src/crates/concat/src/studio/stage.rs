@@ -165,6 +165,7 @@ impl Studio {
     }
 
     pub fn stage_items(&self) -> Vec<StageItemData> {
+        let phone = self.phone_platform();
         self.stage_clips()
             .into_iter()
             .map(|(id, clip)| {
@@ -183,6 +184,13 @@ impl Studio {
                     mask: -1,
                     ..Default::default()
                 };
+                // Clips Kitty's Phone preview: what of the shown app's
+                // interface it runs under, for its amber ring.
+                if let Some(platform) = phone
+                    && let Some((_, zones)) = self.phone_under(clip, platform)
+                {
+                    item.under = crate::phone::under_text(&zones, &platform.label).into();
+                }
                 // The mask's outline and grips, on the one clip selected.
                 if selected
                     && self.selection.len() == 1
@@ -510,8 +518,9 @@ impl Studio {
                         let cy = 0.5 + origin.offset_y + dy;
                         // The frame's own lines, then every picture that is
                         // staying put.
-                        let mut xs = vec![0.0, 0.5, 1.0];
-                        let mut ys = vec![0.0, 0.5, 1.0];
+                        // The frame's own lines (and the Phone preview's
+                        // safe zone), then every picture that is staying put.
+                        let (mut xs, mut ys) = self.frame_lines();
                         for (other_id, other) in self.stage_clips() {
                             if origins.iter().any(|origin| origin.clip == other_id) {
                                 continue;
@@ -575,8 +584,9 @@ impl Studio {
                     let pull = 0.01 * f64::from(width.max(height));
                     let frame = (width, height);
                     let (cx, cy) = (centre.0 / f64::from(width), centre.1 / f64::from(height));
-                    let mut xs = vec![0.0, 0.5, 1.0];
-                    let mut ys = vec![0.0, 0.5, 1.0];
+                    // The frame's own lines (and the Phone preview's safe
+                    // zone), then every other picture's.
+                    let (mut xs, mut ys) = self.frame_lines();
                     for (other_id, other) in self.stage_clips() {
                         if other_id == *clip {
                             continue;
@@ -915,5 +925,175 @@ impl Studio {
                 self.apply(Command::Batch { commands });
             }
         }
+    }
+}
+impl Studio {
+    // ── Clips Kitty: the Phone preview ──
+    //
+    // A phone app's interface over the stage (src/phone.rs): its safe zone
+    // joins the snap lines, and what runs under it gets an amber ring.
+    // Read from the document and the editor's settings; nothing here edits
+    // the document.
+
+    /// The app drawn over the stage, if any: the editor's setting, the
+    /// project's hint, the file Clips Kitty placed, and a 9:16 output.
+    pub(super) fn phone_platform(&self) -> Option<&crate::phone::Platform> {
+        self.phone
+            .shown(self.prefs.phone_preview.as_deref(), self.output_size())
+    }
+
+    /// The lines a stage drag snaps to before the other pictures': the
+    /// frame's edges and middle, and the shown app's safe zone.
+    fn frame_lines(&self) -> (Vec<f64>, Vec<f64>) {
+        crate::phone::frame_lines(self.phone_platform().map(|platform| platform.area))
+    }
+
+    /// What `clip` is and what of `platform`'s interface it runs under, at
+    /// the playhead; None for a picture that is never warned about or
+    /// that is clear.
+    pub(super) fn phone_under(
+        &self,
+        clip: &Item,
+        platform: &crate::phone::Platform,
+    ) -> Option<(crate::phone::Item, Vec<crate::phone::Zone>)> {
+        let item = crate::phone::Item::of(self.kind(clip), &clip.residual)?;
+        let footprint = self.footprint(clip);
+        let (hw, hh) = footprint.half_bounds(self.output_size());
+        let zones = crate::phone::under(
+            item,
+            [
+                footprint.cx - hw,
+                footprint.cy - hh,
+                footprint.cx + hw,
+                footprint.cy + hh,
+            ],
+            platform.area,
+            platform.canvas,
+        );
+        (!zones.is_empty()).then_some((item, zones))
+    }
+
+    /// Every picture on the stage under the shown app's interface, bottom
+    /// of the stack first: its id, what it is, and what it is under.
+    pub(super) fn phone_unders(
+        &self,
+    ) -> Vec<(String, crate::phone::Item, Vec<crate::phone::Zone>)> {
+        let Some(platform) = self.phone_platform() else {
+            return Vec::new();
+        };
+        self.stage_clips()
+            .into_iter()
+            .filter_map(|(id, clip)| {
+                self.phone_under(clip, platform)
+                    .map(|(item, zones)| (id, item, zones))
+            })
+            .collect()
+    }
+
+    /// The picker in the preview's tray, and the marks of the app shown.
+    pub(super) fn publish_phone(&self, editor: &Editor<'_>, models: &Models) {
+        let under: Vec<crate::phone::Item> = self
+            .phone_unders()
+            .into_iter()
+            .map(|(_, item, _)| item)
+            .collect();
+        let picker = crate::phone::picker(
+            &self.phone,
+            self.prefs.phone_preview.as_deref(),
+            self.output_size(),
+            &under,
+        );
+        sync(&models.phone_options, picker.options);
+        editor.set_phone_index(picker.index);
+        editor.set_phone_allowed(picker.allowed);
+        editor.set_phone_tip(picker.tip.into());
+        editor.set_phone_warn(picker.warn);
+        match self.phone_platform() {
+            Some(platform) => {
+                sync(&models.phone_shapes, platform.shapes.clone());
+                if let Some(doc) = self.phone.doc.as_ref() {
+                    editor.set_phone_look(doc.look.clone());
+                }
+                editor.set_phone_shown(true);
+            }
+            None => {
+                editor.set_phone_shown(false);
+                sync(&models.phone_shapes, Vec::new());
+            }
+        }
+    }
+
+    /// What `host.state` says of the Phone preview: whether the file read,
+    /// whether the output allows it, the app shown ("off" for none), the
+    /// setting and the project's hint, the apps offered with their safe
+    /// zones in the file's pixels, and every picture under the app.
+    pub(super) fn phone_state(&self) -> serde_json::Value {
+        use serde_json::json;
+        let doc = self.phone.doc.as_ref();
+        let frame = self.output_size();
+        let safe: serde_json::Map<String, serde_json::Value> = doc
+            .map(|doc| {
+                doc.platforms
+                    .iter()
+                    .map(|platform| {
+                        (
+                            platform.id.clone(),
+                            json!({
+                                "top": platform.safe.top,
+                                "bottom": platform.safe.bottom,
+                                "left": platform.safe.left,
+                                "right": platform.safe.right,
+                            }),
+                        )
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let under: Vec<serde_json::Value> = self
+            .phone_unders()
+            .into_iter()
+            .map(|(clip, item, zones)| {
+                json!({
+                    "clip": clip,
+                    "item": item.id(),
+                    "areas": zones.iter().map(|zone| zone.id()).collect::<Vec<_>>(),
+                })
+            })
+            .collect();
+        json!({
+            "data": doc.is_some(),
+            "allowed": doc.is_some() && crate::phone::is_tall(frame),
+            "platform": self.phone_platform().map_or("off", |platform| platform.id.as_str()),
+            "picked": self.prefs.phone_preview,
+            "hint": self.phone.hint,
+            "offered": self.phone.offered(),
+            "safe": safe,
+            "under": under,
+        })
+    }
+
+    /// A row of the Phone preview's picker was picked: 0 is off, then the
+    /// apps in the file's order. Kept in the editor's own settings, for
+    /// every project from now on; the project and its undo are untouched.
+    pub fn phone_picked(&mut self, index: i32) {
+        if !crate::phone::is_tall(self.output_size()) {
+            return;
+        }
+        let Some(doc) = self.phone.doc.as_ref() else {
+            return;
+        };
+        let id = if index <= 0 {
+            "off".to_owned()
+        } else {
+            match doc.platforms.get(index as usize - 1) {
+                Some(platform) => platform.id.clone(),
+                None => return,
+            }
+        };
+        if self.prefs.phone_preview.as_deref() == Some(id.as_str()) {
+            return;
+        }
+        self.prefs.phone_preview = Some(id);
+        self.prefs.save(&self.host.dirs);
     }
 }

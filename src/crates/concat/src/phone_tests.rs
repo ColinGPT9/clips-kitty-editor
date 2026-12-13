@@ -9,7 +9,7 @@
 
 use std::path::{Path, PathBuf};
 
-use concat_project::model::ClipKind;
+use crate::doc_view::Kind as ClipKind;
 use serde_json::{Map, Value, json};
 
 use crate::phone::{
@@ -196,7 +196,9 @@ fn a_bad_file_is_no_data_and_a_bad_part_is_dropped() {
     std::fs::write(placed.join(phone::FILE), FIXTURE).expect("written");
     let mut held = Phone::load(&placed);
     assert_eq!(held.offered(), ["tiktok", "reels", "shorts"]);
-    held.reload(&placed, &extra(&[(phone::HINT, "reels")]));
+    let mut residual = concat_doc::model::ids::Residual::default();
+    concat_doc::kitty::set(&mut residual, phone::HINT, Some(&json!("reels")));
+    held.reload(&placed, &residual);
     assert_eq!(held.hint.as_deref(), Some("reels"));
     for dir in [empty, malformed, placed] {
         let _ = std::fs::remove_dir_all(dir);

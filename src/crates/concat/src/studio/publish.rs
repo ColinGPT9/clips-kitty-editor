@@ -45,9 +45,7 @@ impl Studio {
             exporting: self.export.phase == crate::ui::ExportPhase::Running,
             fraction: self.export.progress,
             stage: self.export.stage.clone(),
-            // Clips Kitty's Phone preview (PATCHES.md section 14) is not
-            // ported to this Concat yet: none to report.
-            phone: serde_json::Value::Null,
+            phone: self.phone_state(),
         });
     }
 
@@ -425,6 +423,7 @@ impl Studio {
         self.publish_frame(app);
         sync(&models.stage, self.stage_items());
         sync(&models.guides, self.stage_guides.clone());
+        self.publish_phone(&editor, models);
         let (path, width, erase) = self.stroke_overlay();
         editor.set_stroke_path(path.into());
         editor.set_stroke_width(width);

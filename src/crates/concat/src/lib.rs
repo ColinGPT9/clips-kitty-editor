@@ -59,6 +59,10 @@ mod kitty_live;
 mod language_names;
 mod meters;
 mod motion_tiles;
+// Clips Kitty: the Phone preview (PATCHES.md, section 14).
+mod phone;
+#[cfg(test)]
+mod phone_tests;
 mod platform;
 /// What a backend's hooks say of the window, for safe start: it drew a
 /// frame, or the person used it. On a desktop `DropHandler` says it. See
@@ -618,6 +622,8 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
         editor.set_clips(ModelRc::from(models.clips.clone()));
         editor.set_stage_items(ModelRc::from(models.stage.clone()));
         editor.set_stage_guides(ModelRc::from(models.guides.clone()));
+        editor.set_phone_shapes(ModelRc::from(models.phone_shapes.clone()));
+        editor.set_phone_options(ModelRc::from(models.phone_options.clone()));
         editor.set_media(ModelRc::from(models.media.clone()));
         editor.set_video_effects(ModelRc::from(models.video_effects.clone()));
         editor.set_audio_effects(ModelRc::from(models.audio_effects.clone()));
@@ -1727,6 +1733,11 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     }));
     editor.on_quality_changed(on_window!(|state, index: i32| {
         state.handle(Msg::Monitor(MonitorMsg::QualityChanged(index)));
+    }));
+    // Clips Kitty's Phone preview: a pick is the editor's own setting and
+    // nothing else - the project is not touched, and there is no undo step.
+    editor.on_phone_picked(on_lanes!(|state, index: i32| {
+        state.phone_picked(index);
     }));
     editor.on_play_toggled(on_window!(|state| {
         state.play_toggle();
