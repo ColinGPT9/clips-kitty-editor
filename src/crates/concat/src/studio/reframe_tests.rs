@@ -178,7 +178,7 @@ fn reframe_slides_stop_at_the_source_s_edges() {
     assert_eq!((slid.top, slid.bottom), (BOX.top, BOX.bottom), "x only");
     let far = reframe::slide_crop(BOX, (-9.0, 0.0), (0.5, 0.8), Axes { x: true, y: false });
     assert!(
-        (far.right).abs() < CLOSE && (far.left - 0.49).abs() < CLOSE,
+        far.right.abs() < CLOSE && (far.left - 0.49).abs() < CLOSE,
         "held at the edge"
     );
 }

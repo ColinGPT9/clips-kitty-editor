@@ -4011,10 +4011,10 @@ mod tests {
     /// lent, is read in the API's own shape and the register is untouched.
     #[test]
     fn a_lent_window_session_is_read_and_not_claimed() {
-        let (mut api, scratch, _events) = api();
-        let path = project(&mut api, &scratch, "Lent");
-        let session = api.open_session(&path).expect("open").kitty_snapshot();
-        ok(api.dispatch(Request::ProjectClose {
+        let (mut writer, scratch, _events) = api();
+        let path = project(&mut writer, &scratch, "Lent");
+        let session = writer.open_session(&path).expect("open").kitty_snapshot();
+        ok(writer.dispatch(Request::ProjectClose {
             path: path.clone(),
             save: false,
         }));
