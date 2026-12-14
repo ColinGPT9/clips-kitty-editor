@@ -608,7 +608,16 @@ fn nothing_outside_the_window_knows_the_phone_layer() {
                 }
             } else if name.ends_with(".rs") || name.ends_with(".slint") {
                 let text = std::fs::read_to_string(&path).unwrap_or_default();
+                // The project crates only carry the old 3.0 document key
+                // through a save untouched; they never draw with it.
+                let carrier = path.components().any(|c| {
+                    let part = c.as_os_str();
+                    part == "concat-doc" || part == "concat-import"
+                });
                 for mark in marks {
+                    if carrier && mark == "kittyPhonePreview" {
+                        continue;
+                    }
                     assert!(!text.contains(mark), "{} has {mark}", path.display());
                 }
             }
