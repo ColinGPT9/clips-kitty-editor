@@ -555,51 +555,49 @@ itself), `commands/properties.rs` `MatchClip`
 
 ## 11. Reframe
 
-**On v0.2.14:** **Parked on v0.2.14** (not compiled; `kitty-parked/concat/src/studio/reframe.rs`, `ghost.rs`, `reframe_tests.rs`). The `kittyReframe` tag is kept on every converted item with its 3.0 value; a tagged picture moves like any other until the slide, the faded outside and Automatic framing are ported to `doc_view`.
+**On v0.2.14:** **Ported back on v0.2.14 (2026-12-14)** onto the `doc_view` / `concat-doc` model. The tag is read from the item's residual (`concat_doc::kitty::get(&item.residual, "kittyReframe")`), the same key and JSON a converted 3.0 project keeps; source-second keys are laid on each piece at content ticks (`doc_view::at_share`); the release and Automatic framing are each one `Command::Batch`, so one undo. Sharp export stays dropped (upstream #989).
 
 Clips Kitty opens a tall clip cut from a wide video as the wide source in
 the tall frame (Fill), cut at each camera shot and placed where its
 automatic framing put it, so the sides the crop leaves out are still there.
 This build lets a person see those sides and slide a shot left or right.
-Only clips the app tags are touched: every other clip behaves exactly as
+Only items the app tags are touched: every other item behaves exactly as
 upstream's.
 
-- **The tag.** One clip key kept in `Clip::extra` (no model change, so every
+- **The tag.** One key kept in the item's residual (no model change, so every
   build keeps it and upstream ignores it): `kittyReframe`
   `{v: 1, by, axes, shot, auto}`. `by` is `offset` (a Fill picture: the slide
-  moves `offsetX`/`offsetY`) or `crop` (a two-box split or a gaming section:
-  the slide shifts the crop window and the box stays where it is). `axes` is
-  `x`, `y` or `xy`. `shot` groups the pieces of one camera shot; a razor or a
-  paste copies it, so both halves stay in the shot. `auto` is the automatic
-  placement (`scale`, `offsetX`, `offsetY`, `keys` as `{t: source seconds,
-  v: offsetX}`, or `crop`). Missing, malformed or another `v` is no tag.
+  moves `picture.offset_x`/`offset_y`) or `crop` (a two-box split or a gaming
+  section: the slide shifts the crop window and the box stays where it is).
+  `axes` is `x`, `y` or `xy`. `shot` groups the pieces of one camera shot; a
+  razor or a paste keeps the residual, so both halves stay in the shot.
+  `auto` is the automatic placement (`scale`, `offsetX`, `offsetY`, `keys` as
+  `{t: source seconds, v: offsetX}`, or `crop`). Missing, malformed or
+  another `v` is no tag.
 - **The slide.** A press on a tagged picture that is the only one selected
-  starts a reframe slide instead of a move. The whole shot (every clip with
-  the same `shot`, on lanes that are not locked) slides with the pointer on
-  the tag's axes only, with no snapping. An offset slide stops where the
-  picture's edge meets the frame's (half of what overhangs, so +-1.0802 for
-  16:9 in 9:16; upstream's +-1.0 stays for every other picture). A crop slide
-  moves the window the other way, keeps how much is cut, and stops at the
-  source's edges. A slid shot gets one position for its whole length: its
-  keys on that axis are dropped, so the shot holds one crop. On release the shot's placements, the keys it lost and
-  its crops are one batch, so one undo puts it all back. The slide (like
-  any move on the stage, not a brush stroke) starts only once the pointer is
-  three stage pixels from the press, so a click that jitters selects and
-  never freezes a shot's automatic pan.
-- **Sharp export.** Dropped with v0.2.14: Concat now decodes a picture drawn
-  larger than its fit at up to its file's size itself (upstream #989,
-  7f7852ab), which is what this build's change did.
+  starts a reframe slide (`Gesture::Reframe`) instead of a move. The whole
+  shot (every item of its sequence with the same `shot` and `by`, on lanes
+  that are not locked) slides with the pointer on the tag's axes only, with
+  no snapping, through the echo. An offset slide stops where the picture's
+  edge meets the frame's (half of what overhangs, so +-1.0802 for 16:9 in
+  9:16). A crop slide moves the window the other way, keeps how much is cut,
+  and stops at the source's edges. A slid shot gets one position for its
+  whole length: its keys on that axis are dropped. On release the shot's
+  placements (`SetClipTransform`), the keys it lost (`key_commands`) and its
+  crops (`UpdateClip`) are one batch, so one undo puts it all back. Shots
+  the person did not touch keep their automatic tracking keys.
 - **The faded outside.** While one tagged picture is selected, the cut is
   paused and the picture overhangs the frame, its whole source frame at the
   playhead (no crop, placement, keys, masks or effects) is drawn in the well
-  around the stage where the frame would put it, under black at 65%. The stage's own frame is drawn over it, the
-  view's zoom (Ctrl+wheel) shows more of it, and it follows a slide. It is
-  drawn by a monitor of its own over the window's reader pool (a plan of its
-  own, so the monitor's plan stays), at most 960 pixels wide, and is hidden
-  during playback. A picture that is turned shows none.
-- **Automatic framing.** A row on a tagged clip's right-click menu, after
-  Fit and Fill, puts every clip of the shot back to `auto`: the offset path
-  laid on each piece by its start in the source and its speed (straight
+  around the stage where the frame would put it, under black at 65%. The
+  stage's own frame is drawn over it and it follows a slide. It is drawn by
+  a `concat_host::preview::Monitor` of its own over the reader pool (from
+  `concat_export::flatten::clips_of` on a copy of the document with that
+  item stripped), at most 960 pixels wide, and is hidden during playback. A
+  picture that is turned shows none.
+- **Automatic framing.** A row on a tagged item's right-click menu, after
+  Fit and Fill, puts every item of the shot back to `auto`: the offset path
+  laid on each piece by its in-point in the source and its speed (straight
   lines, a key at each end), or the automatic crop. One batch, one undo. The
   row is greyed while nothing in the shot differs from `auto`. Its words,
   "Automatic framing", are in English in every locale for now.
@@ -607,16 +605,17 @@ upstream's.
 Files: `concat/src/studio/reframe.rs` (ours: the tag, the shot, the slide's
 arithmetic, the outside's place, Automatic framing and the release batch),
 `studio/ghost.rs` (ours: the outside's picture and publishing it),
-`studio/reframe_tests.rs` (ours), and small hooks: `studio.rs` (the
-`Gesture::Reframe` variant and the outside's state), `studio/stage.rs`
-(press, drag and release), `studio/gestures.rs` (the variant in two
-matches), `studio/keyframes.rs` (the menu row; `refresh_art` asks for the
-outside), `studio/keyboard.rs` (the row's action), `studio/publish.rs`,
-`panes/monitor.rs` (a paused frame asks for the outside),
-`concat-export/src/resolve.rs` (the decode size; a test in its `lib.rs`),
-`ui/editor.slint`,
+`studio/reframe_tests.rs` (ours, on a `doc_view::bench::Bench` document),
+and small hooks: `studio.rs` (the `Gesture::Reframe` variant, the outside's
+state, the modules), `studio/stage.rs` (press, drag and release),
+`studio/gestures.rs` (the variant in two matches), `studio/keyframes.rs`
+(the menu row; `refresh_art` asks for the outside), `studio/keyboard.rs`
+(the row's action), `studio/publish.rs` (`publish_ghost`),
+`panes/monitor.rs` (a paused frame asks for the outside), `ui/editor.slint`,
 `ui/workspace/seat.slint` and `ui/workspace/preview-pane.slint` (the faded
-picture under the stage, and the stage's three-pixel start), and the fork's own locale set (`kitty.reframe.automatic` in `locales-kitty/`, section 12's rule).
+picture under the stage), and the fork's own locale set
+(`kitty.reframe.automatic` in `locales-kitty/`, section 12's rule).
+`build-windows.yml` runs the `reframe` tests.
 
 ## 12. Other languages (subtitles and dubbing in the editor)
 
@@ -1075,115 +1074,98 @@ patch), `concat/src/studio/publish.rs` (the revision for `host.state`),
 
 ## 17. AI apps on this PC edit the project on screen (K6)
 
-**On v0.2.14:** **Parked on v0.2.14** (`kitty-parked/concat/src/kitty_outside.rs`). v0.2.14's `concat-api` was rewritten (JSON-RPC only), so the WindowLink and the gate must be written again; `host.set_outside` answers that it is not part of this build, and `outside` is not among `host.state`'s features. The next update plans AI Chat on Concat's own MCP server instead.
+**On v0.2.14:** **Ported back on v0.2.14 (2026-12-14), smaller.** Concat v0.2.14 has no live mode (its #601 and #916 are unmerged; no `WindowLink`), and its stock `--mcp window` refuses the project a window holds ("open in the window"). So instead of re-porting #601's `WindowLink`, the outside server's gate answers every call naming the project on screen itself, through section 16's live-edit path. Concat's MCP server and its tools are unchanged. Dropped from 3.0 on purpose: `WindowLink`/`OutsideLink`, the op allow-list (`kitty-allowed-ops.txt` stays parked) and the pace limiter.
 
 Clips Kitty has a switch in its Settings, "Let AI apps edit the open
 project", off by default. While it is on, an AI app the person runs on
 their own PC (Claude Code, Claude Desktop, Codex or any app that starts MCP
 servers) can edit the project open on Clips Kitty's Editor page through
-Concat's own MCP, `clips-kitty-editor --mcp window`. Before this the
-embedded editor served nothing to other programs (section 6), and even
-Concat's own window mode refuses the project on screen ("open in the
-window").
+Concat's own MCP, `clips-kitty-editor --mcp window`. Clips Kitty's own MCP
+server (HyperFrames, queue, clips, publish plans, AI Chat) is a separate
+program and is not touched by this.
 
 - **`host.set_outside {on, roots}`** (`src/crates/concat/src/kitty_outside.rs`),
   a host method, so only the embedding host can turn it on. ON starts a
-  SECOND `concat_server::Server` in the editor, beside the host's:
+  SECOND stock `concat_server::Server` in the editor, beside the host's:
   - `127.0.0.1` and an ephemeral port; the server mints the token; it
     refuses to run off loopback;
   - listed in Concat's own `automation.json` (`AppDirs::locate().config`,
     owner-only, written by Concat's `discovery` code and removed when the
     server stops), which is how `--mcp window` finds a window;
-  - no `host.*` methods; at most 2 callers at once;
-  - the API's writes confined to `roots` (the project's own folder and
-    Clips Kitty's clips folder, as the host names them);
-  - a gate (below) on every call;
-  - an API that runs every request naming the project on screen in the
-    window (`WindowLink`, below).
+  - no `host.*` methods; at most 2 callers at once; the API's writes
+    confined to `roots` (the project's folder and Clips Kitty's clips
+    folder, as the host names them); it shares the window's export slot
+    and register;
+  - a gate (below) on every call.
 
   Before ON, a listing written by another editor whose server still
-  answers is left alone and the answer is `{on: false, reason: "taken"}`
-  (a standalone Clips Kitty Editor with Settings > Automation on owns it);
+  answers is left alone and the answer is `{on: false, reason: "taken"}`;
   a listing whose server is gone is replaced. OFF, `host.close` (before it
   closes) and the editor ending stop the server, which removes the
   listing; at every embedded start a listing whose server is gone is
-  removed (an editor that crashed with the switch on). The answer is
-  `{on, reason}` (`serving`, `taken`, `failed`, `off`), never the address
-  or the token. `host.state` lists `"outside"` in `features` and gives
-  `outside: {on, reason}`.
+  removed. The answer is `{on, reason}` (`serving`, `taken`, `failed`,
+  `off`), never the address or the token. `host.state` lists `"outside"` in
+  `features` and gives `outside: {on, reason}`.
 - **Nothing while OFF:** the second server never starts and nothing is
-  listed, so `--mcp window` exits with its "not serving" message. That
-  message (`concat-mcp/src/backend.rs`) names Clips Kitty's switch, not
-  Concat's Settings > Automation, which the embedded editor does not use. The host's own server is unchanged (still `discovery: None`).
-- **`WindowLink`**, ported from Concat's live-mode pull request #601 (by
-  Irvingouj, still open upstream when this was written): the trait,
-  `Held`, `Api::share_window`, the `project.live` capability and the
-  routing of `project.open`/`get`/`document`, `preview.frame`,
-  `edit.apply`/`undo`/`redo`, `project.save` and `project.setVideo` to the
-  window, with its tests (`src/crates/concat-api/src/lib.rs`). Our
-  `OutsideLink` (kitty_outside.rs) is #601's `live.rs` link, but every edit
-  first passes Clips Kitty's own guards (`kitty_live::guard`: the project
-  on screen, no export, no sheet, no drag) and lands what is still being
-  typed, as `host.live_apply` does. #601 ends a drag in progress; we
-  refuse. `project.setVideo` is refused (a new frame size breaks a gaming
-  clip's layout). Each `edit.apply` is one `Studio::try_apply`: one undo
-  step.
-- **The notice:** every change an AI app makes (an edit, or an undo or a
-  redo that did something) raises the editor's own notice,
-  `kitty.outside.changed`: "An AI app changed this project. Ctrl+Z takes it
-  back." The notice is one slot, so changes close together replace it.
-  The same words stand in for "saved" beside the project's name for 6 s
-  (`status_note`, read by `Studio::publish_status`; a thread publishes the
-  status again when the hold is over): the notice card was never seen in
-  the window Clips Kitty embeds. Clips Kitty's own host calls raise
-  nothing, as before.
+  listed, so `--mcp window` exits with its "not serving" message, which
+  names Clips Kitty's switch (`concat-mcp/src/backend.rs`, words only). The
+  host's own server is unchanged (still `discovery: None`).
+- **The gate** (`Config::gate` / `Verdict::{Pass, Answer, Refuse}` and
+  `Config::max_connections` in concat-server; `None` everywhere else):
+  - pass: `version`, `catalogue.list`, `template.list`, `shapes.list`;
+    `media.probe` of a file inside `roots`;
+  - answered: `project.list` (the project on screen only); `project.close`
+    (ok, does nothing: the project is the person's);
+  - the project on screen only (any other `path`: "only the project open on
+    the Clips Kitty Editor page can be used"):
+    - reads (`project.open`, `project.get`, `project.document`,
+      `preview.frame`, `clips.bounds`, `project.cover`) run on a scratch
+      `Api` lent a snapshot of the window's session (`Session::kitty_snapshot`,
+      timelines shared, no history; `Api::lend`), so every answer is the
+      API's own shape, with the window's `canUndo`/`canRedo`;
+    - `edit.apply` (`kitty_live::outside_apply`), `edit.undo`/`edit.redo`
+      (`outside_step`), `media.import` (an `addMedia` of the probed file)
+      go through section 16's path: refused while an export runs, a sheet
+      is up or something is dragged; what is typed lands first; ONE
+      `Studio::try_apply` (one step of the window's undo); published at
+      once. The answer is the project view with `createdId`;
+    - `project.save` is the window's own save (`outside_save`);
+  - refused inside `edit.apply`, through batches (8 deep at most):
+    `kittyPatch` (the host's own; the embedded editor runs with
+    `CLIPS_KITTY_HOST=1`, so the wire would take it), `setTimelineVideo` (a
+    new frame size breaks a gaming clip's sections), `$probe`, and any
+    `path` outside `roots` (links and junctions resolved; `..` and relative
+    paths refused);
+  - everything else (`project.create`, `template.instantiate`/`save`,
+    `project.setVideo`, `export.*` (the person's one export slot),
+    `captions.*`, `host.*`, anything unknown): "Clips Kitty lets AI apps
+    edit the open project only. Export from the editor's Export button."
+- **No overwrite on save:** there is one session, the window's; the outside
+  server never opens the project from disk, so the window's save writes the
+  AI app's edits too.
+- **The notice:** every change an AI app makes (an edit, or an undo or redo
+  that did something) raises `kitty.outside.changed`: "An AI app changed
+  this project. Ctrl+Z takes it back.", and the same words stand in for
+  "saved" beside the project's name for 6 s (`status_note`, read by
+  `Studio::publish_status`). Clips Kitty's own host calls raise nothing.
 - **Titles above the picture:** `addTextClip` with no `trackId` from an AI
-  app gets `above: true` (`lift_titles`, batches included), as the window
-  itself adds titles and captions. Concat's `title_add` without `above`
-  put the title on the lowest free lane, under the video, out of sight.
-- **The gate** (`Config::gate` in concat-server: a check every JSON-RPC
-  line passes after the token and before the host's methods and the API,
-  `None` everywhere else, so every other server behaves as before; and
-  `Config::max_connections`, `None` = 64 as before). The outside gate:
-  - allowed: `version`, `catalogue.list`, `template.list`;
-    `project.list` answers the project on screen only; `project.close` is
-    answered ok and does nothing (the project is the person's);
-  - the project on screen only (any other `path` is refused: "only the
-    project open on the Clips Kitty Editor page can be used"):
-    `project.open`, `project.get`, `project.document`, `preview.frame`,
-    `edit.apply`, `edit.undo`, `edit.redo`, `media.import`, `project.save`;
-  - `edit.apply`: every command, through batches (8 deep at most), must be
-    on Clips Kitty's list (`src/crates/concat/src/kitty-allowed-ops.txt`,
-    the same as the app's `kitty_editor/ops.py` `ALLOWED_OPS`, without
-    `kittyPatch`), no `$probe`, every `path` inside `roots`;
-  - files (`media.probe`, `media.import`'s `file`): inside `roots`, once
-    links and junctions are resolved; `..` and relative paths refused;
-  - everything else (`project.create`, `template.instantiate` and
-    `template.save`, `project.setVideo`, `export.*`, `host.*`, anything
-    unknown, a line that is not one call): "Clips Kitty lets AI apps edit
-    the open project only. Export from the editor's Export button."
-  - the pace: edits (`edit.*`, `media.import`, `project.save`) 5 a second
-    with a burst of 10 and 300 a minute; reads 20 a second. Over it: "too
-    many changes at once - wait a moment". Wrong tokens keep Concat's own
-    throttle.
-- **`host.live_undo {path, rev}`** (kitty_live.rs): the window's own undo,
-  one step, for AI Chat's "undo that": the same guards as
-  `host.live_apply`, refused with `conflict` unless `rev` is the editor's
-  revision (so a change made by hand since is never undone from the chat),
-  `failed` when there is nothing to undo. Answer: `{rev_before, rev_after,
-  can_undo, can_redo, ui_micros}`.
+  app gets `above: true` (`lift_titles`, batches included).
+- **`host.live_undo {path, rev}`** (kitty_live.rs, section 16) is unchanged.
 - **Gaming:** an AI app's split, trim or delete on a main-lane piece goes
-  through Concat's commands, so the link expansion of section 10 takes
-  every section and the captions with it, in the same step. No extra code.
-- **Tests:** `kitty_outside` (the gate's method table, the op list
-  through batches, `$probe`, paths and roots, the pace, a live, a stale
-  and a foreign listing), concat-server's gate and seat cap, `host.state`'s
-  `outside`, `host.live_undo`'s refusals before the window, and #601's
-  `WindowLink` tests (`build-windows.yml` runs them).
-- **Updating from Concat:** when #601 lands, drop our copy of its
-  concat-api part and keep `OutsideLink`, the gate and the host methods.
-  If #916 ("lend the project") lands instead, keep this: #916 closes and
-  reopens the project, which would break one-step undo.
+  through Concat's commands, so section 10's link expansion takes every
+  section and the captions with it, in the same step.
+- **Upstream files touched:** `concat-api/src/lib.rs` (`Api::lend` and its
+  test), `concat-host/src/session.rs` (`Session::kitty_snapshot` and its
+  test); concat-server's gate hook as before.
+- **Tests:** `kitty_outside` (the gate's table, refusals through batches,
+  `$probe`, paths and roots, `lift_titles`, a live, a stale and a foreign
+  listing), `a_lent_window_session_is_read_and_not_claimed` (concat-api),
+  `a_kitty_snapshot_reads_the_document_as_it_stands` (concat-host),
+  concat-server's gate and seat cap, `host.state`'s `outside`
+  (`build-windows.yml` runs them).
+- **Updating from Concat:** when upstream ships live mode (#601), drop the
+  gate's routing, `Api::lend` and `Session::kitty_snapshot`, keep
+  `host.set_outside`, the listing handling and the refusals.
 
 ## 18. Animation layers: snap guide and end cap
 
@@ -1594,7 +1576,7 @@ the build weekly and says when one is waiting.
 | How | `kitty/port-base` = v0.2.14 merged into `kitty/concat-embed` (v0.2.13 + embed); 8 files conflicted (the phone shell's branches, the voice models, the captions sheet). Then `kitty/port-base` merged into `kitty/concat-port` (= `kitty/combined` a7ae7141, the 3.0 editor); 23 files conflicted, 7 of them the deleted `concat-project` crate and the phone shell. Merge commits only |
 | Ported | sections 12, 13, 15, 16, 19, 20, the conversion of 3.0 projects and `kittyPatch` v2 (above) |
 | Ported later | section 10 (time and look links): `concat-doc/src/commands/kitty_links.rs`, see section 10 |
-| Parked | sections 11 (reframe), 14 (phone preview), 17 (AI apps on this PC), 18 (snap guide and end cap): their code is in `kitty-parked/` (not compiled) or in `kitty/combined`'s history; every key they read is kept on the records |
+| Parked | section 18 (snap guide and end cap): their code is in `kitty-parked/` (not compiled) or in `kitty/combined`'s history; every key they read is kept on the records |
 | Dropped | Sharp export (upstream does it), the caption lane tolerance (ticks), the phone shell's hooks |
 | Removed | the reframe helpers' outside notice and every mention of that project, from code, this file and THIRD_PARTY_NOTICES.md (the owner's decision of 2026-12-07); the fork's reframe code is its own Rust, so no licence file is owed. One commit message of 3.0's history (a28ecfe4) still names it; history is not rewritten |
 
@@ -1613,14 +1595,14 @@ Every file `kitty/combined` changed against `kitty/embed`, and where it went:
 | `docs/CONCAT-README.md` | 1 | kept |
 | `scripts/language-names.mjs` | 13 | kept |
 | `scripts/locales.py` | 12 | kept |
-| `concat-api/src/lib.rs` | 17 | parked (WindowLink); upstream's file taken |
+| `concat-api/src/lib.rs` | 17 | upstream's file taken; `Api::lend` + its test added (no WindowLink) |
 | `concat-cli/src/main.rs` | 6 | kept |
 | `concat-core/src/timeline.rs` | 15 | kept |
 | `concat-export/src/flatten.rs` | 15 | ported (blend hook on doc items) |
 | `concat-export/src/kitty_blend.rs` | 15 | ported |
 | `concat-export/src/lib.rs` | 11, 15 | blend module kept; sharp export test dropped |
 | `concat-export/src/resolve.rs` | 11 | dropped: upstream #989 |
-| `concat-host/src/session.rs` | 16 | `snapshot` dropped (the document is a cheap copy) |
+| `concat-host/src/session.rs` | 16, 17 | `snapshot` dropped (the document is a cheap copy); `kitty_snapshot` added for 17 |
 | `concat-mcp/src/backend.rs` | 17 | kept (words only) |
 | `concat-project/src/commands/clips.rs` | 10, 16 | dropped with the crate; `links.rs` rewritten as concat-doc `commands/kitty_links.rs`, `kitty_patch.rs` as concat-doc `file/kitty_patch.rs` |
 | `concat-project/src/commands/mod.rs` | 10, 16 | dropped with the crate; `links.rs` rewritten as concat-doc `commands/kitty_links.rs`, `kitty_patch.rs` as concat-doc `file/kitty_patch.rs` |
@@ -1637,26 +1619,26 @@ Every file `kitty/combined` changed against `kitty/embed`, and where it went:
 | `concat-render/src/kitty_display.rs` | 15 | kept |
 | `concat-render/src/lib.rs` | 15 | kept |
 | `concat-render/src/reference.rs` | 15 | kept |
-| `concat-server/src/json.rs` | 17 | kept (the gate's hook, unused until 17 is ported) |
+| `concat-server/src/json.rs` | 17 | kept (the gate's hook, used by 17) |
 | `concat-server/src/lib.rs` | 17 | kept (as above) |
 | `concat/language-names.json` | 13 | kept |
 | `concat/locales-kitty/*.json (27)` | 12, 19, 20 | kept |
-| `concat/src/embed.rs` | 6, 12, 16, 17, 19 | kept; AI apps switch answers "not part of this build" |
+| `concat/src/embed.rs` | 6, 12, 16, 17, 19 | kept; `host.set_outside` and `outside` in features back |
 | `concat/src/i18n.rs` | 13 | kept |
-| `concat/src/kitty-allowed-ops.txt` | 17 | parked with 17 (v0.2.14 wire has no matchClip) |
+| `concat/src/kitty-allowed-ops.txt` | 17 | parked; 17 is back without an op list |
 | `concat/src/kitty_anim.rs` | 19 | ported |
 | `concat/src/kitty_anim_tests.rs` | 19 | kept |
 | `concat/src/kitty_i18n.rs` | 12 | kept |
 | `concat/src/kitty_langs.rs` | 12 | kept |
 | `concat/src/kitty_langs_tests.rs` | 12 | kept |
 | `concat/src/kitty_live.rs` | 16 | ported |
-| `concat/src/kitty_outside.rs` | 17 | parked |
+| `concat/src/kitty_outside.rs` | 17 | back, rewritten (gate answers through 16; no WindowLink, op list or pace) |
 | `concat/src/language_names.rs` | 13 | kept |
 | `concat/src/launch.rs` | 6, 20 | kept |
-| `concat/src/lib.rs` | 12-19 | kept for 12, 13, 16, 19; phone and outside hooks parked |
+| `concat/src/lib.rs` | 12-19 | kept for 12, 13, 16, 17, 19 |
 | `concat/src/panes/captions.rs` | 13 | kept |
 | `concat/src/panes/export.rs` | 6, 20 | ported (showing tab from the document) |
-| `concat/src/panes/monitor.rs` | 11 | parked (upstream's taken) |
+| `concat/src/panes/monitor.rs` | 11 | upstream's taken; a paused frame asks for the outside |
 | `concat/src/panes/settings.rs` | 13 | kept |
 | `concat/src/phone.rs` | 14 | parked |
 | `concat/src/phone_fixture.json` | 14 | parked |
@@ -1664,16 +1646,16 @@ Every file `kitty/combined` changed against `kitty/embed`, and where it went:
 | `concat/src/prefs.rs` | 14 | kept (`phone_preview` setting, unused until 14 is ported) |
 | `concat/src/studio.rs` | 11, 13, 14, 16, 18 | upstream's taken; `Models::languages`, `same_folder`, KittyPatch names re-added |
 | `concat/src/studio/edit.rs` | 16, 18 | upstream's taken; `try_apply` re-added; snap guide parked |
-| `concat/src/studio/gestures.rs` | 11, 18 | parked (upstream's taken) |
-| `concat/src/studio/ghost.rs` | 11 | parked |
-| `concat/src/studio/keyboard.rs` | 11 | parked (upstream's taken) |
-| `concat/src/studio/keyframes.rs` | 11, 13 | upstream's taken; languages relabel re-added; reframe row parked |
+| `concat/src/studio/gestures.rs` | 11, 18 | upstream's taken; `Gesture::Reframe` in two matches; 18 parked |
+| `concat/src/studio/ghost.rs` | 11 | back, on doc_view |
+| `concat/src/studio/keyboard.rs` | 11 | upstream's taken; Automatic framing's action |
+| `concat/src/studio/keyframes.rs` | 11, 13 | upstream's taken; languages relabel and the reframe row re-added |
 | `concat/src/studio/kitty_snap.rs` | 18 | parked |
 | `concat/src/studio/project_files.rs` | 14, 18 | parked (upstream's taken) |
-| `concat/src/studio/publish.rs` | 6, 14, 16, 17, 18 | upstream's taken; revision observe re-added; phone, outside note, snap guide, ghost parked |
-| `concat/src/studio/reframe.rs` | 11 | parked |
-| `concat/src/studio/reframe_tests.rs` | 11 | parked |
-| `concat/src/studio/stage.rs` | 11, 14 | parked (upstream's taken) |
+| `concat/src/studio/publish.rs` | 6, 14, 16, 17, 18 | upstream's taken; revision observe, outside note and ghost re-added; snap guide parked |
+| `concat/src/studio/reframe.rs` | 11 | back, on doc_view / concat-doc |
+| `concat/src/studio/reframe_tests.rs` | 11 | back, on `doc_view::bench` |
+| `concat/src/studio/stage.rs` | 11, 14 | upstream's taken; the reframe slide's press, drag and release |
 | `concat/ui/app.slint` | 12, 19 | kept |
 | `concat/ui/dialogs/captions.slint` | 9 | kept on upstream's moved box |
 | `concat/ui/dialogs/export.slint` | 6, 20 | kept |
@@ -1691,8 +1673,8 @@ Every file `kitty/combined` changed against `kitty/embed`, and where it went:
 | `concat/ui/title-bar.slint` | 20 | kept |
 | `concat/ui/workspace/media-pane.slint` | 12, 19 | ported (Other languages under the Captions tab) |
 | `concat/ui/workspace/phone-layer.slint` | 14 | kept, unset |
-| `concat/ui/workspace/preview-pane.slint` | 11, 14 | kept, unset; the phone picker row taken out |
-| `concat/ui/workspace/seat.slint` | 11, 14 | kept, unset |
+| `concat/ui/workspace/preview-pane.slint` | 11, 14 | kept; the faded outside set again; the phone picker row taken out |
+| `concat/ui/workspace/seat.slint` | 11, 14 | kept |
 | `concat/ui/workspace/timeline-pane.slint` | 18 | kept |
 
 ### Updated to v0.2.13 (2026-11-30, branch `kitty/concat-embed`)

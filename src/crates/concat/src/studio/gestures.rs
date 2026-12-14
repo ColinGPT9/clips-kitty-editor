@@ -321,7 +321,8 @@ impl Studio {
             | Gesture::TextWidth { .. }
             | Gesture::TextHeight { .. }
             | Gesture::StageMask { .. }
-            | Gesture::Paint { .. } => {}
+            | Gesture::Paint { .. }
+            | Gesture::Reframe { .. } => {}
         }
         if let (Some(now), Gesture::Move { lifted, .. }) = (now_lifted, &mut gesture) {
             *lifted = now;
@@ -429,7 +430,8 @@ impl Studio {
             | Gesture::TextWidth { .. }
             | Gesture::TextHeight { .. }
             | Gesture::StageMask { .. }
-            | Gesture::Paint { .. }) => {
+            | Gesture::Paint { .. }
+            | Gesture::Reframe { .. }) => {
                 self.echo = Some(echo);
                 self.gesture = other;
             }

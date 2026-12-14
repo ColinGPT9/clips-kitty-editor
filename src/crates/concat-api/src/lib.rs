@@ -723,6 +723,17 @@ impl Api {
         self.adopt(info)
     }
 
+    /// Clips Kitty (PATCHES.md, section 17): `session` as the one project
+    /// this API holds from now on, under `path`, without claiming the
+    /// register or touching the recents: a snapshot of the window's
+    /// project, lent so the editor's server for AI apps answers a read of
+    /// the project on screen in the API's own shape. Every session held
+    /// before is let go unsaved. Never closed or saved by its borrower.
+    pub fn lend(&mut self, path: &str, session: Session) {
+        self.sessions.clear();
+        self.sessions.insert(key_of(path), session);
+    }
+
     /// Opens a session on a project the host just described and puts it at
     /// the front of the recents list.
     fn adopt(&mut self, info: ProjectInfo) -> Result<EditorView, ApiError> {
@@ -3994,6 +4005,38 @@ mod tests {
         }));
         assert_eq!(open.holder(&path), None, "closing gives it back");
         assert!(!Path::new(&path).join(lock::FILE).exists(), "lock and all");
+    }
+
+    /// Clips Kitty (PATCHES.md, section 17): a session the window holds,
+    /// lent, is read in the API's own shape and the register is untouched.
+    #[test]
+    fn a_lent_window_session_is_read_and_not_claimed() {
+        let (mut api, scratch, _events) = api();
+        let path = project(&mut api, &scratch, "Lent");
+        let session = api.open_session(&path).expect("open").kitty_snapshot();
+        ok(api.dispatch(Request::ProjectClose {
+            path: path.clone(),
+            save: false,
+        }));
+        let open = OpenProjects::default();
+        open.claim(&path, Holder::Window)
+            .expect("the window has it");
+        let (mut reader, _reader_scratch, _reader_events) = api();
+        reader.share_open_projects(open.clone());
+        reader.lend(&path, session);
+        let seen = view(ok(
+            reader.dispatch(Request::ProjectGet { path: path.clone() })
+        ));
+        assert!(seen.project.is_object());
+        let again = view(ok(
+            reader.dispatch(Request::ProjectOpen { path: path.clone() })
+        ));
+        assert_eq!(again.settings.name, seen.settings.name);
+        assert_eq!(
+            open.holder(&path),
+            Some(Holder::Window),
+            "still the window's"
+        );
     }
 
     /// Two registers are two processes as far as the lock goes: an API

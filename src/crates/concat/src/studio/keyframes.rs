@@ -2130,6 +2130,9 @@ impl Studio {
     /// Asks the workers for anything the launch screen or the bin is
     /// missing. Separate from `publish` because it mutates.
     pub fn refresh_art(&mut self) {
+        // The faded outside of a reframed picture (Clips Kitty) follows the
+        // selection and the playhead; see `ghost.rs`.
+        self.refresh_ghost();
         // Called after every callback, the pointer stream included. The
         // scan over every media item - stats for proxies, JPEGs read back,
         // decodes queued - runs when the document, the screen or what is
@@ -2296,6 +2299,23 @@ impl Studio {
                 "",
                 frameable,
             ));
+            // A reframed picture's way back to the automatic framing, for
+            // its whole camera shot (Clips Kitty; see `reframe`). Greyed
+            // while nothing in the shot differs from it.
+            if reframe::Tag::of(clip).is_some() {
+                let doc = self.doc();
+                let adjusted = reframe::group(doc, id)
+                    .iter()
+                    .filter_map(|member| doc_view::item_by(doc, member))
+                    .any(reframe::adjusted);
+                rows.push(action(
+                    "kitty-automatic",
+                    t("kitty.reframe.automatic"),
+                    Glyph::Fit,
+                    "",
+                    adjusted && !locked,
+                ));
+            }
             rows.push(rule());
         }
         // One slot, two verbs: the sound is either on its picture or off it.

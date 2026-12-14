@@ -200,6 +200,16 @@ impl Studio {
                 self.transition_selected = None;
                 self.frame_selected(action == "fill");
             }
+            // Every item of the reframed picture's shot back to where the
+            // automatic framing put it, as one step (Clips Kitty).
+            "kitty-automatic" => {
+                self.flush_commit();
+                let command =
+                    reframe::automatic(self.doc(), id, &|clip: &Item| self.lane_locked(clip.lane));
+                if let Some(command) = command {
+                    self.apply(command);
+                }
+            }
             // The menu opens the clip's Enhance in the inspector, where its
             // switch starts it and later turns it off and on again.
             "enhance" => {

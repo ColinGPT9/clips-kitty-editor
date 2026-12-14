@@ -401,7 +401,7 @@ pub(crate) fn host_message(method: &str, params: &Value) -> Value {
 }
 
 /// A file as the bin holds one.
-fn probe_file(path: &str) -> Result<concat_doc::model::Media, String> {
+pub(crate) fn probe_file(path: &str) -> Result<concat_doc::model::Media, String> {
     Ok(concat_host::media::probe(path)?.to_new_media())
 }
 
@@ -610,6 +610,118 @@ fn step_back(studio: &mut Studio, path: &str, rev: u64) -> Result<Value, Refusal
         "can_redo": session.can_redo(),
         "ui_micros": 0,
     }))
+}
+
+// ── Clips Kitty (PATCHES.md, section 17): the same path for AI apps ──
+//
+// The editor's server for AI apps (kitty_outside.rs) hands the project on
+// screen's calls here, so an AI app's edit lands exactly as Clips Kitty's
+// own do: refused while an export runs, a sheet is up or something is
+// being dragged, after what is typed lands, as ONE step of the window's
+// undo history, published at once. The window's own save writes it.
+
+/// Runs `body` on the event loop as an edit of the project at `path`:
+/// the guards, the words in a field landed, `body`, then a publish.
+fn write_on_window(
+    path: String,
+    body: impl FnOnce(&mut Studio, &str) -> Result<Value, Refusal> + Send + 'static,
+) -> Result<Value, Refusal> {
+    on_window(move || {
+        let mut checked = Err(closing());
+        Shell::with(|shell, _| {
+            checked = guard(window_of(&shell.studio.borrow(), &path), &path, true);
+        });
+        checked?;
+        crate::embed::commit_typing();
+        let mut outcome = Err(closing());
+        Shell::with(|shell, app| {
+            let done = {
+                let mut studio = shell.studio.borrow_mut();
+                guard(window_of(&studio, &path), &path, true)
+                    .and_then(|()| body(&mut studio, &path))
+            };
+            if done.is_ok() {
+                shell.studio.borrow().publish(&app, &shell.models);
+            }
+            outcome = done;
+        });
+        outcome
+    })
+}
+
+/// An AI app's edit of the project on screen: one step, then the note
+/// that says an AI app made it. The answer is [`land`]'s.
+pub(crate) fn outside_apply(path: &str, command: Asked) -> Result<Value, Refusal> {
+    write_on_window(path.to_owned(), move |studio, path| {
+        let answer = land(studio, path, None, None, command)?;
+        crate::kitty_outside::noticed(studio);
+        Ok(answer)
+    })
+}
+
+/// An AI app's undo (`redo` false) or redo of the project on screen: the
+/// window's own, one step, with the same guards; nothing to take back is
+/// no error, as the API's own undo answers.
+pub(crate) fn outside_step(path: &str, redo: bool) -> Result<Value, Refusal> {
+    write_on_window(path.to_owned(), move |studio, path| {
+        let session = studio.session.as_ref().ok_or_else(|| not_shown(path))?;
+        let could = if redo {
+            session.can_redo()
+        } else {
+            session.can_undo()
+        };
+        if could {
+            if redo {
+                studio.redo();
+            } else {
+                studio.undo();
+            }
+            crate::kitty_outside::noticed(studio);
+        }
+        Ok(json!({ "stepped": could }))
+    })
+}
+
+/// The window's own save of the project on screen, for an AI app's
+/// `project.save`.
+pub(crate) fn outside_save(path: &str) -> Result<(), Refusal> {
+    let path = path.to_owned();
+    on_window(move || {
+        let mut outcome = Err(closing());
+        Shell::with(|shell, app| {
+            let saved = {
+                let mut studio = shell.studio.borrow_mut();
+                guard(window_of(&studio, &path), &path, false).map(|()| studio.save(false))
+            };
+            if saved.is_ok() {
+                shell.studio.borrow().publish_status(&app);
+            }
+            outcome = saved;
+        });
+        outcome
+    })
+}
+
+/// A snapshot of the project on screen (its timelines shared, not
+/// copied) with whether it can undo and redo: what an AI app's reads are
+/// answered from. Allowed through an export, a sheet and a drag.
+pub(crate) fn outside_snapshot(path: &str) -> Result<(concat_host::Session, bool, bool), Refusal> {
+    let path = path.to_owned();
+    on_window(move || {
+        let mut taken = Err(closing());
+        Shell::with(|shell, _| {
+            let studio = shell.studio.borrow();
+            taken = guard(window_of(&studio, &path), &path, false).and_then(|()| {
+                let session = studio.session.as_ref().ok_or_else(|| not_shown(&path))?;
+                Ok((
+                    session.kitty_snapshot(),
+                    session.can_undo(),
+                    session.can_redo(),
+                ))
+            });
+        });
+        taken
+    })
 }
 
 /// What a read takes on the event loop.

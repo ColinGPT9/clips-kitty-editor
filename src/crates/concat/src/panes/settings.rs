@@ -1042,6 +1042,9 @@ impl SettingsPane {
                     );
                     crate::embed::announce(server.json_addr());
                     studio.host.server = Some(server);
+                    // Clips Kitty (PATCHES.md, section 17): a listing left
+                    // by an editor that ended with AI apps let in goes.
+                    crate::kitty_outside::clear_stale_soon();
                 }
                 Err(error) => {
                     log::error!("embed: the host's API could not start: {error}");

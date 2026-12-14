@@ -810,8 +810,8 @@ fn state(
         // "animations" the Animations page and host.animations (kitty_anim.rs,
         // section 19); "save" the sheet's Save words (`--export-save` and
         // host.open_project's `save`, section 20).
-        "features": ["languages", "live", "animations", "save"],
-        "outside": json!({ "on": false, "reason": "off" }),
+        "features": ["languages", "live", "outside", "animations", "save"],
+        "outside": crate::kitty_outside::state(),
         "asks": asks,
         "version": env!("CARGO_PKG_VERSION"),
         "pid": std::process::id(),
@@ -1628,6 +1628,9 @@ mod imp {
                 Ok(json!({}))
             }
             "host.close" => {
+                // Clips Kitty (PATCHES.md, section 17): AI apps lose the
+                // editor, and its listing goes, before the window does.
+                crate::kitty_outside::turn_off();
                 close("as the host asked");
                 Ok(json!({}))
             }
@@ -1650,10 +1653,9 @@ mod imp {
             "host.live_read" | "host.live_apply" | "host.live_undo" => {
                 Ok(crate::kitty_live::host_message(method, params))
             }
-            // Clips Kitty K6 (PATCHES.md section 17): AI apps on this PC
-            // are not ported to this Concat yet; "outside" is not among
-            // `host.state`'s features, and the switch answers so.
-            "host.set_outside" => Err("AI apps on this PC are not part of this build".to_owned()),
+            // Clips Kitty (PATCHES.md section 17): AI apps on this PC edit
+            // the project on screen through Concat's own MCP server.
+            "host.set_outside" => crate::kitty_outside::host_message(params),
             // Off unless the process started with the test switch: then it
             // falls through to the answer any unknown method gets, word
             // for word.
@@ -2256,7 +2258,7 @@ mod tests {
         assert_eq!(empty["hostApi"], 3);
         assert_eq!(
             empty["features"],
-            serde_json::json!(["languages", "live", "animations", "save"])
+            serde_json::json!(["languages", "live", "outside", "animations", "save"])
         );
         assert_eq!(empty["outside"]["on"], false, "AI apps are off until asked");
         assert_eq!(empty["outside"]["reason"], "off");

@@ -274,6 +274,24 @@ impl Session {
         self.history.current().clone()
     }
 
+    /// Clips Kitty (PATCHES.md, section 17): a session over this one's
+    /// document as it stands, its timelines shared and not copied, with no
+    /// undo history of its own: what the editor's server for AI apps reads
+    /// the project on screen through, so its answers are the API's own.
+    /// Nothing saves it.
+    pub fn kitty_snapshot(&self) -> Session {
+        Session {
+            path: self.path.clone(),
+            settings: self.settings.clone(),
+            history: History::new(self.document(), Budget::default()),
+            notes: Vec::new(),
+            imported: None,
+            upgraded: Vec::new(),
+            selection: self.selection.clone(),
+            gesture: 0,
+        }
+    }
+
     /// Whether there is something to undo.
     pub fn can_undo(&self) -> bool {
         self.history.can_undo()
@@ -717,6 +735,25 @@ mod tests {
         let redone = session.redo().expect("redoes");
         assert!(redone.can_undo && !redone.can_redo);
         assert!(session.undo().is_some() && session.undo().is_none());
+    }
+
+    #[test]
+    fn a_kitty_snapshot_reads_the_document_as_it_stands() {
+        let scratch = tempfile::tempdir().expect("scratch");
+        let mut session = Session::open_info(&made(scratch.path())).expect("opens");
+        session
+            .apply(&Command::AddTrack { bottom: false })
+            .expect("adds");
+        let snapshot = session.kitty_snapshot();
+        assert!(snapshot.document().same_content(&session.document()));
+        assert_eq!(snapshot.path(), session.path());
+        assert_eq!(snapshot.name(), session.name());
+        assert!(!snapshot.can_undo(), "no history of its own");
+        session.undo().expect("undoes");
+        assert!(
+            !snapshot.document().same_content(&session.document()),
+            "later edits never change it"
+        );
     }
 
     #[test]
