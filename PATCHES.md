@@ -912,9 +912,11 @@ locale files stay word for word, section 12).
 `DialogSection`'s title (`ui/primitives/modal.slint`) elides (min 24px)
 and a title dropdown (`choices`) may shrink below its natural width, so a
 page in a narrow Library panel (the Captions tab's Auto captions page:
-"Transcribe Custom Voice Audio" and its switch) is never wider than the
-panel. Before, the title's full width was the page's minimum, and the
-page was cut off on the right with no sideways scroll.
+the voice switch's title) is never wider than the panel. Before, the
+title's full width was the page's minimum, and the page was cut off on
+the right with no sideways scroll. The English title itself
+(`captions.transcribeClipVoice`, en.json) is plain words: "Captions from
+a voice clip" (upstream: "Transcribe Custom Voice Audio").
 
 ## 15. Animation layers: the display-gamma "over"
 
