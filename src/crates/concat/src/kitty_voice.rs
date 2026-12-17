@@ -783,9 +783,21 @@ impl Voice {
         if self.page.engine.as_deref() == Some(engine.as_str()) {
             return;
         }
+        // Its voices are asked afresh: a voice app closed or opened since
+        // its list came shows as it is now, never its old voices
+        // (bb:voice-1: a closed Voicebox still listed them).
+        let about = (engine.clone(), self.page.language.clone().unwrap_or_default());
+        self.page.voices.remove(&about);
         self.page.engine = Some(engine);
         self.page.voice = None;
         self.page.speed = self.page.speed_held();
+        // What the last make said, or why it failed, was about the engine
+        // picked before.
+        self.page.done = None;
+        self.page.note = None;
+        if !self.page.busy() {
+            self.page.error = None;
+        }
         self.settle_voice();
         self.ask_voices(project, now);
     }
@@ -804,6 +816,8 @@ impl Voice {
         }
         self.page.language = Some(code);
         self.page.voice = None;
+        self.page.done = None;
+        self.page.note = None;
         self.settle_voice();
         self.ask_voices(project, now);
     }
@@ -968,6 +982,18 @@ impl Voice {
             _ => false,
         };
         if same {
+            // The same line, changed on the timeline (redone, or that undone
+            // or done again): the form follows it, so Redo this line never
+            // speaks words the timeline no longer has (bb:voice-1). What the
+            // last redo said stays.
+            if let (Some(held), Some(seen)) = (&self.page.line, &ctx.line) && held != seen {
+                if held.text != seen.text {
+                    self.page.redo_text = seen.text.clone();
+                    self.page.seed += 1;
+                }
+                self.page.line = ctx.line.clone();
+                return true;
+            }
             return false;
         }
         self.page.line = ctx.line.clone();
@@ -1057,6 +1083,15 @@ impl Voice {
         match message {
             Message::Offer { available } => {
                 if available == self.page.offered {
+                    // Said again (the app's Editor page shown again, its
+                    // voice settings changed): the options are asked
+                    // afresh, so a key added or a voice app closed since
+                    // shows as it is now, not a stale line (bb:voice-1).
+                    if available && !self.page.busy() && !self.waiting_for("voice.options") {
+                        self.page.error = None;
+                        self.ask_options(project, now);
+                        return true;
+                    }
                     return false;
                 }
                 self.page.offered = available;

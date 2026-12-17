@@ -769,3 +769,127 @@ fn the_progress_and_done_words_are_kitty_lines() {
         assert_ne!(crate::i18n::t(key), key, "{key} has English");
     }
 }
+
+// ---- bb:voice-1: the form never shows a stale line -------------------------
+
+#[test]
+fn the_offer_said_again_asks_afresh_and_clears_a_stale_key_line() {
+    let now = Instant::now();
+    let mut voice = ready(now);
+    voice.pick_engine(2, Some(PROJECT), now);
+    let (re, _, _) = last_ask(&voice);
+    send(
+        &mut voice,
+        json!({ "kind": "failed", "re": re, "text": "Add your ElevenLabs key in Settings > Voice first.",
+                "code": "no_key" }),
+        now,
+    );
+    assert!(voice.page.error.is_some());
+    // The key was added in Settings; the app's Editor page is shown again.
+    let before = voice.asks().count();
+    assert!(send(
+        &mut voice,
+        json!({ "kind": "offer", "available": true }),
+        now
+    ));
+    assert!(voice.page.error.is_none(), "the old line goes");
+    assert_eq!(voice.asks().count(), before + 1);
+    let (re, kind, _) = last_ask(&voice);
+    assert_eq!(kind, "voice.options");
+    // Said again while that ask waits: nothing more is asked.
+    send(
+        &mut voice,
+        json!({ "kind": "offer", "available": true }),
+        now,
+    );
+    assert_eq!(voice.asks().count(), before + 1);
+    send(
+        &mut voice,
+        json!({ "kind": "options", "re": re, "engines": engines(), "engine": "kokoro",
+                "languages": [{ "code": "en" }], "language": "en" }),
+        now,
+    );
+    assert_eq!(voice.page.engine.as_deref(), Some("elevenlabs"), "kept");
+    assert_eq!(
+        last_ask(&voice).2,
+        json!({ "engine": "elevenlabs", "language": "en" }),
+        "its voices asked again"
+    );
+}
+
+#[test]
+fn picking_an_engine_asks_its_voices_afresh_and_drops_the_last_makes_lines() {
+    let now = Instant::now();
+    let mut voice = ready(now);
+    voice.edit("Hello there.");
+    voice.make(&ctx(), Some(PROJECT), now);
+    let (re, _, _) = last_ask(&voice);
+    send(
+        &mut voice,
+        json!({ "kind": "done", "re": re, "action": "make", "lines": 1, "start": 4.25,
+                "note": "This sent 12 characters to ElevenLabs, on your own account." }),
+        now,
+    );
+    assert!(voice.page.done.is_some() && voice.page.note.is_some());
+    // Voicebox's list came while it was open.
+    voice.pick_engine(1, Some(PROJECT), now);
+    assert!(voice.page.done.is_none() && voice.page.note.is_none());
+    let (re, _, _) = last_ask(&voice);
+    send(
+        &mut voice,
+        json!({ "kind": "voices", "re": re, "engine": "voicebox", "language": "en",
+                "voices": [{ "id": "voicebox:v1", "label": "Heart" }], "default": "voicebox:v1" }),
+        now,
+    );
+    assert_eq!(voice.page.voice.as_deref(), Some("voicebox:v1"));
+    // Voicebox closed since; picked again: its list is asked again, the old one not shown.
+    voice.pick_engine(0, Some(PROJECT), now);
+    let before = voice.asks().count();
+    voice.pick_engine(1, Some(PROJECT), now);
+    assert_eq!(voice.asks().count(), before + 1);
+    assert_eq!(
+        last_ask(&voice).2,
+        json!({ "engine": "voicebox", "language": "en" })
+    );
+    assert!(voice.page.voice_list().is_none(), "no old voices meanwhile");
+    assert_eq!(voice.page.voice, None);
+}
+
+#[test]
+fn a_selected_line_changed_on_the_timeline_shows_its_new_words() {
+    let now = Instant::now();
+    let mut voice = ready(now);
+    let selected = Ctx {
+        line: Some(a_line()),
+        ..ctx()
+    };
+    voice.selection(&selected, Some(PROJECT), now);
+    voice.redo(Some(PROJECT), now);
+    let (re, _, _) = last_ask(&voice);
+    send(
+        &mut voice,
+        json!({ "kind": "done", "re": re, "action": "redo" }),
+        now,
+    );
+    // The redo is on the timeline: the same piece, new words and take.
+    let redone = Ctx {
+        line: Some(Line {
+            text: "New words.".to_owned(),
+            take: "take-2".to_owned(),
+            ..a_line()
+        }),
+        ..ctx()
+    };
+    let seed = voice.page.seed;
+    assert!(voice.selection(&redone, Some(PROJECT), now));
+    assert_eq!(voice.page.text(), "New words.");
+    assert!(voice.page.seed > seed);
+    assert!(voice.page.done.is_some(), "Line redone. stays");
+    // Undone: the old words come back to the box.
+    assert!(voice.selection(&selected, Some(PROJECT), now));
+    assert_eq!(voice.page.text(), "The second line.");
+    // Typing in the box is kept while the timeline does not change.
+    voice.edit("Still typing");
+    assert!(!voice.selection(&selected, Some(PROJECT), now));
+    assert_eq!(voice.page.text(), "Still typing");
+}

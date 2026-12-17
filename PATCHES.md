@@ -1540,7 +1540,16 @@ nothing is installed.
   stands for the sound piece with the same line id) turns the form to that
   line: its words in the box, its voice and speed picked. The form reads the
   line from the item itself; it does not ask the app for it. Letting go of
-  the selection brings the script back as it was.
+  the selection brings the script back as it was. The same line changed on
+  the timeline (a redo, or that undone or done again) puts its new words in
+  the box, keeping what the last redo said.
+- **Never a stale line** (fix round bb:voice-1). Picking an engine asks its
+  voices afresh (a voice app closed since its list came shows its reason,
+  not its old voices) and clears what the last make said and its error. An
+  `offer {available: true}` said again while offered (the app's Editor page
+  shown again, after Settings) asks the options afresh and clears the error
+  line, so a key added in Settings no longer leaves "Add your ElevenLabs
+  key" showing.
 - **The state** is in Rust (`src/kitty_voice.rs`), a reducer with the clock
   and the timeline (`Ctx`: the playhead, whether the pane is open, the one
   voice-over line selected) passed in, kept for the life of the process.
