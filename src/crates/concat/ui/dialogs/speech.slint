@@ -12,6 +12,8 @@ import { AvatarData } from "../primitives/avatar.slint";
 import { Rail } from "../inspector/controls.slint";
 import { Wave } from "../primitives/wave.slint";
 import { Fmt } from "../util.slint";
+// Clips Kitty: the form while the app offers its voices (PATCHES.md, section 22).
+import { KittyVoice, KittyVoiceForm } from "kitty-voice.slint";
 
 // Text to speech: what the tray's Speak tool and File › Text to speech open.
 //
@@ -739,5 +741,7 @@ export component SpeechDialog inherits Modal {
     dismissable: !Speech.data.running;
     closed => { Speech.closed(); }
 
-    SpeechForm { }
+    // Clips Kitty: the app's voices while it offers them, else upstream's.
+    if KittyVoice.offered: KittyVoiceForm { }
+    if !KittyVoice.offered: SpeechForm { }
 }

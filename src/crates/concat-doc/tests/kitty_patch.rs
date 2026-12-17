@@ -9,7 +9,7 @@ mod fixture;
 use concat_doc::Origin;
 use concat_doc::commands::{Command, run};
 use concat_doc::kitty;
-use concat_doc::model::{Content, Heard, Item, Title};
+use concat_doc::model::{Content, Heard, Item, ItemId, TimedWord, Title};
 use fixture::{at, cut, fixture, len, place};
 use serde_json::{Value, json};
 
@@ -196,4 +196,80 @@ fn an_effect_named_by_clips_kittys_own_writer_is_put_and_the_count_goes_past_it(
         .map(|(_, i)| i.effects.len())
         .sum();
     assert_eq!(effects, 2);
+}
+
+/// A voice-over line (PATCHES.md section 22) goes in as one patch: its sound
+/// piece and its caption, both new, the caption heard in the new piece by
+/// its `new:` name, its timed words kept, and Clips Kitty's `kittyVoice` on
+/// both.
+#[test]
+fn a_voice_over_line_goes_in_as_one_patch_with_its_words_heard_in_its_piece() {
+    let f = fixture();
+    // The two records, in the file's own form, from a draft of them.
+    let mut drawn = f.doc.clone();
+    let piece = place(&mut drawn, cut(f.low, 0.0, 4.0, f.video));
+    let mut caption = Item::new(
+        f.high,
+        at(1.0),
+        len(1.0),
+        Content::Title(Title {
+            content: "hello there".into(),
+            words: vec![
+                TimedWord {
+                    start: 0.0,
+                    end: 0.4,
+                    from: 0,
+                    to: 5,
+                    keyword: false,
+                },
+                TimedWord {
+                    start: 0.5,
+                    end: 0.9,
+                    from: 6,
+                    to: 11,
+                    keyword: false,
+                },
+            ],
+            ..Title::default()
+        }),
+    );
+    caption.heard = Some(Heard {
+        clip: piece,
+        from: at(1.0),
+        to: at(2.0),
+    });
+    let caption = place(&mut drawn, caption);
+    let file: Value = serde_json::from_str(&concat_doc::file::write(&drawn)).expect("json");
+    let voice =
+        json!({"take": "t1", "line": "l1", "text": "hello there", "voice": "kokoro:af_heart"});
+    let mut sound = file["items"][piece.to_string()].clone();
+    sound["kittyVoice"] = voice.clone();
+    let mut words = file["items"][caption.to_string()].clone();
+    words["kittyVoice"] = voice.clone();
+    words["heard"]["clip"] = json!("new:1");
+    let p = json!({"op": "kittyPatch", "items": {"put": {"new:1": sound, "new:2": words}}});
+    let out = run(&f.doc, &patch(p), Origin(0)).expect("made");
+    assert_eq!(out.applied.minted.len(), 2, "the piece, then its caption");
+    let sound_id: ItemId = out.applied.minted[0].typed().expect("an item id");
+    let words_id: ItemId = out.applied.minted[1].typed().expect("an item id");
+    let doc = out.commit.expect("a change").into_document();
+    let model = doc.tables();
+    let made = model.items.get(words_id).expect("the caption");
+    assert_eq!(
+        made.heard.map(|heard| heard.clip),
+        Some(sound_id),
+        "heard in the new piece"
+    );
+    let Content::Title(title) = &made.content else {
+        panic!("a title");
+    };
+    assert_eq!(title.words.len(), 2, "the timed words are kept");
+    assert_eq!((title.words[1].from, title.words[1].to), (6, 11));
+    assert!((title.words[1].start - 0.5).abs() < 1e-9);
+    assert_eq!(
+        kitty::get(&made.residual, "kittyVoice"),
+        Some(voice.clone())
+    );
+    let sound = model.items.get(sound_id).expect("the piece");
+    assert_eq!(kitty::get(&sound.residual, "kittyVoice"), Some(voice));
 }

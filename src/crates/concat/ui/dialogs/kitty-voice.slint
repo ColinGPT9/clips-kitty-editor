@@ -1,0 +1,434 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Clips Kitty contributors
+
+import { ResizeBox } from "../primitives/resize-box.slint";
+import { I18n } from "../i18n.slint";
+import { Theme } from "../theme/theme.slint";
+import { Glyph, Icon } from "../icons.slint";
+import { DialogRow, DialogSection, Progress } from "../primitives/modal.slint";
+import { Select } from "../primitives/select.slint";
+import { Tip } from "../primitives/tooltip.slint";
+import { Rail } from "../inspector/controls.slint";
+import { Fmt } from "../util.slint";
+import { KittySwitch } from "kitty-languages.slint";
+
+// Voice-over with Clips Kitty's voices (Clips Kitty): what the Text to
+// speech pane shows while the Clips Kitty app offers its voices. Upstream's
+// form (SpeechForm) shows otherwise, unchanged.
+//
+// The form only asks: the app speaks the lines and puts them on the
+// timeline (src/kitty_voice.rs; PATCHES.md, section 22). Everything it
+// shows comes from Rust in one `KittyVoiceData`, and every press goes back
+// through a callback; nothing here keeps a choice of its own but the words
+// being typed.
+
+export struct KittyVoiceData {
+    /// The app's options came.
+    loaded: bool,
+    /// A make or a redo is under way.
+    busy: bool,
+    /// A voice-over line is selected: the form redoes it.
+    redo: bool,
+    /// The words: the line's, or the script.
+    text: string,
+    /// Rises when `text` is to replace the words being typed.
+    seed: int,
+    /// Rows in the engine, language and voice lists; -1 for none.
+    engine: int,
+    language: int,
+    voice: int,
+    /// Why the picked engine can't speak now, in the app's words.
+    engine-note: string,
+    /// "ElevenLabs is a paid service…", for a paid engine.
+    paid-note: string,
+    /// "Finding voices…", or why there are none.
+    voices-note: string,
+    /// The engine speaks at a speed of the form's choosing.
+    pace: bool,
+    speed: float,
+    speed-min: float,
+    speed-max: float,
+    /// "ElevenLabs speaks between 0.7x and 1.2x.", for a narrower range.
+    speed-note: string,
+    captions: bool,
+    /// The main button can be pressed; what it does; why it can't.
+    can-act: bool,
+    act-tip: string,
+    blocked: string,
+    /// The app's stage, worded, and how far when it says.
+    stage: string,
+    fraction: float,
+    has-fraction: bool,
+    error: string,
+    retry: bool,
+    done: string,
+    note: string,
+}
+
+export global KittyVoice {
+    /// The app offers its voices for the open project: the pane shows
+    /// this form instead of upstream's.
+    in property <bool> offered;
+    in property <KittyVoiceData> data;
+    in property <[string]> engines;
+    /// Why each engine can't speak now; empty for one that can.
+    in property <[string]> engine-details;
+    in property <[string]> languages;
+    in property <[string]> voices;
+    in property <[string]> voice-details;
+    in property <[bool]> voice-disabled;
+
+    callback shown();
+    callback engine-changed(index: int);
+    callback language-changed(index: int);
+    callback voice-changed(index: int);
+    callback speed-changed(value: float);
+    callback captions-changed(on: bool);
+    callback text-edited(text: string);
+    callback make();
+    callback redo();
+    callback try-again();
+}
+
+// A press that the keyboard can make too, with a tooltip that always says
+// what it does (and, while it is off, why).
+component VoiceAction inherits Rectangle {
+    in property <string> label;
+    in property <Glyph> glyph;
+    in property <bool> primary;
+    in property <bool> enabled: true;
+    in property <string> tip;
+    in property <string> why;
+
+    callback clicked();
+
+    property <bool> ring;
+    property <bool> lit: touch.has-hover && root.enabled;
+    property <brush> ink: root.primary ? Theme.on-accent : Theme.fg;
+
+    min-height: root.primary ? 34px : 28px;
+    max-height: root.primary ? 34px : 28px;
+    min-width: words.preferred-width + 46px;
+    horizontal-stretch: root.primary ? 1 : 0;
+    border-radius: Theme.r;
+    opacity: root.enabled ? 1.0 : 0.45;
+    border-width: root.ring ? 2px : 1px;
+    border-color: root.ring ? (root.primary ? Theme.fg : Theme.accent)
+        : root.primary ? (root.lit ? Theme.accent-hover : Theme.accent)
+        : root.lit ? Theme.line-strong : Theme.line;
+    background: root.primary ? (root.lit ? Theme.accent-hover : Theme.accent)
+        : root.lit ? Theme.field-hover : Theme.field;
+    accessible-role: AccessibleRole.button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-description: root.enabled ? root.tip : root.why;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+
+    scope := FocusScope {
+        enabled: root.enabled;
+        focus-gained(reason) => { root.ring = reason == FocusReason.tab-navigation; }
+        focus-lost(reason) => { root.ring = false; }
+        key-pressed(event) => {
+            if (event.text == " " || event.text == "\n") {
+                root.clicked();
+                return EventResult.accept;
+            }
+            return EventResult.reject;
+        }
+    }
+
+    HorizontalLayout {
+        alignment: center;
+        spacing: 6px;
+
+        if root.glyph != Glyph.none: VerticalLayout {
+            alignment: center;
+            Icon { glyph: root.glyph; size: 14px; tint: root.ink; }
+        }
+
+        words := Text {
+            text: root.label;
+            color: root.ink;
+            font-size: root.primary ? Theme.fs-lg : Theme.fs;
+            font-weight: Theme.weight-title;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: root.enabled ? MouseCursor.pointer : MouseCursor.default;
+        clicked => { if (root.enabled) { root.clicked(); } }
+    }
+
+    Tip {
+        text: root.enabled || root.why == "" ? root.tip : root.why;
+        active: touch.has-hover;
+    }
+}
+
+// A line of the app's or the form's words: plain, or a warning.
+component VoiceLine inherits Text {
+    in property <bool> warn;
+    color: root.warn ? Theme.danger : Theme.fg-muted;
+    font-size: Theme.fs-prose;
+    wrap: word-wrap;
+    accessible-role: AccessibleRole.text;
+    accessible-label: self.text;
+}
+
+/// The form: the script (or the selected line's words), where the voice
+/// comes from, the language, the voice, the speed, the captions switch,
+/// and Make voice-over (or Redo this line), with the progress and what
+/// the last make did under it.
+export component KittyVoiceForm inherits VerticalLayout {
+    property <KittyVoiceData> data: KittyVoice.data;
+
+    // The words being typed, held apart from `data.text` as SpeechForm
+    // holds its draft: they are taken from the data when the form opens,
+    // when Rust replaces them (`seed`: a line picked or let go), and
+    // otherwise only while the box does not have the caret.
+    property <string> draft;
+    property <int> seen-seed;
+    property <bool> typing;
+    property <float> speed-v;
+    property <string> speed-label: "\{Fmt.round-to(root.speed-v, 2)}×";
+    changed data => {
+        if (root.data.seed != root.seen-seed) {
+            root.seen-seed = root.data.seed;
+            root.draft = root.data.text;
+        } else if (!root.typing) {
+            root.draft = root.data.text;
+        }
+        root.speed-v = root.data.speed;
+    }
+    init => {
+        root.draft = root.data.text;
+        root.seen-seed = root.data.seed;
+        root.speed-v = root.data.speed;
+        KittyVoice.shown();
+    }
+
+    DialogSection {
+        first: true;
+        title: root.data.redo ? I18n.t("kitty.voice.redoTitle") : I18n.t("kitty.voice.script");
+        hint: root.data.redo ? I18n.t("kitty.voice.redoHint") : I18n.t("kitty.voice.scriptHint");
+
+        script-box := ResizeBox {
+            content-height: script.preferred-height;
+            focused: script.has-focus;
+            focus-field => { script.focus(); }
+
+            script := TextInput {
+                x: 0;
+                y: script-box.pad-y;
+                width: parent.width;
+                height: Math.max(self.preferred-height, script-box.view-height);
+                cursor-position-changed(at) => { script-box.reveal(at.y, self.font-size * 1.4); }
+                text <=> root.draft;
+                enabled: !root.data.busy;
+                color: Theme.fg;
+                font-size: Theme.fs-lg;
+                single-line: false;
+                wrap: word-wrap;
+                selection-background-color: Theme.accent;
+                selection-foreground-color: Theme.on-accent;
+                accessible-label: root.data.redo ? I18n.t("kitty.voice.redoTitle") : I18n.t("kitty.voice.script");
+                changed has-focus => { root.typing = self.has-focus; }
+                edited => { KittyVoice.text-edited(self.text); }
+                // Home and End are unbound in Slint on macOS and would walk
+                // up to the window's playhead shortcuts.
+                key-pressed(event) => {
+                    if (event.text == Key.Home) {
+                        self.set-selection-offsets(0, 0);
+                        return accept;
+                    }
+                    if (event.text == Key.End) {
+                        self.set-selection-offsets(1000000000, 1000000000);
+                        return accept;
+                    }
+                    return reject;
+                }
+            }
+
+            if root.draft == "" && !script.has-focus: Text {
+                x: 0;
+                y: script-box.pad-y;
+                text: I18n.t("kitty.voice.placeholder");
+                color: Theme.fg-dim;
+                font-size: Theme.fs-lg;
+            }
+        }
+    }
+
+    DialogSection {
+        title: I18n.t("kitty.voice.title");
+
+        if !root.data.loaded && root.data.error == "": VoiceLine {
+            text: I18n.t("kitty.voice.asking");
+        }
+
+        if root.data.loaded: DialogRow {
+            label: I18n.t("kitty.voice.voiceFrom");
+            Select {
+                options: KittyVoice.engines;
+                details: KittyVoice.engine-details;
+                current: root.data.engine;
+                placeholder: I18n.t("kitty.voice.none");
+                tip: I18n.t("kitty.voice.voiceFromTip");
+                enabled: !root.data.busy && KittyVoice.engines.length > 0;
+                changed(index) => { KittyVoice.engine-changed(index); }
+            }
+        }
+
+        if root.data.engine-note != "": VoiceLine {
+            warn: true;
+            text: root.data.engine-note;
+        }
+
+        if root.data.paid-note != "": VoiceLine {
+            text: root.data.paid-note;
+        }
+
+        if root.data.loaded && KittyVoice.languages.length > 1: DialogRow {
+            label: I18n.t("kitty.voice.language");
+            Select {
+                options: KittyVoice.languages;
+                current: root.data.language;
+                placeholder: I18n.t("kitty.voice.none");
+                enabled: !root.data.busy;
+                changed(index) => { KittyVoice.language-changed(index); }
+            }
+        }
+
+        if root.data.loaded: DialogRow {
+            label: I18n.t("kitty.voice.voice");
+            Select {
+                options: KittyVoice.voices;
+                details: KittyVoice.voice-details;
+                disabled: KittyVoice.voice-disabled;
+                current: root.data.voice;
+                placeholder: I18n.t("kitty.voice.none");
+                enabled: !root.data.busy && KittyVoice.voices.length > 0;
+                changed(index) => { KittyVoice.voice-changed(index); }
+            }
+        }
+
+        if root.data.voices-note != "": VoiceLine {
+            text: root.data.voices-note;
+        }
+
+        if root.data.loaded && root.data.pace: DialogRow {
+            label: I18n.t("kitty.voice.speed");
+            Rail {
+                value <=> root.speed-v;
+                minimum: root.data.speed-min;
+                maximum: root.data.speed-max;
+                step: 0.05;
+                default-value: 1;
+                enabled: !root.data.busy;
+                changed(v) => { KittyVoice.speed-changed(v); }
+            }
+            Text {
+                width: 52px;
+                text: root.speed-label;
+                color: Theme.fg-muted;
+                font-family: Theme.font-technical;
+                font-size: Theme.fs-sm;
+                vertical-alignment: center;
+                horizontal-alignment: right;
+            }
+        }
+
+        if root.data.loaded && root.data.pace && root.data.speed-note != "": VoiceLine {
+            text: root.data.speed-note;
+        }
+
+        if root.data.loaded && !root.data.redo: KittySwitch {
+            label: I18n.t("kitty.voice.captions");
+            tip: I18n.t("kitty.voice.captionsTip");
+            checked: root.data.captions;
+            enabled: !root.data.busy;
+            toggled(on) => { KittyVoice.captions-changed(on); }
+        }
+    }
+
+    Rectangle {
+        height: 1px;
+        background: Theme.line;
+    }
+
+    VerticalLayout {
+        padding: 14px;
+        spacing: 10px;
+
+        if root.data.error != "": Rectangle {
+            border-radius: Theme.r;
+            background: Theme.danger-soft;
+
+            HorizontalLayout {
+                padding: 10px;
+                spacing: 8px;
+
+                VerticalLayout {
+                    alignment: start;
+                    Icon { glyph: Glyph.close; size: 13px; tint: Theme.danger; }
+                }
+
+                VoiceLine {
+                    horizontal-stretch: 1;
+                    warn: true;
+                    text: root.data.error;
+                }
+
+                if root.data.retry: VerticalLayout {
+                    alignment: start;
+                    VoiceAction {
+                        label: I18n.t("kitty.voice.tryAgain");
+                        tip: I18n.t("kitty.voice.tryAgainTip");
+                        clicked => { KittyVoice.try-again(); }
+                    }
+                }
+            }
+        }
+
+        if root.data.busy: VerticalLayout {
+            spacing: 8px;
+
+            VoiceLine {
+                text: root.data.stage;
+            }
+
+            Progress {
+                value: root.data.has-fraction ? root.data.fraction : 0;
+                ceiling: root.data.has-fraction ? root.data.fraction : 0.9;
+                step: root.data.has-fraction ? 0s : 60s;
+                live: true;
+            }
+        }
+
+        if !root.data.busy && root.data.done != "": VoiceLine {
+            text: root.data.done;
+        }
+
+        if !root.data.busy && root.data.note != "": VoiceLine {
+            text: root.data.note;
+        }
+
+        VoiceAction {
+            primary: true;
+            glyph: root.data.redo ? Glyph.redo : Glyph.volume;
+            label: root.data.redo ? I18n.t("kitty.voice.redo") : I18n.t("kitty.voice.make");
+            enabled: root.data.can-act;
+            tip: root.data.act-tip;
+            why: root.data.blocked;
+            clicked => {
+                if (root.data.redo) {
+                    KittyVoice.redo();
+                } else {
+                    KittyVoice.make();
+                }
+            }
+        }
+    }
+}

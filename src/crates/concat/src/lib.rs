@@ -57,6 +57,11 @@ mod kitty_live;
 // Clips Kitty: AI apps on this PC edit the project on screen through
 // Concat's own MCP server (PATCHES.md, section 17).
 mod kitty_outside;
+// Clips Kitty: voice-over with the app's voices in the Text to speech pane
+// (PATCHES.md, section 22).
+mod kitty_voice;
+#[cfg(test)]
+mod kitty_voice_tests;
 // Clips Kitty: languages named in the interface's language, then their own
 // (PATCHES.md, section 13).
 mod language_names;
@@ -2707,6 +2712,9 @@ fn start(project: Option<std::path::PathBuf>, smoke: Smoke) -> Result<(), slint:
     // Clips Kitty: Animations by hand, a Library tab of its own; its state
     // is its own too (kitty_anim.rs).
     kitty_anim::wire(&app);
+    // Clips Kitty: the Text to speech pane with the app's voices; its state
+    // is its own (kitty_voice.rs).
+    kitty_voice::wire(&app);
     app.global::<Speech>().on_closed(on_window!(|state| {
         state.handle(Msg::Speech(SpeechMsg::Close));
     }));

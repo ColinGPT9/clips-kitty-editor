@@ -809,8 +809,10 @@ fn state(
         // host.set_outside and host.live_undo (kitty_outside.rs, section 17);
         // "animations" the Animations page and host.animations (kitty_anim.rs,
         // section 19); "save" the sheet's Save words (`--export-save` and
-        // host.open_project's `save`, section 20).
-        "features": ["languages", "live", "outside", "animations", "save"],
+        // host.open_project's `save`, section 20); "voice" the Text to speech
+        // pane with the app's voices and host.voice (kitty_voice.rs, section
+        // 22).
+        "features": ["languages", "live", "outside", "animations", "save", "voice"],
         "outside": crate::kitty_outside::state(),
         "asks": asks,
         "version": env!("CARGO_PKG_VERSION"),
@@ -828,6 +830,9 @@ fn state(
             "dirty": told.seen.dirty || saving,
             // Clips Kitty: the revision a live edit is made against.
             "rev": crate::kitty_live::revision(),
+            // Clips Kitty: the playhead in seconds while the app offers its
+            // voices, else null (kitty_voice.rs, section 22).
+            "playhead": crate::kitty_voice::playhead(),
         })),
         "export": {
             "running": told.seen.exporting,
@@ -913,6 +918,7 @@ fn open_project(params: &serde_json::Value) -> Result<serde_json::Value, String>
             // only when the host says so for this one.
             crate::kitty_langs::project_switched();
             crate::kitty_anim::project_switched();
+            crate::kitty_voice::project_switched();
             Ok(serde_json::json!({}))
         }
         Ok(Err(why)) => Err(why),
@@ -1649,6 +1655,8 @@ mod imp {
             "host.languages" => crate::kitty_langs::host_message(params),
             // Clips Kitty: the Animations page's answers (kitty_anim.rs).
             "host.animations" => crate::kitty_anim::host_message(params),
+            // Clips Kitty: the Text to speech pane's answers (kitty_voice.rs).
+            "host.voice" => crate::kitty_voice::host_message(params),
             // Clips Kitty: live edits on the project on screen (kitty_live.rs).
             "host.live_read" | "host.live_apply" | "host.live_undo" => {
                 Ok(crate::kitty_live::host_message(method, params))
@@ -1661,7 +1669,7 @@ mod imp {
             // for word.
             "host.input" if super::test_input::on() => super::test_input::call(params),
             other => Err(format!(
-                "{other} is not a host method: host.set_bounds, host.set_visible, host.focus, host.blur, host.close, host.info, host.state, host.open_project, host.languages, host.animations, host.live_read, host.live_apply, host.live_undo or host.set_outside"
+                "{other} is not a host method: host.set_bounds, host.set_visible, host.focus, host.blur, host.close, host.info, host.state, host.open_project, host.languages, host.animations, host.voice, host.live_read, host.live_apply, host.live_undo or host.set_outside"
             )),
         }
     }
@@ -2258,7 +2266,14 @@ mod tests {
         assert_eq!(empty["hostApi"], 3);
         assert_eq!(
             empty["features"],
-            serde_json::json!(["languages", "live", "outside", "animations", "save"])
+            serde_json::json!([
+                "languages",
+                "live",
+                "outside",
+                "animations",
+                "save",
+                "voice"
+            ])
         );
         assert_eq!(empty["outside"]["on"], false, "AI apps are off until asked");
         assert_eq!(empty["outside"]["reason"], "off");

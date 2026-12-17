@@ -12,6 +12,8 @@
 
 import { I18n } from "../i18n.slint";
 import { SpeechForm } from "../dialogs/speech.slint";
+// Clips Kitty: the form while the app offers its voices (PATCHES.md, section 22).
+import { KittyVoice, KittyVoiceForm } from "../dialogs/kitty-voice.slint";
 import { Pane, PaneHeader, PaneScroll } from "pane.slint";
 import { PaneKind, PaneSwitcher } from "pane-switcher.slint";
 
@@ -38,6 +40,8 @@ export component SpeechPane inherits Pane {
 
     PaneScroll {
         vertical-stretch: 1;
-        SpeechForm { }
+        // Clips Kitty: the app's voices while it offers them, else upstream's.
+        if KittyVoice.offered: KittyVoiceForm { }
+        if !KittyVoice.offered: SpeechForm { }
     }
 }

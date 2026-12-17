@@ -1486,6 +1486,156 @@ This build leaves both out:
 Speech to text (whisper, and Parakeet since v0.2.14), voice isolation
 (DeepFilterNet, carried in the program) and beats are not voices and stay.
 
+## 22. Voice-over with Clips Kitty's voices (the Text to speech pane)
+
+**New on v0.2.14** (branch `kitty/voiceover`, 2026-12-17).
+
+Section 21 left Concat's Text to speech pane with no voice to read with:
+it said "Download a voice model in Settings > Speech first." and Settings
+offered none. While the Clips Kitty app offers its voices for the open
+project, the pane now speaks with them instead: the app's built-in voice
+(Kokoro, Piper as its fallback), the person's own Voicebox or VoiceStudio,
+ElevenLabs on the person's own key, or their own voice app, whichever the
+app lists. The pane makes a voice-over: each line of the script is spoken
+as its own piece on a sound lane of its own, with captions timed to the
+words, and a selected line can be redone alone. The work stays in the app:
+the editor only asks, as on the Translate page (section 12) and the
+Animations tab (section 19). No voice model is carried or downloaded, and
+nothing is installed.
+
+- **Where.** The pane itself (the tray's Text to speech, File > Text to
+  speech, the Audio page's Voices shelf), both as the dock's pane
+  (`workspace/speech-pane.slint`) and as the sheet in a narrow window
+  (`SpeechDialog` in `dialogs/speech.slint`). Each shows
+  `KittyVoiceForm` while `KittyVoice.offered`, else upstream's `SpeechForm`,
+  unchanged. Without `--embed`, or with an app that sends no offer, the pane
+  is upstream's.
+- **Not a new family.** `concat-speech` is not touched: its `Family` enum
+  (Chatterbox, Kokoro, System) and Settings > Speech stay upstream's, so a
+  Concat port has nothing new to merge there. "Clips Kitty voices" is a mode
+  of the pane: the form that shows in place of upstream's while the offer
+  stands.
+- **The form** (`ui/dialogs/kitty-voice.slint`, `KittyVoiceForm`): the
+  script box (the hint "Each line becomes its own piece, so you can redo one
+  line later."), then under "Clips Kitty voices": Voice from (the app's
+  engines; one that can't speak now stays listed, with the app's reason under
+  it, and is never swapped for another), the paid-service line for a paid
+  engine ("ElevenLabs is a paid service. It uses your own account and
+  credits."), Language (when there is more than one), Voice (voices that are
+  not ready are greyed), "Finding voices…" or the app's reason there are
+  none, Speed (hidden for an engine that takes none; held to the engine's
+  range, with "ElevenLabs speaks between 0.7x and 1.2x." under it when that
+  range is narrower), and the Captions switch (on; its tooltip "Adds captions
+  timed to the spoken words, in your clip's caption style."). Under a rule:
+  the error line with Try again, the progress (the app's stage, a real bar
+  when the app gives a fraction), what the last make did, the app's note on
+  it, and the one main button: Make voice-over, or Redo this line while a
+  voice-over line is selected. The button's tooltip says what it does, and
+  while it is off, why ("Type at least one line first.", "Pick a voice
+  first.", "A voice-over is being made. Wait for it to finish."). Every
+  control takes the keyboard and has an accessible name.
+- **Redo this line.** While the pane is open, a 250 ms clock reads the
+  timeline's selection (as the Animations tab does): one item whose
+  `kittyVoice` names a line (its sound piece, or one of its captions, which
+  stands for the sound piece with the same line id) turns the form to that
+  line: its words in the box, its voice and speed picked. The form reads the
+  line from the item itself; it does not ask the app for it. Letting go of
+  the selection brings the script back as it was.
+- **The state** is in Rust (`src/kitty_voice.rs`), a reducer with the clock
+  and the timeline (`Ctx`: the playhead, whether the pane is open, the one
+  voice-over line selected) passed in, kept for the life of the process.
+  Nothing is written to disk. Another project (`host.open_project`) resets
+  it, keeping only the script being written and the Captions switch.
+- **The bridge.** The asks go in `host.state`'s `asks`, the same list and
+  numbering as Translate's (`kitty_langs::push_ask`):
+  - `voice.options {locale}` each time the form comes into view (a voice app
+    opened since, or a key added, then shows as ready), on Try again, and
+    when the offer comes (15 s);
+  - `voice.voices {engine, language}` once per engine and language (15 s;
+    asked again after new options);
+  - `voice.make {lines, engine, voice, language, speed, start, captions}`:
+    the script's lines (split on line breaks, trimmed, blank ones dropped; 60
+    lines at most, 5000 characters a line, else the form says so and asks
+    nothing), `start` the playhead in seconds;
+  - `voice.redo {item, line, take, text, engine, voice, language, speed}`:
+    `item` the sound piece's id, `line` and `take` from its `kittyVoice`,
+    `text` the box's words as one line.
+
+  Make and redo are answered `accepted` in 30 s (then no limit), then
+  `progress`, then `done` or `failed`.
+  - `host.voice {project, kind, ...}`: the host's answers, one a call,
+    answered `{}` (applied on the event loop's thread). Kinds: `offer
+    {available}`, `options {re, engines: [{id, name, ready, code, message,
+    paid, pace, speed: {min, max}}], engine, languages: [{code, name}],
+    language, speed: {min, max}}` (`engine` and `language` are the person's
+    usual ones; a pick the new list still has is kept), `voices {re, engine,
+    language, voices: [{id, label, detail, ready}], default, message, code}`,
+    `line {item, text}` (an older bridge's; it only fills an empty box),
+    `accepted {re}`, `progress {re?, stage: speaking | timing | placing,
+    line, lines, text, fraction}` (the stage is worded by the form, "Speaking
+    line 2 of 3"; any other stage shows `text`), `done {re, action: make |
+    redo, lines, start, text, note, overlap}` (`text` replaces the form's
+    "Added the voice-over at 4.25 s. Lines: 3." when given; `note` is shown
+    under it; `overlap` adds "Your clip's own captions show at the same time.
+    Turn one caption lane off on the timeline if both show."), `failed {re?,
+    text, code, retry}` (the app's sentence as it is: "Open Voicebox to use
+    it.", "ElevenLabs did not accept your key. Check it in Settings > Voice.";
+    `retry` offers Try again). Refused: a `project` that is not the open
+    project's folder (`not the open project`), an unknown kind, a wrong type,
+    a string over 2000 characters, more than 16 engines, 300 languages or 300
+    voices, a speed range that is not `0 < min <= max` (`bad message:
+    <field>`).
+  - An ask with no answer in its time shows "Clips Kitty did not answer. Try
+    again."; an answer that comes later is ignored. The offer going stops a
+    make that was waiting on it.
+  - The host puts the lines in through `host.live_apply` (section 16): a
+    voice-over, and a redo of one line, is one undo step.
+  - `host.state`'s `project` has `playhead`, the playhead in seconds as the
+    window last showed it (read by the same clock while the host offers its
+    voices; null otherwise), so a voice-over made from elsewhere (AI Chat)
+    can start at the playhead too.
+  - `host.state` says `"features": ["languages", "live", "outside",
+    "animations", "save", "voice"]`; `hostApi` stays 3.
+- **What the app writes** (for reference; the editor only reads
+  `kittyVoice.line`, `take`, `text`, `voice`, `language` and `speed`): each
+  line's sound piece and its caption titles carry `kittyVoice {take, line,
+  text, voice, language, speed}`; the captions are heard in their line's
+  piece (so Concat keeps them with it when it is moved, trimmed or cut) and
+  carry their timed words. `kittyPatch` keeps the key and resolves the
+  caption's `heard.clip` to a piece made in the same patch (test below).
+- **Words.** `kitty.voice.*` in `locales-kitty/<code>.json` (40 lines; en is
+  the inventory, the other 25 AI-made). The form has no literal words, and
+  no em dash.
+- **Tests.** `src/kitty_voice_tests.rs`: every message kind parsed and every
+  refusal; another project refused; nothing asked before the offer; the
+  options pick the host's engine, language and voice, and a new answer keeps
+  the picks it still lists; an engine that is not ready stays picked and
+  says why; a paid engine's line and its speed range; a voice list asked once
+  per engine and language; a voice that is not ready not picked; Make's
+  params (lines, playhead, captions), its refusals (empty, too many lines, a
+  long line), accepted, progress, done, failed and the host's own words; an
+  unanswered make and options, and a late answer; a selected line turning the
+  form to redo, its params, and letting go; a line of another engine; the
+  line read from `kittyVoice`; the offer going and a project switch; source
+  checks (the form's words are `kitty.voice.` lines, both the pane and the
+  sheet show the form only while offered, `concat-speech` has no host
+  family). `embed` tests: `features`. `concat-doc/tests/kitty_patch.rs`: a
+  voice-over line put as one patch, its caption heard in the new piece by its
+  `new:` name, its timed words and `kittyVoice` kept.
+
+Files: `src/kitty_voice.rs`, `src/kitty_voice_tests.rs`,
+`ui/dialogs/kitty-voice.slint` (all ours), and small hooks: `src/embed.rs`
+(`features`, `host.voice`, the reset on `open_project`, `project.playhead`),
+`src/lib.rs` (the modules, `kitty_voice::wire`), `ui/dialogs/speech.slint`
+(`SpeechDialog` picks the form), `ui/workspace/speech-pane.slint` (the pane
+picks the form), `ui/app.slint` (the global and the struct),
+`locales-kitty/*.json`, and the test in `concat-doc/tests/kitty_patch.rs`.
+
+Not in this round: recording or cloning a voice (upstream's own Voice-over
+recording, `panes/voiceover.rs`, is unchanged), Cancel while the app speaks
+(the app has none yet), and starting from a selected title's start (the
+voice-over starts at the playhead).
+
 ## The project model (v0.2.14)
 
 Concat v0.2.13 replaced the project file: every crate reads `concat-doc`'s
