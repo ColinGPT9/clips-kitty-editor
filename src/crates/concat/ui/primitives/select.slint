@@ -68,6 +68,13 @@ export component Select inherits Rectangle {
     /// reorders (Settings' languages, sorted by their names in the new
     /// language) would keep showing whatever now sits at the old row.
     in property <bool> held;
+    /// Clips Kitty: what a screen reader calls the control (its row's
+    /// label: "Voice from"). The control is a combo box to it, whose value
+    /// is the current option; empty leaves the value alone to say it.
+    in property <string> name;
+    /// Clips Kitty: the keyboard is on the control, for a caller that
+    /// scrolls it into view.
+    out property <bool> has-focus: fs.has-focus;
 
     callback changed(index: int);
 
@@ -134,6 +141,14 @@ export component Select inherits Rectangle {
     height: Theme.h;
     min-width: 60px;
     horizontal-stretch: 1;
+    // Clips Kitty: a combo box to a screen reader, named by its row and
+    // valued by the current option (it read as plain text before).
+    accessible-role: AccessibleRole.combobox;
+    accessible-label: root.name;
+    accessible-value: root.label;
+    accessible-description: root.tip;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { root.reveal(); }
     border-top-left-radius: root.radius-left;
     border-bottom-left-radius: root.radius-left;
     border-top-right-radius: root.radius-right;

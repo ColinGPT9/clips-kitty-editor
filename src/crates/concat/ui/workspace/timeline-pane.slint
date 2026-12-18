@@ -7,6 +7,8 @@ import { PaneKind, PaneSwitcher } from "pane-switcher.slint";
 import { I18n } from "../i18n.slint";
 import { Glyph } from "../icons.slint";
 import { Editor } from "../editor.slint";
+// Clips Kitty: the voice-over tool's name while the app offers its voices.
+import { KittyVoice } from "../dialogs/kitty-voice.slint";
 import { ContextMenu, MenuItemData, MenuMetrics, MenuRow } from "../primitives/context-menu.slint";
 import { HairlineSplitter } from "splitter.slint";
 import { ThinHScrollbar, ThinScrollbar } from "../primitives/scrollbar.slint";
@@ -393,7 +395,7 @@ export component TimelinePane inherits Rectangle {
             more-rule(16),
             more-row(16, "captions", I18n.t("tray.generateCaptions"), Glyph.text-mark, "",
                 true, true, Editor.captions-open),
-            more-row(17, "speak", I18n.t("tray.textToSpeech"), Glyph.volume, "",
+            more-row(17, "speak", KittyVoice.offered ? I18n.t("kitty.voice.tool") : I18n.t("tray.textToSpeech"), Glyph.volume, "",
                 true, true, Editor.speech-open),
             more-row(18, "voiceover", root.recording ? I18n.t("tray.stopRecording")
                 : I18n.t("tray.recordVoiceover"), root.recording ? Glyph.stop : Glyph.mic,

@@ -399,6 +399,9 @@ export component KittySwitch inherits Rectangle {
     in property <string> tip;
     in property <bool> checked;
     in property <bool> enabled: true;
+    /// The keyboard is on the switch, for a caller that scrolls it into
+    /// view (the voice-over form).
+    out property <bool> has-focus: scope.has-focus;
 
     callback toggled(on: bool);
 

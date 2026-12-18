@@ -14,7 +14,8 @@ use serde_json::{Value, json};
 
 use crate::kitty_voice::{
     ANSWER_WAIT, Action, Ctx, LONG_WAIT, Line, MAX_ENGINES, MAX_LINE, MAX_LINES, MAX_VOICES,
-    Making, Message, SPEEDS, Voice, line_from, lines_of, parse, receive,
+    Making, Message, RECHECK, SPEEDS, Voice, engine_detail, line_from, lines_of, parse, plain_name,
+    receive,
 };
 
 const PROJECT: &str = "D:\\Data\\editor\\projects\\p1";
@@ -313,8 +314,12 @@ fn an_engine_that_is_not_ready_stays_picked_and_says_why() {
     );
     let data = crate::kitty_voice::data(&voice.page);
     assert_eq!(data.engine_note.as_str(), "Open Voicebox to use it.");
-    assert_eq!(data.voices_note.as_str(), "Open Voicebox to use it.");
+    // Said once, as the warning with Try again (ux:voice), not again as
+    // a plain line under Voice.
+    assert_eq!(data.voices_note.as_str(), "");
+    assert!(data.engine_retry);
     assert!(!data.can_act, "no voice to speak with");
+    assert_eq!(data.blocked.as_str(), "Open Voicebox to use it.");
     voice.edit("Hello");
     voice.make(&ctx(), Some(PROJECT), now);
     assert_eq!(last_ask(&voice).1, "voice.voices", "nothing asked to make");
@@ -730,16 +735,22 @@ fn every_word_on_the_form_is_a_kitty_line() {
 
 #[test]
 fn the_pane_and_the_sheet_show_the_form_only_while_offered() {
+    // The pane: our form scrolls its own fields with the button pinned
+    // under them (ux:voice); upstream's form scrolls in the pane as before.
+    let pane = ui("workspace/speech-pane.slint");
+    assert!(
+        pane.contains(
+            "if KittyVoice.offered: KittyVoiceForm { scrolls: true; vertical-stretch: 1; }"
+        )
+    );
+    assert!(pane.contains(
+        "if !KittyVoice.offered: PaneScroll {\n        vertical-stretch: 1;\n        SpeechForm { }\n    }"
+    ));
+    let sheet = ui("dialogs/speech.slint");
+    assert!(sheet.contains("if KittyVoice.offered: KittyVoiceForm { }"));
+    assert!(sheet.contains("if !KittyVoice.offered: SpeechForm { }"));
     for file in ["workspace/speech-pane.slint", "dialogs/speech.slint"] {
         let text = ui(file);
-        assert!(
-            text.contains("if KittyVoice.offered: KittyVoiceForm { }"),
-            "{file}"
-        );
-        assert!(
-            text.contains("if !KittyVoice.offered: SpeechForm { }"),
-            "{file}"
-        );
         assert!(
             !text.contains("\n        SpeechForm { }\n"),
             "{file}: upstream's form alone"
@@ -892,4 +903,327 @@ fn a_selected_line_changed_on_the_timeline_shows_its_new_words() {
     voice.edit("Still typing");
     assert!(!voice.selection(&selected, Some(PROJECT), now));
     assert_eq!(voice.page.text(), "Still typing");
+}
+
+// ---- ux:voice: a closed voice app, the keyboard, the names ------------------
+
+/// A reducer whose options list Voicebox as ready (the app's status does
+/// not ask Voicebox itself), with Voicebox picked and its strict voice
+/// list come back empty: Voicebox is closed.
+fn closed_voicebox(now: Instant) -> Voice {
+    let mut voice = ready(now);
+    voice.try_again(Some(PROJECT), now);
+    let (re, kind, _) = last_ask(&voice);
+    assert_eq!(kind, "voice.options");
+    send(
+        &mut voice,
+        json!({ "kind": "options", "re": re, "engine": "kokoro", "language": "en",
+                "languages": [{ "code": "en", "name": "English" }],
+                "engines": [
+                    { "id": "kokoro", "name": "Built-in", "ready": true },
+                    { "id": "voicebox", "name": "Voicebox", "ready": true, "pace": false },
+                    { "id": "elevenlabs", "name": "ElevenLabs", "ready": true, "paid": true,
+                      "speed": { "min": 0.7, "max": 1.2 } }
+                ] }),
+        now,
+    );
+    voice.pick_engine(1, Some(PROJECT), now);
+    let (re, kind, params) = last_ask(&voice);
+    assert_eq!(kind, "voice.voices");
+    assert_eq!(params["engine"], "voicebox");
+    send(
+        &mut voice,
+        json!({ "kind": "voices", "re": re, "engine": "voicebox", "language": "en", "voices": [],
+                "default": "", "message": "Open Voicebox to use it.", "code": "not_running" }),
+        now,
+    );
+    voice
+}
+
+#[test]
+fn a_closed_voice_app_is_a_warning_with_try_again_and_names_itself_on_make() {
+    let now = Instant::now();
+    let mut voice = closed_voicebox(now);
+    voice.edit("Hello there.");
+    let data = crate::kitty_voice::data(&voice.page);
+    assert_eq!(data.engine_note.as_str(), "Open Voicebox to use it.");
+    assert!(data.engine_retry, "Try again beside the warning");
+    assert_eq!(data.voices_note.as_str(), "", "said once");
+    assert!(!data.can_act);
+    assert_eq!(
+        data.blocked.as_str(),
+        "Open Voicebox to use it.",
+        "Make's tooltip names the closed app, not \"Pick a voice first.\""
+    );
+    // Voice from shows the reason beside Voicebox too.
+    let voicebox = voice.page.engines[1].clone();
+    assert_eq!(
+        engine_detail(&voice.page, &voicebox),
+        "Open Voicebox to use it."
+    );
+    let builtin = voice.page.engines[0].clone();
+    assert_eq!(engine_detail(&voice.page, &builtin), "");
+    // A list with no voices for another reason is not a closed app.
+    let mut empty = crate::kitty_voice::VoiceList::default();
+    empty.message = "No voices to pick here.".to_owned();
+    empty.code = "ok".to_owned();
+    assert!(!empty.closed());
+    // Try again asks the options and then the voices afresh.
+    voice.try_again(Some(PROJECT), now);
+    assert_eq!(last_ask(&voice).1, "voice.options");
+}
+
+#[test]
+fn an_open_pane_asks_again_about_a_closed_app_until_it_opens() {
+    let now = Instant::now();
+    let mut voice = closed_voicebox(now);
+    let open = ctx();
+    // The pane is seen open for the first time: the options are asked afresh.
+    let asks = voice.asks().count();
+    voice.recheck(&open, Some(PROJECT), now);
+    let (re, kind, _) = last_ask(&voice);
+    assert_eq!(kind, "voice.options");
+    assert_eq!(voice.asks().count(), asks + 1);
+    // Still closed when the answer comes.
+    send(
+        &mut voice,
+        json!({ "kind": "options", "re": re, "engine": "kokoro", "language": "en",
+                "languages": [{ "code": "en", "name": "English" }],
+                "engines": [
+                    { "id": "kokoro", "name": "Built-in", "ready": true },
+                    { "id": "voicebox", "name": "Voicebox", "ready": true, "pace": false }
+                ] }),
+        now,
+    );
+    let (re, kind, _) = last_ask(&voice);
+    assert_eq!(kind, "voice.voices");
+    send(
+        &mut voice,
+        json!({ "kind": "voices", "re": re, "engine": "voicebox", "language": "en", "voices": [],
+                "message": "Open Voicebox to use it.", "code": "not_running" }),
+        now,
+    );
+    // Not again before RECHECK.
+    let asks = voice.asks().count();
+    voice.recheck(&open, Some(PROJECT), now + RECHECK / 2);
+    assert_eq!(voice.asks().count(), asks, "not before its time");
+    // After it: asked again.
+    let later = now + RECHECK;
+    voice.recheck(&open, Some(PROJECT), later);
+    let (re, kind, _) = last_ask(&voice);
+    assert_eq!(kind, "voice.options");
+    // Not twice while that ask waits.
+    voice.recheck(&open, Some(PROJECT), later + RECHECK);
+    assert_eq!(last_ask(&voice).0, re, "one ask at a time");
+    // Voicebox was opened meanwhile: the form turns ready by itself.
+    send(
+        &mut voice,
+        json!({ "kind": "options", "re": re, "engine": "kokoro", "language": "en",
+                "languages": [{ "code": "en", "name": "English" }],
+                "engines": [
+                    { "id": "kokoro", "name": "Built-in", "ready": true },
+                    { "id": "voicebox", "name": "Voicebox", "ready": true, "pace": false }
+                ] }),
+        later,
+    );
+    let (re, kind, _) = last_ask(&voice);
+    assert_eq!(kind, "voice.voices");
+    send(
+        &mut voice,
+        json!({ "kind": "voices", "re": re, "engine": "voicebox", "language": "en",
+                "voices": [{ "id": "voicebox:p1", "label": "My voice" }], "default": "voicebox:p1",
+                "code": "ok" }),
+        later,
+    );
+    assert_eq!(voice.page.problem(), None);
+    assert_eq!(voice.page.voice.as_deref(), Some("voicebox:p1"));
+    // Ready now: nothing more is asked.
+    let asks = voice.asks().count();
+    voice.recheck(&open, Some(PROJECT), later + RECHECK * 3);
+    assert_eq!(voice.asks().count(), asks);
+}
+
+#[test]
+fn a_closed_pane_or_a_paid_engine_is_not_asked_about_again() {
+    let now = Instant::now();
+    let mut voice = closed_voicebox(now);
+    let shut = Ctx {
+        open: false,
+        ..ctx()
+    };
+    let asks = voice.asks().count();
+    voice.recheck(&shut, Some(PROJECT), now + RECHECK * 5);
+    assert_eq!(voice.asks().count(), asks, "the pane is closed");
+    // ElevenLabs with a key it refused: never asked again on its own (each
+    // ask would reach ElevenLabs); Try again asks.
+    let mut voice = ready(now);
+    voice.pick_engine(2, Some(PROJECT), now);
+    let (re, _, _) = last_ask(&voice);
+    send(
+        &mut voice,
+        json!({ "kind": "voices", "re": re, "engine": "elevenlabs", "language": "en", "voices": [],
+                "message": "ElevenLabs did not accept your key. Check it in Settings > Voice.",
+                "code": "bad_key" }),
+        now,
+    );
+    assert!(voice.page.problem().is_some());
+    voice.recheck(&ctx(), Some(PROJECT), now);
+    let asks = voice.asks().count();
+    voice.recheck(&ctx(), Some(PROJECT), now + RECHECK * 5);
+    assert_eq!(voice.asks().count(), asks, "a paid engine is not polled");
+    let data = crate::kitty_voice::data(&voice.page);
+    assert!(data.engine_retry, "Try again is there for it");
+}
+
+#[test]
+fn makes_tooltip_says_the_cost_and_that_the_same_script_adds_a_copy() {
+    let now = Instant::now();
+    let mut voice = ready(now);
+    let tip = crate::i18n::t("kitty.voice.makeTip");
+    let again = crate::i18n::t("kitty.voice.makeAgainTip");
+    voice.edit("One.\nTwo.");
+    assert_eq!(crate::kitty_voice::data(&voice.page).act_tip.as_str(), tip);
+    voice.make(&ctx(), Some(PROJECT), now);
+    let (re, _, _) = last_ask(&voice);
+    send(
+        &mut voice,
+        json!({ "kind": "done", "re": re, "action": "make", "lines": 2, "start": 4.25 }),
+        now,
+    );
+    let data = crate::kitty_voice::data(&voice.page);
+    assert!(data.act_tip.contains(again.as_str()), "{}", data.act_tip);
+    assert!(data.can_act, "still allowed: a second copy may be wanted");
+    // Blank lines and spaces do not make another script.
+    voice.edit("One.\n\n  Two.  ");
+    assert!(
+        crate::kitty_voice::data(&voice.page)
+            .act_tip
+            .contains(again.as_str())
+    );
+    voice.edit("One.\nTwo, changed.");
+    assert_eq!(crate::kitty_voice::data(&voice.page).act_tip.as_str(), tip);
+    // A failed make is not on the timeline.
+    voice.make(&ctx(), Some(PROJECT), now);
+    let (re, _, _) = last_ask(&voice);
+    send(
+        &mut voice,
+        json!({ "kind": "failed", "re": re, "text": "Nope." }),
+        now,
+    );
+    assert_eq!(crate::kitty_voice::data(&voice.page).act_tip.as_str(), tip);
+    // A paid engine says it spends the person's credits.
+    voice.pick_engine(2, Some(PROJECT), now);
+    let data = crate::kitty_voice::data(&voice.page);
+    assert!(
+        data.act_tip
+            .contains(&crate::i18n::tf("kitty.voice.paidTip", &[&"ElevenLabs"])),
+        "{}",
+        data.act_tip
+    );
+}
+
+#[test]
+fn a_language_name_loses_its_isolation_marks() {
+    assert_eq!(plain_name("\u{2068}English\u{2069}"), "English");
+    assert_eq!(
+        plain_name("Chinese (\u{2068}中文\u{2069})"),
+        "Chinese (中文)"
+    );
+    assert_eq!(plain_name("Deutsch"), "Deutsch");
+}
+
+#[test]
+fn the_tool_is_named_voice_over_wherever_it_is_reached() {
+    // The tray's speaker, its overflow menu, the pane's switcher, the
+    // pane's title and the sheet's: "Voice-over from text" while the app
+    // offers its voices, so it is not taken for the Record Voiceover mic.
+    for (file, upstream) in [
+        ("timeline/tray.slint", "tray.textToSpeech"),
+        ("workspace/timeline-pane.slint", "tray.textToSpeech"),
+        ("workspace/pane-switcher.slint", "speech.textToSpeech"),
+        ("workspace/speech-pane.slint", "speech.textToSpeech"),
+        ("dialogs/speech.slint", "speech.textToSpeech"),
+    ] {
+        let text = ui(file);
+        let ours =
+            format!("KittyVoice.offered ? I18n.t(\"kitty.voice.tool\") : I18n.t(\"{upstream}\")");
+        assert!(text.contains(&ours), "{file}");
+        assert_eq!(
+            text.matches(&format!("I18n.t(\"{upstream}\")")).count(),
+            text.matches(&ours).count(),
+            "{file}: every {upstream} goes with ours"
+        );
+    }
+    // File's menu.
+    let menu = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("src/studio/keyframes.rs"),
+    )
+    .expect("keyframes.rs")
+    .replace("\r\n", "\n");
+    assert!(menu.contains(
+        "if crate::kitty_voice::offered() {\n                        t(\"kitty.voice.menu\")"
+    ));
+    assert_eq!(crate::i18n::t("kitty.voice.tool"), "Voice-over from text");
+    assert!(!crate::i18n::t("kitty.voice.menu").contains('\u{2014}'));
+}
+
+#[test]
+fn the_forms_controls_take_the_keyboard_and_tell_a_screen_reader_what_they_are() {
+    let page = ui("dialogs/kitty-voice.slint");
+    // Each dropdown is named by its row.
+    for key in ["voiceFrom", "language", "voice"] {
+        assert!(
+            page.contains(&format!("name: I18n.t(\"kitty.voice.{key}\");")),
+            "{key}"
+        );
+    }
+    // The speed is a slider the keyboard moves.
+    let speed = &page[page.find("component VoiceSpeed").expect("VoiceSpeed")..];
+    let speed = &speed[..speed.find("\n}\n").unwrap()];
+    for needle in [
+        "accessible-role: AccessibleRole.slider;",
+        "accessible-value: root.value-text;",
+        "accessible-action-increment",
+        "accessible-action-decrement",
+        "accessible-action-set-value",
+        "scope := FocusScope",
+        "Key.RightArrow",
+        "Key.LeftArrow",
+        "Key.Home",
+        "Key.End",
+    ] {
+        assert!(speed.contains(needle), "{needle}");
+    }
+    assert!(
+        page.contains("VoiceSpeed {\n                    name: I18n.t(\"kitty.voice.speed\");")
+    );
+    // Every control of the scrolled fields brings itself into view when it
+    // takes the keyboard: the script, the three dropdowns, the speed and
+    // the captions switch.
+    assert_eq!(page.matches("body.reveal-at(").count(), 6);
+    assert!(page.contains("body := VoiceScroll {"));
+    // The main button is under the scrolled fields, pinned.
+    let body_at = page.find("body := VoiceScroll {").unwrap();
+    let pinned = page.find("// Pinned under the fields").unwrap();
+    let button = page
+        .find("label: root.data.redo ? I18n.t(\"kitty.voice.redo\")")
+        .unwrap();
+    assert!(body_at < pinned && pinned < button);
+    // The paid line is beside that button.
+    let paid = page
+        .find("if root.data.paid-note != \"\": VoiceLine")
+        .unwrap();
+    assert!(pinned < paid && paid < button);
+    // The script's hint reaches a screen reader too.
+    assert!(page.contains(
+        "accessible-description: root.data.redo ? I18n.t(\"kitty.voice.redoHint\") : I18n.t(\"kitty.voice.scriptHint\");"
+    ));
+    // Select (upstream's, patched): a combo box named by its caller.
+    let select = ui("primitives/select.slint");
+    assert!(select.contains("accessible-role: AccessibleRole.combobox;"));
+    assert!(select.contains("accessible-label: root.name;"));
+    assert!(select.contains("accessible-value: root.label;"));
+    assert!(select.contains("out property <bool> has-focus: fs.has-focus;"));
+    let switch = ui("dialogs/kitty-languages.slint");
+    assert!(switch.contains("out property <bool> has-focus: scope.has-focus;"));
 }

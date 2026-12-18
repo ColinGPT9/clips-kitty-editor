@@ -1550,6 +1550,44 @@ nothing is installed.
   shown again, after Settings) asks the options afresh and clears the error
   line, so a key added in Settings no longer leaves "Add your ElevenLabs
   key" showing.
+- **Found by people using it** (fix round ux:voice).
+  - *A closed voice app says so, and recovers.* An engine the app lists as
+    ready whose strict voice list comes back empty with a code that is not
+    `ok` (`voices {code: "not_running"}`: Voicebox closed) can't speak: its
+    reason is the red line under Voice from with Try again (it was a grey
+    line under Voice, with Voice: None), Make's tooltip names it instead of
+    "Pick a voice first.", and Voice from shows it beside the engine. While
+    the pane is open with such an engine picked, the app is asked again
+    every 4 s (`RECHECK`; options, then that engine's voices), so the form
+    turns ready soon after the app is opened (it still said closed 20 s
+    later); opening the pane asks the options afresh. A paid engine is
+    never asked about on its own (each ask would reach its service): Try
+    again is there for it.
+  - *Its name.* While the app offers its voices, the tray's speaker (and its
+    overflow row), the pane's switcher, the pane's and the sheet's title
+    say "Voice-over from text", and File's menu "Voice-over from text…"
+    (`kitty.voice.tool`, `kitty.voice.menu`), so the tool is not taken for
+    the Record Voiceover mic beside it. Upstream's names otherwise.
+  - *The keyboard.* In the pane the fields scroll on their own
+    (`VoiceScroll`) and the error, progress, the paid line and the main
+    button stay pinned under them. Each control that takes the keyboard
+    there (the script, the three dropdowns, the speed, Captions) scrolls
+    itself into view (`reveal-at`). The speed is `VoiceSpeed`: the
+    inspector's Rail, unchanged, inside a focus scope of ours that the arrow
+    keys step (Page Up and Page Down by four steps, Home and End to the
+    ends), with a focus ring.
+  - *Screen readers.* `Select` (upstream's, patched) is a combo box named by
+    its caller's new `name` and valued by the current option; the form names
+    each by its row. The speed is a slider with its value, range, step and
+    increment, decrement and set-value actions. The script's hint is its
+    description. A language's name loses the bidi isolation marks the app
+    wraps it in (read as "?English?").
+  - *Cost and copies.* With a paid engine Make's tooltip adds "Each make
+    uses ElevenLabs credits from your own account." (`kitty.voice.paidTip`)
+    and the paid line sits beside the button; after a make, the same script
+    (by its lines) adds "This script is already on the timeline. Pressing
+    again adds another copy." (`kitty.voice.makeAgainTip`). It is not
+    refused: a second copy may be wanted.
 - **The state** is in Rust (`src/kitty_voice.rs`), a reducer with the clock
   and the timeline (`Ctx`: the playhead, whether the pane is open, the one
   voice-over line selected) passed in, kept for the life of the process.
@@ -1612,7 +1650,7 @@ nothing is installed.
   piece (so Concat keeps them with it when it is moved, trimmed or cut) and
   carry their timed words. `kittyPatch` keeps the key and resolves the
   caption's `heard.clip` to a piece made in the same patch (test below).
-- **Words.** `kitty.voice.*` in `locales-kitty/<code>.json` (40 lines; en is
+- **Words.** `kitty.voice.*` in `locales-kitty/<code>.json` (45 lines; en is
   the inventory, the other 25 AI-made). The form has no literal words, and
   no em dash.
 - **Tests.** `src/kitty_voice_tests.rs`: every message kind parsed and every
@@ -1636,9 +1674,14 @@ Files: `src/kitty_voice.rs`, `src/kitty_voice_tests.rs`,
 `ui/dialogs/kitty-voice.slint` (all ours), and small hooks: `src/embed.rs`
 (`features`, `host.voice`, the reset on `open_project`, `project.playhead`),
 `src/lib.rs` (the modules, `kitty_voice::wire`), `ui/dialogs/speech.slint`
-(`SpeechDialog` picks the form), `ui/workspace/speech-pane.slint` (the pane
-picks the form), `ui/app.slint` (the global and the struct),
-`locales-kitty/*.json`, and the test in `concat-doc/tests/kitty_patch.rs`.
+(`SpeechDialog` picks the form; its title), `ui/workspace/speech-pane.slint`
+(the pane picks the form; its title), `ui/app.slint` (the global and the
+struct), `locales-kitty/*.json`, and the test in
+`concat-doc/tests/kitty_patch.rs`. Fix round ux:voice adds: the tool's name
+in `ui/timeline/tray.slint`, `ui/workspace/timeline-pane.slint`,
+`ui/workspace/pane-switcher.slint` and `src/studio/keyframes.rs` (File's
+row); `ui/primitives/select.slint` (`name`, `has-focus`, the combo box
+role); `ui/dialogs/kitty-languages.slint` (`KittySwitch.has-focus`).
 
 Not in this round: recording or cloning a voice (upstream's own Voice-over
 recording, `panes/voiceover.rs`, is unchanged), Cancel while the app speaks

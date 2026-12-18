@@ -2613,7 +2613,19 @@ impl Studio {
                     "",
                     true,
                 ),
-                row("speech", t("studio.textToSpeech"), Glyph::Volume, "", true),
+                // Clips Kitty: the voice-over tool while the app offers its
+                // voices (PATCHES.md, section 22).
+                row(
+                    "speech",
+                    if crate::kitty_voice::offered() {
+                        t("kitty.voice.menu")
+                    } else {
+                        t("studio.textToSpeech")
+                    },
+                    Glyph::Volume,
+                    "",
+                    true,
+                ),
                 row(
                     "clear-cache",
                     t("studio.clearProjectCache"),

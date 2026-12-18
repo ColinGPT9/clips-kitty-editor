@@ -24,7 +24,8 @@ export component SpeechPane inherits Pane {
     callback pane-removed();
 
     PaneHeader {
-        title: I18n.t("speech.textToSpeech");
+        // Clips Kitty: the voice-over tool while the app offers its voices.
+        title: KittyVoice.offered ? I18n.t("kitty.voice.tool") : I18n.t("speech.textToSpeech");
 
         VerticalLayout {
             alignment: center;
@@ -38,10 +39,12 @@ export component SpeechPane inherits Pane {
         }
     }
 
-    PaneScroll {
+    // Clips Kitty: the app's voices while they are offered, else upstream's.
+    // Our form scrolls its own fields, so its main button stays pinned
+    // under them (ux:voice); upstream's scrolls in the pane as before.
+    if KittyVoice.offered: KittyVoiceForm { scrolls: true; vertical-stretch: 1; }
+    if !KittyVoice.offered: PaneScroll {
         vertical-stretch: 1;
-        // Clips Kitty: the app's voices while it offers them, else upstream's.
-        if KittyVoice.offered: KittyVoiceForm { }
-        if !KittyVoice.offered: SpeechForm { }
+        SpeechForm { }
     }
 }

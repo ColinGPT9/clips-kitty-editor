@@ -60,6 +60,11 @@ pub(crate) const MAX_LINES: usize = 60;
 pub(crate) const MAX_LINE: usize = 5000;
 /// The speeds the form offers when the engine names none.
 pub(crate) const SPEEDS: (f64, f64) = (0.5, 2.0);
+/// How often, while the pane is open and the picked voice app can't speak
+/// (closed), the app is asked again, so the form shows it ready soon after
+/// the app is opened (ux:voice: it still said closed 20 s later). Never for
+/// a paid engine: each of those asks would reach its service.
+pub(crate) const RECHECK: Duration = Duration::from_secs(4);
 /// The residual key of a voice-over line's pieces (its sound and its
 /// captions): `{take, line, text, voice, language, speed}`.
 pub(crate) const VOICE_KEY: &str = "kittyVoice";
@@ -110,6 +115,19 @@ pub(crate) struct VoiceList {
     pub default: String,
     /// Why there are none, or a warning, in the app's words.
     pub message: String,
+    /// The app's code for it: "ok", or why the engine can't speak
+    /// ("not_running" for a closed voice app, "no_key", "bad_key", ...).
+    pub code: String,
+}
+
+impl VoiceList {
+    /// The engine can't speak now: no voices, and the app says why with a
+    /// code that is not "ok" (a closed Voicebox or VoiceStudio).
+    pub fn closed(&self) -> bool {
+        self.voices.is_empty()
+            && !self.message.is_empty()
+            && !matches!(self.code.as_str(), "" | "ok")
+    }
 }
 
 /// A line of a voice-over on the timeline, read from its sound piece's
@@ -392,6 +410,7 @@ pub(crate) fn parse(params: &Value) -> Result<(String, Message), String> {
                     .collect::<Result<Vec<_>, _>>()?,
                 default: optional_string(params, "default")?,
                 message: optional_string(params, "message")?,
+                code: optional_string(params, "code")?,
             },
         },
         "line" => Message::Line {
@@ -510,6 +529,11 @@ pub(crate) struct Page {
     /// Rises when the form's words are replaced from here (a line picked,
     /// or let go), so the script box takes them over the draft.
     pub seed: i32,
+    /// The lines of the make under way, and of the last one done: the same
+    /// script again would add a second copy, which the button's tooltip
+    /// says (ux:voice).
+    pub asked: Option<Vec<String>>,
+    pub made: Option<Vec<String>>,
 }
 
 impl Default for Page {
@@ -535,6 +559,8 @@ impl Default for Page {
             done: None,
             note: None,
             seed: 0,
+            asked: None,
+            made: None,
         }
     }
 }
@@ -584,13 +610,36 @@ impl Page {
         }
     }
 
+    /// Why the picked engine can't speak now, in the app's words: the
+    /// engine is not ready ("Add your ElevenLabs key in Settings > Voice."),
+    /// or its voice list came back empty with the reason ("Open Voicebox to
+    /// use it."). `None` when it can, or while its list is on its way.
+    pub fn problem(&self) -> Option<String> {
+        let engine = self.engine()?;
+        if !engine.ready {
+            return Some(if engine.message.is_empty() {
+                crate::i18n::t("kitty.voice.cannotSpeak")
+            } else {
+                engine.message.clone()
+            });
+        }
+        self.voice_list()
+            .filter(|list| list.closed())
+            .map(|list| list.message.clone())
+    }
+
     /// Why the main button can't be pressed, in words; `None` when it can.
+    /// A voice app that is closed is named before anything else, so the
+    /// tooltip never says "Pick a voice first." for it (ux:voice).
     pub fn blocked(&self) -> Option<String> {
         if self.busy() {
             return Some(crate::i18n::t("kitty.voice.busy"));
         }
         if !self.loaded {
             return Some(crate::i18n::t("kitty.voice.asking"));
+        }
+        if let Some(problem) = self.problem() {
+            return Some(problem);
         }
         if self.text().trim().is_empty() {
             return Some(crate::i18n::t("kitty.voice.typeFirst"));
@@ -641,6 +690,10 @@ pub(crate) struct Voice {
     local: VecDeque<Ask>,
     seq: u64,
     waiting: Vec<Waiting>,
+    /// The pane was open at the last look (`recheck`).
+    was_open: bool,
+    /// When a closed voice app was last asked about again.
+    checked_at: Option<Instant>,
 }
 
 impl Voice {
@@ -771,6 +824,47 @@ impl Voice {
         self.ask_options(project, now);
     }
 
+    /// The clock's look at the pane (ux:voice). The pane opened again: the
+    /// options are asked afresh, so a voice app closed or opened since shows
+    /// as it is now in Voice from. While it stays open with a voice app
+    /// that can't speak picked (closed), the app is asked again every
+    /// [`RECHECK`], so the form turns ready soon after the app is opened.
+    /// Never for a paid engine (each ask would reach its service): there
+    /// Try again asks. True when the form changed.
+    pub fn recheck(&mut self, ctx: &Ctx, project: Option<&str>, now: Instant) -> bool {
+        let opened = ctx.open && !self.was_open;
+        self.was_open = ctx.open;
+        if !ctx.open || !self.page.offered || self.page.busy() {
+            return false;
+        }
+        if opened {
+            self.checked_at = Some(now);
+            self.ask_options(project, now);
+            return false;
+        }
+        let stuck =
+            self.page.problem().is_some() && self.page.engine().is_some_and(|engine| !engine.paid);
+        let due = self
+            .checked_at
+            .is_none_or(|at| now.saturating_duration_since(at) >= RECHECK);
+        if !stuck || !due || self.waiting_for("voice.options") || self.waiting_for("voice.voices") {
+            return false;
+        }
+        self.checked_at = Some(now);
+        self.refresh(project, now);
+        false
+    }
+
+    /// The options asked afresh, and the picked engine's voices after them.
+    fn refresh(&mut self, project: Option<&str>, now: Instant) {
+        let key = (
+            self.page.engine.clone().unwrap_or_default(),
+            self.page.language.clone().unwrap_or_default(),
+        );
+        self.page.voices.remove(&key);
+        self.ask_options(project, now);
+    }
+
     /// An engine was picked, by its row.
     pub fn pick_engine(&mut self, index: i32, project: Option<&str>, now: Instant) {
         let Some(engine) = usize::try_from(index)
@@ -786,7 +880,10 @@ impl Voice {
         // Its voices are asked afresh: a voice app closed or opened since
         // its list came shows as it is now, never its old voices
         // (bb:voice-1: a closed Voicebox still listed them).
-        let about = (engine.clone(), self.page.language.clone().unwrap_or_default());
+        let about = (
+            engine.clone(),
+            self.page.language.clone().unwrap_or_default(),
+        );
         self.page.voices.remove(&about);
         self.page.engine = Some(engine);
         self.page.voice = None;
@@ -911,6 +1008,7 @@ impl Voice {
             (String::new(), String::new()),
         );
         self.start_making(re, Action::Make);
+        self.page.asked = Some(lines);
     }
 
     /// Redo this line: the selected line spoken again with its words as
@@ -965,12 +1063,8 @@ impl Voice {
     /// Try again: the options asked afresh, and the picked voices.
     pub fn try_again(&mut self, project: Option<&str>, now: Instant) {
         self.page.error = None;
-        let key = (
-            self.page.engine.clone().unwrap_or_default(),
-            self.page.language.clone().unwrap_or_default(),
-        );
-        self.page.voices.remove(&key);
-        self.ask_options(project, now);
+        self.checked_at = Some(now);
+        self.refresh(project, now);
     }
 
     /// The timeline's selection as last seen: one voice-over line, or not.
@@ -986,7 +1080,9 @@ impl Voice {
             // or done again): the form follows it, so Redo this line never
             // speaks words the timeline no longer has (bb:voice-1). What the
             // last redo said stays.
-            if let (Some(held), Some(seen)) = (&self.page.line, &ctx.line) && held != seen {
+            if let (Some(held), Some(seen)) = (&self.page.line, &ctx.line)
+                && held != seen
+            {
                 if held.text != seen.text {
                     self.page.redo_text = seen.text.clone();
                     self.page.seed += 1;
@@ -1227,6 +1323,10 @@ impl Voice {
                     return false;
                 }
                 let action = action.or(self.making_action()).unwrap_or(Action::Make);
+                if action == Action::Make {
+                    self.page.made = self.page.asked.take();
+                }
+                self.page.asked = None;
                 self.page.making = Making::Idle;
                 self.page.progress = None;
                 self.page.error = None;
@@ -1262,6 +1362,7 @@ impl Voice {
                         let _ = self.take(re);
                         self.page.making = Making::Idle;
                         self.page.progress = None;
+                        self.page.asked = None;
                     }
                     Some(re) => {
                         // Another ask of the form's (the options, a voice
@@ -1273,6 +1374,7 @@ impl Voice {
                     None if self.page.busy() => {
                         self.page.making = Making::Idle;
                         self.page.progress = None;
+                        self.page.asked = None;
                     }
                     None => {}
                 }
@@ -1294,6 +1396,7 @@ impl Voice {
         };
         self.page = page;
         self.waiting.clear();
+        self.checked_at = None;
     }
 }
 
@@ -1320,6 +1423,21 @@ fn playhead_cell() -> MutexGuard<'static, Option<f64>> {
 /// The playhead for `host.state`.
 pub(crate) fn playhead() -> Option<f64> {
     *playhead_cell()
+}
+
+/// The host offers its voices for the open project: the Text to speech
+/// pane is the voice-over tool, and File's menu names it so.
+pub(crate) fn offered() -> bool {
+    voice().page.offered && crate::embed::active()
+}
+
+/// The words of a host's name for a screen reader and the window: the
+/// bidi isolation marks the app wraps a language's own name in are left
+/// out (a reader said them as "?English?").
+pub(crate) fn plain_name(name: &str) -> String {
+    name.chars()
+        .filter(|c| !matches!(*c, '\u{2066}'..='\u{2069}'))
+        .collect()
 }
 
 /// A `host.voice` call against `voice`: checked, matched to the open
@@ -1455,11 +1573,32 @@ pub(crate) fn data(page: &Page) -> crate::ui::KittyVoiceData {
     let voices_note = match list {
         None if page.loaded && engine.is_some() => t("kitty.voice.findingVoices"),
         None => String::new(),
+        // A closed voice app's reason is the engine's warning line instead.
+        Some(list) if list.closed() => String::new(),
         Some(list) if !list.message.is_empty() => list.message.clone(),
         Some(list) if list.voices.is_empty() => t("kitty.voice.noVoices"),
         Some(_) => String::new(),
     };
     let blocked = page.blocked();
+    let problem = page.problem();
+    // What the main button does; with a paid engine, that it spends its
+    // credits; with the script already made, that it adds another copy.
+    let mut act_tip = if page.redoing() {
+        t("kitty.voice.redoTip")
+    } else {
+        t("kitty.voice.makeTip")
+    };
+    if !page.redoing()
+        && page
+            .made
+            .as_ref()
+            .is_some_and(|made| *made == lines_of(&page.script))
+    {
+        act_tip = format!("{act_tip} {}", t("kitty.voice.makeAgainTip"));
+    }
+    if let Some(engine) = engine.filter(|engine| engine.paid) {
+        act_tip = format!("{act_tip} {}", tf("kitty.voice.paidTip", &[&engine.name]));
+    }
     crate::ui::KittyVoiceData {
         loaded: page.loaded,
         busy: page.busy(),
@@ -1471,11 +1610,8 @@ pub(crate) fn data(page: &Page) -> crate::ui::KittyVoiceData {
             .as_deref()
             .and_then(|id| page.engines.iter().position(|engine| engine.id == id))
             .map_or(-1, |row| row as i32),
-        engine_note: engine
-            .filter(|engine| !engine.ready)
-            .map(|engine| engine.message.clone())
-            .unwrap_or_default()
-            .into(),
+        engine_retry: problem.is_some() && !page.busy(),
+        engine_note: problem.unwrap_or_default().into(),
         paid_note: engine
             .filter(|engine| engine.paid)
             .map(|engine| tf("kitty.voice.paid", &[&engine.name]))
@@ -1511,12 +1647,7 @@ pub(crate) fn data(page: &Page) -> crate::ui::KittyVoiceData {
         .into(),
         captions: page.captions,
         can_act: blocked.is_none(),
-        act_tip: if page.redoing() {
-            t("kitty.voice.redoTip")
-        } else {
-            t("kitty.voice.makeTip")
-        }
-        .into(),
+        act_tip: act_tip.into(),
         blocked: blocked.unwrap_or_default().into(),
         stage: page
             .progress
@@ -1551,6 +1682,20 @@ pub(crate) fn data(page: &Page) -> crate::ui::KittyVoiceData {
     }
 }
 
+/// What Voice from shows beside an engine: why it can't speak now, from
+/// the options, or from its voice list when that came back closed (a voice
+/// app closed since the options came); empty for one that can.
+pub(crate) fn engine_detail(page: &Page, engine: &Engine) -> String {
+    if !engine.ready {
+        return engine.message.clone();
+    }
+    page.voices
+        .iter()
+        .find(|((id, _), list)| *id == engine.id && list.closed())
+        .map(|(_, list)| list.message.clone())
+        .unwrap_or_default()
+}
+
 /// Puts the form on the window. On the event loop's thread; the state is
 /// read and let go before the window is touched.
 pub(crate) fn push(app: &crate::ui::App) {
@@ -1566,13 +1711,7 @@ pub(crate) fn push(app: &crate::ui::App) {
                 .collect::<Vec<_>>(),
             page.engines
                 .iter()
-                .map(|e| {
-                    if e.ready {
-                        String::new()
-                    } else {
-                        e.message.clone()
-                    }
-                })
+                .map(|e| engine_detail(page, e))
                 .collect::<Vec<_>>(),
             page.languages
                 .iter()
@@ -1580,7 +1719,7 @@ pub(crate) fn push(app: &crate::ui::App) {
                     if l.name.is_empty() {
                         l.code.clone()
                     } else {
-                        l.name.clone()
+                        plain_name(&l.name)
                     }
                 })
                 .collect::<Vec<_>>(),
@@ -1714,9 +1853,11 @@ pub(crate) fn wire(app: &crate::ui::App) {
                     if offered {
                         let ctx = ctx_now();
                         *playhead_cell() = Some(round3(ctx.playhead));
+                        let mut voice = voice();
                         if ctx.open {
-                            changed |= voice().selection(&ctx, project.as_deref(), Instant::now());
+                            changed |= voice.selection(&ctx, project.as_deref(), Instant::now());
                         }
+                        changed |= voice.recheck(&ctx, project.as_deref(), Instant::now());
                     }
                     if changed && let Some(app) = weak.upgrade() {
                         push(&app);

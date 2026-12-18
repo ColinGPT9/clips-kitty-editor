@@ -735,7 +735,8 @@ export component SpeechForm inherits VerticalLayout {
 // Everywhere else it is a pane of the dock (workspace/speech-pane.slint).
 export component SpeechDialog inherits Modal {
     open: Speech.data.open;
-    title: I18n.t("speech.textToSpeech");
+    // Clips Kitty: the voice-over tool while the app offers its voices.
+    title: KittyVoice.offered ? I18n.t("kitty.voice.tool") : I18n.t("speech.textToSpeech");
     glyph: Glyph.volume;
     surface-width: 520px;
     dismissable: !Speech.data.running;

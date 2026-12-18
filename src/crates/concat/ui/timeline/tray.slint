@@ -8,6 +8,8 @@ import { IconButton } from "../primitives/panel.slint";
 import { LevelMeter } from "../primitives/level-meter.slint";
 import { TimelineTool } from "model.slint";
 import { Editor } from "../editor.slint";
+// Clips Kitty: the voice-over tool's name while the app offers its voices.
+import { KittyVoice } from "../dialogs/kitty-voice.slint";
 
 // The timeline's tool tray.
 //
@@ -522,7 +524,9 @@ export component TimelineTray inherits Rectangle {
         }
         if root.shows(17): TrayButton {
             glyph: Glyph.volume;
-            label: I18n.t("tray.textToSpeech");
+            // Clips Kitty: "Voice-over from text" while the app offers its
+            // voices, so it is not taken for the Record Voiceover mic.
+            label: KittyVoice.offered ? I18n.t("kitty.voice.tool") : I18n.t("tray.textToSpeech");
             icon-size: 16px;
             checked: Editor.speech-open;
             clicked => { root.speak(); }

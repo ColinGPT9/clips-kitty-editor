@@ -7,6 +7,8 @@ import { Glyph, Icon } from "../icons.slint";
 import { Payload } from "../util.slint";
 import { Tip } from "../primitives/tooltip.slint";
 import { PaneScroll } from "pane.slint";
+// Clips Kitty: the voice-over tool's name while the app offers its voices.
+import { KittyVoice } from "../dialogs/kitty-voice.slint";
 
 // Which editor a seat is showing, and the control that changes it.
 //
@@ -62,7 +64,7 @@ export global Panes {
             : kind == PaneKind.preview ? I18n.t("common.preview")
             : kind == PaneKind.inspector ? I18n.t("paneSwitcher.inspector")
             : kind == PaneKind.keyframes ? I18n.t("common.keyframes")
-            : kind == PaneKind.speech ? I18n.t("speech.textToSpeech")
+            : kind == PaneKind.speech ? (KittyVoice.offered ? I18n.t("kitty.voice.tool") : I18n.t("speech.textToSpeech"))
             : I18n.t("paneSwitcher.timeline");
     }
 
