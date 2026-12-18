@@ -497,9 +497,11 @@ pub(crate) struct Ctx {
     pub playhead: f64,
     pub open: bool,
     pub line: Option<Line>,
-    /// How many voice-over sound pieces the showing tab has: fewer than
-    /// right after a make means it was taken back (Ctrl+Z), and the form
-    /// stops saying it was added (ux:voice-2).
+    /// How many voice-over sound pieces the project has, on every tab: fewer
+    /// than right after a make means it was taken back (Ctrl+Z), and the form
+    /// stops saying it was added (ux:voice-2). Every tab, not the showing
+    /// one: turning to a language tab (which never copies a voice-over) is
+    /// not an undo (fix:voice-fix-1).
     pub voice_pieces: usize,
 }
 
@@ -1567,20 +1569,22 @@ fn line_of(doc: &concat_doc::model::Model, id: &str) -> Option<Line> {
         })
 }
 
-/// The voice-over sound pieces on the showing tab.
+/// The voice-over sound pieces on every tab of the project.
 #[cfg_attr(not(windows), allow(dead_code))]
 fn voice_pieces(doc: &concat_doc::model::Model) -> usize {
     use crate::doc_view;
-    let Some(sequence) = doc_view::showing(doc) else {
-        return 0;
-    };
-    doc_view::items_of(doc, sequence)
-        .into_iter()
-        .filter(|(_, item)| {
-            doc_view::title(item).is_none()
-                && concat_doc::kitty::get(&item.residual, VOICE_KEY).is_some()
+    doc.sequences
+        .ids()
+        .map(|sequence| {
+            doc_view::items_of(doc, sequence)
+                .into_iter()
+                .filter(|(_, item)| {
+                    doc_view::title(item).is_none()
+                        && concat_doc::kitty::get(&item.residual, VOICE_KEY).is_some()
+                })
+                .count()
         })
-        .count()
+        .sum()
 }
 
 /// The timeline as the form needs it, from the studio.

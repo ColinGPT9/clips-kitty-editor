@@ -1,0 +1,25 @@
+[effect]
+id = "concat.clip-loudness"
+name = "Even Loudness"
+kind = "audio"
+category = "Clean"
+order = 41
+intensity = "gain"
+description = "Turns the sound up or down by a set amount and holds its peaks, so every piece of a clip sounds the same and nothing clips."
+
+[[param]]
+key = "gain"
+label = "Gain"
+min = -24
+max = 24
+default = 0
+step = 0.5
+unit = "dB"
+
+# One fixed gain, the same on every piece a cut makes (a dynamic loudnorm
+# per piece levels each on its own and jumps at every cut), then a limiter
+# at -1.5 dB run at 192 kHz so the peaks between samples are held too. The
+# limiter's look-ahead is given back (latency), so the sound stays in step
+# with the picture.
+[ffmpeg]
+chain = "aresample=192000,volume={fixed(gain, 2)}dB,alimiter=limit=0.8414:attack=5:release=50:level=disabled:latency=1"

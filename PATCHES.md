@@ -1729,6 +1729,23 @@ role); `ui/dialogs/kitty-languages.slint` (`KittySwitch.has-focus`).
   the line above Make); the lists asked again on show and on the offer said
   again, never on the clock.
 
+### 22b. Fix round fix:voice-fix-1 (2026-12-18)
+
+- **Even Loudness (`concat.clip-loudness`).** A new built-in sound package:
+  one fixed gain (`gain`, -24 to +24 dB) and a limiter at -1.5 dB run at
+  192 kHz with its look-ahead given back (`latency=1`). The host puts it on
+  every piece of a clip's main lane shown straight from the source, with the
+  gain it measured once for the whole clip, so a cut (which copies a piece's
+  effects) keeps the same treatment on both sides. `concat.loudness` is a
+  one-pass loudnorm that levels each piece on its own, which jumped by up to
+  6 LU at every cut and let peaks over -1 dBTP through just after one. The
+  package is in the Library's sound shelf like any other; only its name and
+  description are words, which packages keep in English as all built-ins do.
+- **A voice-over is "added" until it is taken back, whichever tab shows.**
+  `Ctx.voice_pieces` counts the voice-over pieces on every tab, not the
+  showing one, so turning to a language tab (which never copies a
+  voice-over) no longer reads as Ctrl+Z.
+
 Not in this round: recording or cloning a voice (upstream's own Voice-over
 recording, `panes/voiceover.rs`, is unchanged), Cancel while the app speaks
 (the app has none yet), and starting from a selected title's start (the
