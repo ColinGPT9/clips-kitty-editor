@@ -749,13 +749,13 @@ fn the_pane_and_the_sheet_show_the_form_only_while_offered() {
     let sheet = ui("dialogs/speech.slint");
     assert!(sheet.contains("if KittyVoice.offered: KittyVoiceForm { }"));
     assert!(sheet.contains("if !KittyVoice.offered: SpeechForm { }"));
-    for file in ["workspace/speech-pane.slint", "dialogs/speech.slint"] {
-        let text = ui(file);
-        assert!(
-            !text.contains("\n        SpeechForm { }\n"),
-            "{file}: upstream's form alone"
-        );
-    }
+    // Upstream's form shows nowhere else: in the pane only inside the
+    // guarded PaneScroll above, in the sheet only behind its guard.
+    assert_eq!(pane.matches("SpeechForm { }").count(), 1);
+    assert!(
+        !sheet.contains("\n    SpeechForm { }\n"),
+        "dialogs/speech.slint: upstream's form alone"
+    );
     // The speech crate's families are not touched (section 22): the mode is
     // the pane's, not a Family.
     let tts = std::fs::read_to_string(
