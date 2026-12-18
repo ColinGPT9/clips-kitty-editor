@@ -77,6 +77,8 @@
   "kitty.languages.installing": "Встановлення…",
   "kitty.languages.keep": "Залишити",
   "kitty.languages.make": "Створити мовні вкладки",
+  "kitty.languages.makes": "Буде створено: {0}.",
+  "kitty.languages.makesPaid": "Озвучення надішле до {0} близько {1} символів.",
   "kitty.languages.making": "Створення мовних вкладок…",
   "kitty.languages.noAnswer": "Clips Kitty не відповів. Спробуйте ще раз.",
   "kitty.languages.noVoice": "Немає голосу: лише субтитри",

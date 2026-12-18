@@ -77,6 +77,8 @@
   "kitty.languages.installing": "Instalando…",
   "kitty.languages.keep": "Mantener",
   "kitty.languages.make": "Crear pestañas de idioma",
+  "kitty.languages.makes": "Se crearán: {0}.",
+  "kitty.languages.makesPaid": "El doblaje envía unos {1} caracteres a {0}.",
   "kitty.languages.making": "Creando pestañas de idioma…",
   "kitty.languages.noAnswer": "Clips Kitty no respondió. Inténtalo de nuevo.",
   "kitty.languages.noVoice": "Sin voz: solo subtítulos",

@@ -65,6 +65,12 @@ pub(crate) const SPEEDS: (f64, f64) = (0.5, 2.0);
 /// the app is opened (ux:voice: it still said closed 20 s later). Never for
 /// a paid engine: each of those asks would reach its service.
 pub(crate) const RECHECK: Duration = Duration::from_secs(4);
+/// What a quiet look at the engines (`recheck`, while the pane is open and
+/// the picked voice can speak) is about: its answer changes the form only
+/// when an engine changed, so Voice from says "Open Voicebox to use it."
+/// beside a voice app closed since (ux:voice-2), and no voice list is asked
+/// for an unchanged engine (a paid engine's list would reach its service).
+const QUIET: &str = "quiet";
 /// The residual key of a voice-over line's pieces (its sound and its
 /// captions): `{take, line, text, voice, language, speed}`.
 pub(crate) const VOICE_KEY: &str = "kittyVoice";
@@ -491,6 +497,10 @@ pub(crate) struct Ctx {
     pub playhead: f64,
     pub open: bool,
     pub line: Option<Line>,
+    /// How many voice-over sound pieces the showing tab has: fewer than
+    /// right after a make means it was taken back (Ctrl+Z), and the form
+    /// stops saying it was added (ux:voice-2).
+    pub voice_pieces: usize,
 }
 
 /// The form's state.
@@ -534,6 +544,9 @@ pub(crate) struct Page {
     /// says (ux:voice).
     pub asked: Option<Vec<String>>,
     pub made: Option<Vec<String>>,
+    /// After a make: `Some(None)` until the timeline is next looked at,
+    /// then `Some(Some(n))`, the voice-over pieces the tab had then.
+    pub made_pieces: Option<Option<usize>>,
 }
 
 impl Default for Page {
@@ -561,6 +574,7 @@ impl Default for Page {
             seed: 0,
             asked: None,
             made: None,
+            made_pieces: None,
         }
     }
 }
@@ -842,17 +856,70 @@ impl Voice {
             self.ask_options(project, now);
             return false;
         }
-        let stuck =
-            self.page.problem().is_some() && self.page.engine().is_some_and(|engine| !engine.paid);
+        let problem = self.page.problem().is_some();
+        let paid = self.page.engine().is_some_and(|engine| engine.paid);
         let due = self
             .checked_at
             .is_none_or(|at| now.saturating_duration_since(at) >= RECHECK);
-        if !stuck || !due || self.waiting_for("voice.options") || self.waiting_for("voice.voices") {
+        if !due || self.waiting_for("voice.options") || self.waiting_for("voice.voices") {
+            return false;
+        }
+        // A paid engine that can't speak is left to Try again.
+        if problem && paid {
             return false;
         }
         self.checked_at = Some(now);
-        self.refresh(project, now);
+        if problem {
+            self.refresh(project, now);
+        } else {
+            self.ask_quiet_options(project, now);
+        }
         false
+    }
+
+    /// The engines asked again quietly: no list is asked and nothing
+    /// changes unless an engine did (ux:voice-2). The host answers from
+    /// its own settings and a look at the voice apps on this PC; a paid
+    /// service is never asked.
+    fn ask_quiet_options(&mut self, project: Option<&str>, now: Instant) {
+        let Some(project) = project else {
+            return;
+        };
+        if !self.page.offered || !self.page.loaded {
+            return;
+        }
+        self.ask(
+            project,
+            "voice.options",
+            json!({ "locale": crate::i18n::current() }),
+            Some((now, ANSWER_WAIT)),
+            (QUIET.to_owned(), String::new()),
+        );
+    }
+
+    /// The timeline's voice-over pieces as last seen: after a make, fewer
+    /// than right after it means it was taken back, and the form no longer
+    /// says it was added, nor that the same script would add a copy
+    /// (ux:voice-2). True when the form changed.
+    pub fn pieces(&mut self, ctx: &Ctx) -> bool {
+        match self.page.made_pieces {
+            Some(None) => {
+                self.page.made_pieces = Some(Some(ctx.voice_pieces));
+                false
+            }
+            Some(Some(seen)) if ctx.voice_pieces < seen => {
+                self.page.made_pieces = None;
+                self.page.made = None;
+                self.page.done = None;
+                self.page.note = None;
+                true
+            }
+            Some(Some(seen)) if ctx.voice_pieces > seen => {
+                self.page.made_pieces = Some(Some(ctx.voice_pieces));
+                false
+            }
+            _ => false,
+        }
     }
 
     /// The options asked afresh, and the picked engine's voices after them.
@@ -1141,6 +1208,11 @@ impl Voice {
             .into_iter()
             .partition(|waiting| waiting.until.is_some_and(|until| until <= now));
         self.waiting = kept;
+        // A quiet look that had no answer says nothing: the next one asks again.
+        let late: Vec<Waiting> = late
+            .into_iter()
+            .filter(|waiting| waiting.about.0 != QUIET)
+            .collect();
         if late.is_empty() {
             return false;
         }
@@ -1209,7 +1281,14 @@ impl Voice {
                 language,
                 speed,
             } => {
-                if self.take(re).is_none() {
+                let Some(waiting) = self.take(re) else {
+                    return false;
+                };
+                if waiting.about.0 == QUIET
+                    && self.page.loaded
+                    && engines == self.page.engines
+                    && languages == self.page.languages
+                {
                     return false;
                 }
                 let engine_ids: Vec<String> = engines.iter().map(|e| e.id.clone()).collect();
@@ -1325,6 +1404,7 @@ impl Voice {
                 let action = action.or(self.making_action()).unwrap_or(Action::Make);
                 if action == Action::Make {
                     self.page.made = self.page.asked.take();
+                    self.page.made_pieces = Some(None);
                 }
                 self.page.asked = None;
                 self.page.making = Making::Idle;
@@ -1487,6 +1567,22 @@ fn line_of(doc: &concat_doc::model::Model, id: &str) -> Option<Line> {
         })
 }
 
+/// The voice-over sound pieces on the showing tab.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn voice_pieces(doc: &concat_doc::model::Model) -> usize {
+    use crate::doc_view;
+    let Some(sequence) = doc_view::showing(doc) else {
+        return 0;
+    };
+    doc_view::items_of(doc, sequence)
+        .into_iter()
+        .filter(|(_, item)| {
+            doc_view::title(item).is_none()
+                && concat_doc::kitty::get(&item.residual, VOICE_KEY).is_some()
+        })
+        .count()
+}
+
 /// The timeline as the form needs it, from the studio.
 #[cfg_attr(not(windows), allow(dead_code))]
 fn ctx_of(studio: &crate::studio::Studio) -> Ctx {
@@ -1498,6 +1594,7 @@ fn ctx_of(studio: &crate::studio::Studio) -> Ctx {
         playhead: f64::from(studio.playhead).max(0.0),
         open: studio.speech.open,
         line,
+        voice_pieces: voice_pieces(studio.doc()),
     }
 }
 
@@ -1857,6 +1954,7 @@ pub(crate) fn wire(app: &crate::ui::App) {
                         if ctx.open {
                             changed |= voice.selection(&ctx, project.as_deref(), Instant::now());
                         }
+                        changed |= voice.pieces(&ctx);
                         changed |= voice.recheck(&ctx, project.as_deref(), Instant::now());
                     }
                     if changed && let Some(app) = weak.upgrade() {

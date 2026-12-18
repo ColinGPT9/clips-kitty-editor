@@ -77,6 +77,8 @@
   "kitty.languages.installing": "در حال نصب…",
   "kitty.languages.keep": "نگه دار",
   "kitty.languages.make": "ساخت زبانه‌های زبان",
+  "kitty.languages.makes": "ساخته می‌شود: {0}.",
+  "kitty.languages.makesPaid": "دوبله حدود {1} نویسه به {0} می‌فرستد.",
   "kitty.languages.making": "در حال ساخت زبانه‌های زبان…",
   "kitty.languages.noAnswer": "Clips Kitty پاسخ نداد. دوباره امتحان کنید.",
   "kitty.languages.noVoice": "بدون صدا: فقط زیرنویس",

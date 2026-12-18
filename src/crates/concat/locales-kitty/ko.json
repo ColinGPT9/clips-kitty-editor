@@ -77,6 +77,8 @@
   "kitty.languages.installing": "설치 중…",
   "kitty.languages.keep": "유지",
   "kitty.languages.make": "언어 탭 만들기",
+  "kitty.languages.makes": "만들 언어: {0}.",
+  "kitty.languages.makesPaid": "더빙은 {0}에 약 {1}자를 보냅니다.",
   "kitty.languages.making": "언어 탭 만드는 중…",
   "kitty.languages.noAnswer": "Clips Kitty가 응답하지 않았습니다. 다시 시도하세요.",
   "kitty.languages.noVoice": "음성 없음: 자막만",

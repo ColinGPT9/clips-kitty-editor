@@ -29,6 +29,7 @@ fn ctx() -> Ctx {
         playhead: 4.25,
         open: true,
         line: None,
+        voice_pieces: 0,
     }
 }
 
@@ -1037,10 +1038,135 @@ fn an_open_pane_asks_again_about_a_closed_app_until_it_opens() {
     );
     assert_eq!(voice.page.problem(), None);
     assert_eq!(voice.page.voice.as_deref(), Some("voicebox:p1"));
-    // Ready now: nothing more is asked.
+    // Ready now: only a quiet look at the engines (ux:voice-2), and with
+    // nothing changed no voice list is asked and the form stays as it is.
     let asks = voice.asks().count();
-    voice.recheck(&open, Some(PROJECT), later + RECHECK * 3);
-    assert_eq!(voice.asks().count(), asks);
+    let quiet_at = later + RECHECK * 3;
+    voice.recheck(&open, Some(PROJECT), quiet_at);
+    assert_eq!(voice.asks().count(), asks + 1);
+    let (re, kind, _) = last_ask(&voice);
+    assert_eq!(kind, "voice.options");
+    let before = voice.page.clone();
+    assert!(!send(
+        &mut voice,
+        json!({ "kind": "options", "re": re, "engine": "kokoro", "language": "en",
+                "languages": [{ "code": "en", "name": "English" }],
+                "engines": [
+                    { "id": "kokoro", "name": "Built-in", "ready": true },
+                    { "id": "voicebox", "name": "Voicebox", "ready": true, "pace": false }
+                ] }),
+        quiet_at,
+    ));
+    assert_eq!(voice.page, before, "an unchanged answer changes nothing");
+    assert_eq!(voice.asks().count(), asks + 1, "no voice list asked");
+}
+
+#[test]
+fn a_quiet_look_names_a_voice_app_closed_since_beside_it() {
+    // ux:voice-2: Voice from showed no "closed" note on Voicebox while it
+    // was closed and another voice was picked.
+    let now = Instant::now();
+    let mut voice = ready(now);
+    let open = ctx();
+    voice.recheck(&open, Some(PROJECT), now);
+    let (re, _, _) = last_ask(&voice);
+    let opened = json!([
+        { "id": "kokoro", "name": "Built-in", "ready": true },
+        { "id": "voicebox", "name": "Voicebox", "ready": true, "pace": false },
+        { "id": "elevenlabs", "name": "ElevenLabs", "ready": true, "paid": true,
+          "speed": { "min": 0.7, "max": 1.2 } }
+    ]);
+    let options = |re: u64, engines: &Value| {
+        json!({ "kind": "options", "re": re, "engines": engines, "engine": "kokoro",
+                "languages": [{ "code": "en", "name": "English" }, { "code": "es", "name": "Spanish" }],
+                "language": "en", "speed": { "min": 0.5, "max": 2 } })
+    };
+    send(&mut voice, options(re, &opened), now);
+    let (re, kind, _) = last_ask(&voice);
+    assert_eq!(kind, "voice.voices");
+    send(
+        &mut voice,
+        json!({ "kind": "voices", "re": re, "engine": "kokoro", "language": "en",
+                "voices": [{ "id": "kokoro:af_heart", "label": "Heart" }], "default": "kokoro:af_heart" }),
+        now,
+    );
+    assert_eq!(
+        engine_detail(&voice.page, &voice.page.engines[1].clone()),
+        ""
+    );
+    // Voicebox is closed now; the next quiet look says so beside it.
+    let later = now + RECHECK;
+    voice.recheck(&open, Some(PROJECT), later);
+    let (re, kind, _) = last_ask(&voice);
+    assert_eq!(kind, "voice.options");
+    let closed = json!([
+        { "id": "kokoro", "name": "Built-in", "ready": true },
+        { "id": "voicebox", "name": "Voicebox", "ready": false, "code": "not_running",
+          "message": "Open Voicebox to use it.", "pace": false },
+        { "id": "elevenlabs", "name": "ElevenLabs", "ready": true, "paid": true,
+          "speed": { "min": 0.7, "max": 1.2 } }
+    ]);
+    assert!(send(&mut voice, options(re, &closed), later));
+    assert_eq!(
+        engine_detail(&voice.page, &voice.page.engines[1].clone()),
+        "Open Voicebox to use it."
+    );
+    assert_eq!(
+        voice.page.engine.as_deref(),
+        Some("kokoro"),
+        "the pick stays"
+    );
+    // A quiet look with no answer says nothing.
+    voice.recheck(&open, Some(PROJECT), later + RECHECK * 2);
+    let _ = last_ask(&voice);
+    let _ = send(
+        &mut voice,
+        json!({ "kind": "voices", "re": last_ask(&voice).0, "engine": "kokoro", "language": "en",
+                "voices": [{ "id": "kokoro:af_heart", "label": "Heart" }], "default": "kokoro:af_heart" }),
+        later,
+    );
+    voice.recheck(&open, Some(PROJECT), later + RECHECK * 4);
+    assert_eq!(last_ask(&voice).1, "voice.options");
+    voice.tick(later + RECHECK * 4 + crate::kitty_voice::ANSWER_WAIT * 2);
+    assert!(voice.page.error.is_none(), "{:?}", voice.page.error);
+}
+
+#[test]
+fn a_voice_over_taken_back_no_longer_says_it_was_added() {
+    // ux:voice-2: after Ctrl+Z removed it, the pane still said "Added the
+    // voice-over at 0.00 s. Lines: 2." and Make's tooltip that it was
+    // already on the timeline.
+    let now = Instant::now();
+    let mut voice = ready(now);
+    let again = crate::i18n::t("kitty.voice.makeAgainTip");
+    voice.edit("One.\nTwo.");
+    voice.make(&ctx(), Some(PROJECT), now);
+    let (re, _, _) = last_ask(&voice);
+    send(
+        &mut voice,
+        json!({ "kind": "done", "re": re, "action": "make", "lines": 2, "start": 0.0 }),
+        now,
+    );
+    assert!(voice.page.done.is_some());
+    let with = |n: usize| Ctx {
+        voice_pieces: n,
+        ..ctx()
+    };
+    // The timeline is looked at once the pieces are in.
+    assert!(!voice.pieces(&with(3)));
+    assert!(!voice.pieces(&with(3)));
+    assert!(
+        crate::kitty_voice::data(&voice.page)
+            .act_tip
+            .contains(again.as_str())
+    );
+    // Ctrl+Z: fewer pieces than right after the make.
+    assert!(voice.pieces(&with(1)));
+    let data = crate::kitty_voice::data(&voice.page);
+    assert_eq!(data.done.as_str(), "");
+    assert!(!data.act_tip.contains(again.as_str()), "{}", data.act_tip);
+    // Nothing more to follow.
+    assert!(!voice.pieces(&with(0)));
 }
 
 #[test]
@@ -1071,6 +1197,54 @@ fn a_closed_pane_or_a_paid_engine_is_not_asked_about_again() {
     let asks = voice.asks().count();
     voice.recheck(&ctx(), Some(PROJECT), now + RECHECK * 5);
     assert_eq!(voice.asks().count(), asks, "a paid engine is not polled");
+    // ElevenLabs that can speak: the quiet look asks the engines (the
+    // app's own settings, never ElevenLabs), and no ElevenLabs voice list.
+    let mut voice = ready(now);
+    voice.pick_engine(2, Some(PROJECT), now);
+    let (re, _, _) = last_ask(&voice);
+    send(
+        &mut voice,
+        json!({ "kind": "voices", "re": re, "engine": "elevenlabs", "language": "en",
+                "voices": [{ "id": "elevenlabs:v1", "label": "Rachel" }], "default": "elevenlabs:v1" }),
+        now,
+    );
+    voice.recheck(&ctx(), Some(PROJECT), now);
+    let (re, kind, _) = last_ask(&voice);
+    assert_eq!(kind, "voice.options");
+    send(
+        &mut voice,
+        json!({ "kind": "options", "re": re, "engines": engines(), "engine": "kokoro",
+                "languages": [{ "code": "en", "name": "English" }, { "code": "es", "name": "Spanish" }],
+                "language": "en", "speed": { "min": 0.5, "max": 2 } }),
+        now,
+    );
+    // The pane opening asked afresh, so the list once more.
+    let (re, kind, _) = last_ask(&voice);
+    assert_eq!(kind, "voice.voices");
+    send(
+        &mut voice,
+        json!({ "kind": "voices", "re": re, "engine": "elevenlabs", "language": "en",
+                "voices": [{ "id": "elevenlabs:v1", "label": "Rachel" }], "default": "elevenlabs:v1" }),
+        now,
+    );
+    for later in 1..6 {
+        voice.recheck(&ctx(), Some(PROJECT), now + RECHECK * later);
+        let (re, kind, params) = last_ask(&voice);
+        assert_eq!(kind, "voice.options", "{params}");
+        send(
+            &mut voice,
+            json!({ "kind": "options", "re": re, "engines": engines(), "engine": "kokoro",
+                    "languages": [{ "code": "en", "name": "English" }, { "code": "es", "name": "Spanish" }],
+                    "language": "en", "speed": { "min": 0.5, "max": 2 } }),
+            now + RECHECK * later,
+        );
+        assert!(
+            voice
+                .asks()
+                .all(|ask| ask.kind != "voice.voices" || ask.seq < re),
+            "no ElevenLabs list is polled"
+        );
+    }
     let data = crate::kitty_voice::data(&voice.page);
     assert!(data.engine_retry, "Try again is there for it");
 }
@@ -1197,6 +1371,17 @@ fn the_forms_controls_take_the_keyboard_and_tell_a_screen_reader_what_they_are()
     assert!(
         page.contains("VoiceSpeed {\n                    name: I18n.t(\"kitty.voice.speed\");")
     );
+    // The fields scroll in a Flickable (ux:voice-2): Slint's Tab passes over
+    // a control a plain clip hides, so with a tall script box Tab went from
+    // the script straight to Make voice-over.
+    let scroll = &page[page.find("component VoiceScroll").expect("VoiceScroll")..];
+    let scroll = &scroll[..scroll.find("\n}\n").unwrap()];
+    assert!(scroll.contains("flick := Flickable {"));
+    assert!(scroll.contains("interactive: false;"));
+    assert!(!scroll.contains("clip: root.scrolls;"));
+    assert!(!scroll.contains("TouchArea"));
+    let flick_at = scroll.find("flick := Flickable {").unwrap();
+    assert!(flick_at < scroll.find("@children").unwrap());
     // Every control of the scrolled fields brings itself into view when it
     // takes the keyboard: the script, the three dropdowns, the speed and
     // the captions switch.

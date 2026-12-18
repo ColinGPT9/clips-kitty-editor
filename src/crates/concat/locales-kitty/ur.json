@@ -77,6 +77,8 @@
   "kitty.languages.installing": "انسٹال ہو رہا ہے…",
   "kitty.languages.keep": "رکھیں",
   "kitty.languages.make": "زبان کے ٹیب بنائیں",
+  "kitty.languages.makes": "بنیں گی: {0}۔",
+  "kitty.languages.makesPaid": "ڈبنگ {0} کو تقریباً {1} حروف بھیجتی ہے۔",
   "kitty.languages.making": "زبان کے ٹیب بن رہے ہیں…",
   "kitty.languages.noAnswer": "Clips Kitty نے جواب نہیں دیا۔ دوبارہ کوشش کریں۔",
   "kitty.languages.noVoice": "آواز نہیں: صرف کیپشن",

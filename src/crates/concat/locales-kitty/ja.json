@@ -77,6 +77,8 @@
   "kitty.languages.installing": "インストール中…",
   "kitty.languages.keep": "残す",
   "kitty.languages.make": "言語タブを作る",
+  "kitty.languages.makes": "作成: {0}。",
+  "kitty.languages.makesPaid": "吹き替えで約{1}文字を{0}に送ります。",
   "kitty.languages.making": "言語タブを作っています…",
   "kitty.languages.noAnswer": "Clips Kitty から応答がありません。もう一度お試しください。",
   "kitty.languages.noVoice": "音声なし: 字幕のみ",

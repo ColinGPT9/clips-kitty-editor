@@ -77,6 +77,8 @@
   "kitty.languages.installing": "Instaliranje…",
   "kitty.languages.keep": "Zadrži",
   "kitty.languages.make": "Izradi kartice jezika",
+  "kitty.languages.makes": "Izradit će: {0}.",
+  "kitty.languages.makesPaid": "Sinkronizacija šalje oko {1} znakova u {0}.",
   "kitty.languages.making": "Izrada kartica jezika…",
   "kitty.languages.noAnswer": "Clips Kitty nije odgovorio. Pokušaj ponovno.",
   "kitty.languages.noVoice": "Nema glasa: samo titlovi",

@@ -77,6 +77,8 @@
   "kitty.languages.installing": "Telepítés…",
   "kitty.languages.keep": "Megtartás",
   "kitty.languages.make": "Nyelvi lapok készítése",
+  "kitty.languages.makes": "Elkészül: {0}.",
+  "kitty.languages.makesPaid": "A szinkron körülbelül {1} karaktert küld ide: {0}.",
   "kitty.languages.making": "Nyelvi lapok készítése…",
   "kitty.languages.noAnswer": "A Clips Kitty nem válaszolt. Próbáld újra.",
   "kitty.languages.noVoice": "Nincs hang: csak felirat",

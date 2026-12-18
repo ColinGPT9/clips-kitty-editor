@@ -77,6 +77,8 @@
   "kitty.languages.installing": "Đang cài…",
   "kitty.languages.keep": "Giữ lại",
   "kitty.languages.make": "Tạo thẻ ngôn ngữ",
+  "kitty.languages.makes": "Sẽ tạo: {0}.",
+  "kitty.languages.makesPaid": "Lồng tiếng gửi khoảng {1} ký tự tới {0}.",
   "kitty.languages.making": "Đang tạo thẻ ngôn ngữ…",
   "kitty.languages.noAnswer": "Clips Kitty không trả lời. Hãy thử lại.",
   "kitty.languages.noVoice": "Không có giọng: chỉ phụ đề",

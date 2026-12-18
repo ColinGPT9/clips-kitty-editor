@@ -77,6 +77,8 @@
   "kitty.languages.installing": "กำลังติดตั้ง…",
   "kitty.languages.keep": "เก็บไว้",
   "kitty.languages.make": "สร้างแท็บภาษา",
+  "kitty.languages.makes": "จะสร้าง: {0}",
+  "kitty.languages.makesPaid": "การพากย์จะส่งประมาณ {1} ตัวอักษรไปยัง {0}",
   "kitty.languages.making": "กำลังสร้างแท็บภาษา…",
   "kitty.languages.noAnswer": "Clips Kitty ไม่ตอบ ลองอีกครั้ง",
   "kitty.languages.noVoice": "ไม่มีเสียง: คำบรรยายเท่านั้น",

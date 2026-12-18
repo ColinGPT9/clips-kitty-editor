@@ -77,6 +77,8 @@
   "kitty.languages.installing": "Wird installiert…",
   "kitty.languages.keep": "Behalten",
   "kitty.languages.make": "Sprach-Tabs erstellen",
+  "kitty.languages.makes": "Erstellt: {0}.",
+  "kitty.languages.makesPaid": "Die Vertonung sendet etwa {1} Zeichen an {0}.",
   "kitty.languages.making": "Sprach-Tabs werden erstellt…",
   "kitty.languages.noAnswer": "Clips Kitty hat nicht geantwortet. Versuche es noch einmal.",
   "kitty.languages.noVoice": "Keine Stimme: nur Untertitel",

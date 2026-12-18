@@ -874,3 +874,120 @@ fn the_language_box_shows_the_language_the_data_names() {
             .contains("choice-held: true;")
     );
 }
+
+// ── what Make will make, and fresh Voice lists (ux:voice-2) ──
+
+#[test]
+fn make_says_every_language_it_will_make_and_what_a_paid_dub_sends() {
+    let _english = english();
+    let now = Instant::now();
+    let mut langs = ready_page(now);
+    // ready_page's options remember Spanish and Swahili as ticked (German
+    // has a tab): both are named beside Make, though the list may show
+    // neither, and neither is dropped.
+    assert_eq!(
+        langs.page.makes("en"),
+        "Makes: Spanish (Español), Swahili (Kiswahili)."
+    );
+    assert_eq!(langs.page.picked, vec!["es".to_owned(), "sw".to_owned()]);
+    assert_eq!(
+        crate::kitty_langs::data(&langs.page).makes.as_str(),
+        langs.page.makes("en")
+    );
+    // A paid dub says about how many characters it sends: one language
+    // that can be dubbed (Swahili can't) times the clip's captions.
+    let mut paid = options(0);
+    paid["paid"] = json!({ "name": "ElevenLabs", "characters": 1234 });
+    langs.try_again(Some(PROJECT), now);
+    let (re, _) = last(&langs, "languages.options");
+    paid["re"] = json!(re);
+    send(&mut langs, paid, now);
+    assert_eq!(
+        langs.page.makes("en"),
+        "Makes: Spanish (Español), Swahili (Kiswahili).",
+        "no dub, nothing sent"
+    );
+    langs.dub_toggled(true, Some(PROJECT), now);
+    assert_eq!(
+        langs.page.makes("en"),
+        "Makes: Spanish (Español), Swahili (Kiswahili). The dub sends about 1,234 characters to ElevenLabs."
+    );
+    langs.toggled("fr", true, Some(PROJECT), now);
+    assert!(
+        langs
+            .page
+            .makes("en")
+            .ends_with("about 2,468 characters to ElevenLabs."),
+        "{}",
+        langs.page.makes("en")
+    );
+    // Nothing ticked: nothing said.
+    for code in ["es", "sw", "fr"] {
+        langs.toggled(code, false, Some(PROJECT), now);
+    }
+    assert_eq!(langs.page.makes("en"), "");
+    // A bad paid block is refused.
+    let mut bad = options(1);
+    bad["paid"] = json!({ "name": "ElevenLabs" });
+    assert!(parse(&bad).is_err());
+    let page = ui("dialogs/kitty-languages.slint");
+    let makes = page.find("if root.data.makes != \"\"").expect("the line");
+    let button = page.find("I18n.t(\"kitty.languages.make\")").expect("Make");
+    assert!(makes < button, "said right above Make");
+}
+
+#[test]
+fn the_voice_lists_are_asked_again_when_the_page_shows_or_the_offer_is_said_again() {
+    let _english = english();
+    let now = Instant::now();
+    let mut langs = ready_page(now);
+    langs.dub_toggled(true, Some(PROJECT), now);
+    let (re, _) = last(&langs, "languages.voices");
+    send(
+        &mut langs,
+        json!({ "project": PROJECT, "kind": "voices", "re": re, "language": "es",
+            "voices": [{ "id": "ef_dora", "label": "Dora", "ready": true }],
+            "default": "ef_dora", "message": "" }),
+        now,
+    );
+    let voice_asks = |langs: &Langs| {
+        langs
+            .asks()
+            .filter(|ask| ask.kind == "languages.voices")
+            .count()
+    };
+    let before = voice_asks(&langs);
+    // The usual voice changed in Settings > Voice; back on the Editor page
+    // the app says its offer again: the options, then the lists, afresh.
+    assert!(send(
+        &mut langs,
+        json!({ "project": PROJECT, "kind": "offer", "available": true }),
+        now,
+    ));
+    assert!(langs.page.voices.is_empty());
+    let (re, _) = last(&langs, "languages.options");
+    send(&mut langs, options(re), now);
+    assert_eq!(voice_asks(&langs), before + 1);
+    let (re, params) = last(&langs, "languages.voices");
+    assert_eq!(params["language"], "es");
+    send(
+        &mut langs,
+        json!({ "project": PROJECT, "kind": "voices", "re": re, "language": "es",
+            "voices": [{ "id": "elevenlabs:v1", "label": "Rachel", "ready": true }],
+            "default": "elevenlabs:v1", "message": "" }),
+        now,
+    );
+    let (labels, _, _, _) = langs.page.voice_choices("es");
+    assert!(labels.iter().any(|label| label == "Rachel"), "{labels:?}");
+    // Shown again: the same.
+    langs.shown(false, Some(PROJECT), now);
+    langs.shown(true, Some(PROJECT), now);
+    assert!(langs.page.voices.is_empty());
+    let (re, _) = last(&langs, "languages.options");
+    send(&mut langs, options(re), now);
+    assert_eq!(voice_asks(&langs), before + 2);
+    // Never on a clock.
+    let asks = langs.asks().count();
+    langs.tick(Some(PROJECT), now + Duration::from_secs(5));
+    assert_eq!(langs.asks().count(), asks);
+}

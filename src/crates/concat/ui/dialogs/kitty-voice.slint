@@ -287,16 +287,20 @@ component VoiceSpeed inherits Rectangle {
 // height, as before. A control that takes the keyboard while out of view
 // is scrolled into view (`reveal-at`), as the script box already does with
 // its caret (ux:voice).
+//
+// The fields sit in a Flickable, not in a clipped Rectangle (ux:voice-2):
+// Slint's Tab passes over a control that a clip hides unless the clip is a
+// Flickable's, so with a tall script box Tab went from the script straight
+// to Make voice-over and skipped Voice from, Language, Voice, Speed and
+// Captions. In a Flickable each of them takes the Tab in turn, and its
+// `reveal-at` scrolls it into view.
 component VoiceScroll inherits Rectangle {
     in property <bool> scrolls;
 
     property <length> overflow: root.scrolls ? Math.max(0px, content.preferred-height - root.height) : 0px;
-    property <length> offset;
-    property <length> at: Math.max(-root.overflow, Math.min(0px, root.offset));
 
     min-height: root.scrolls ? 48px : content.preferred-height;
     preferred-height: content.preferred-height;
-    clip: root.scrolls;
 
     /// Brings the part at window height `y`, `h` tall, into view: from
     /// above when it is above, from below when it is below, not at all
@@ -306,23 +310,27 @@ component VoiceScroll inherits Rectangle {
             return;
         }
         if (y - root.absolute-position.y < 0px) {
-            root.offset = root.at - (y - root.absolute-position.y) + 8px;
+            flick.viewport-y = Math.max(-root.overflow, Math.min(0px,
+                flick.viewport-y - (y - root.absolute-position.y) + 8px));
         } else if (y - root.absolute-position.y + h > root.height) {
-            root.offset = root.at - (y - root.absolute-position.y + h - root.height) - 8px;
+            flick.viewport-y = Math.max(-root.overflow, Math.min(0px,
+                flick.viewport-y - (y - root.absolute-position.y + h - root.height) - 8px));
         }
     }
 
-    wheel := TouchArea {
-        scroll-event(event) => {
-            if (!root.scrolls) {
-                return EventResult.reject;
-            }
-            root.offset = root.at + event.delta-y;
-            return EventResult.accept;
-        }
+    flick := Flickable {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        viewport-width: root.width;
+        viewport-height: Math.max(root.height, content.preferred-height);
+        // Scrolled by the wheel and by the keyboard, never by a drag: a
+        // drag over the script box is a selection.
+        interactive: false;
 
         content := VerticalLayout {
-            y: root.at;
+            width: root.width;
             height: self.preferred-height;
 
             @children
@@ -335,8 +343,8 @@ component VoiceScroll inherits Rectangle {
         height: root.height;
         viewport: root.height;
         content: root.height + root.overflow;
-        offset: -root.at;
-        scrolled(to) => { root.offset = -to; }
+        offset: -flick.viewport-y;
+        scrolled(to) => { flick.viewport-y = -to; }
     }
 }
 

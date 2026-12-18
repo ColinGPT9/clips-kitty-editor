@@ -77,6 +77,8 @@
   "kitty.languages.installing": "Quraşdırılır…",
   "kitty.languages.keep": "Saxla",
   "kitty.languages.make": "Dil tabları yarat",
+  "kitty.languages.makes": "Yaradılacaq: {0}.",
+  "kitty.languages.makesPaid": "Dublyaj {0} xidmətinə təxminən {1} simvol göndərir.",
   "kitty.languages.making": "Dil tabları yaradılır…",
   "kitty.languages.noAnswer": "Clips Kitty cavab vermədi. Yenidən cəhd edin.",
   "kitty.languages.noVoice": "Səs yoxdur: yalnız altyazı",

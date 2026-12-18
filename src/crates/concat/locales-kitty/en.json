@@ -77,6 +77,8 @@
   "kitty.languages.installing": "Installing…",
   "kitty.languages.keep": "Keep it",
   "kitty.languages.make": "Make language tabs",
+  "kitty.languages.makes": "Makes: {0}.",
+  "kitty.languages.makesPaid": "The dub sends about {1} characters to {0}.",
   "kitty.languages.making": "Making language tabs…",
   "kitty.languages.noAnswer": "Clips Kitty did not answer. Try again.",
   "kitty.languages.noVoice": "No voice: captions only",

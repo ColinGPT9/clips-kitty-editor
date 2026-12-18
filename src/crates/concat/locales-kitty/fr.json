@@ -77,6 +77,8 @@
   "kitty.languages.installing": "Installation…",
   "kitty.languages.keep": "Garder",
   "kitty.languages.make": "Créer les onglets de langue",
+  "kitty.languages.makes": "Crée : {0}.",
+  "kitty.languages.makesPaid": "Le doublage envoie environ {1} caractères à {0}.",
   "kitty.languages.making": "Création des onglets de langue…",
   "kitty.languages.noAnswer": "Clips Kitty n'a pas répondu. Réessayez.",
   "kitty.languages.noVoice": "Pas de voix : sous-titres seulement",

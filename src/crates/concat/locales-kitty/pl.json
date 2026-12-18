@@ -77,6 +77,8 @@
   "kitty.languages.installing": "Instalowanie…",
   "kitty.languages.keep": "Zostaw",
   "kitty.languages.make": "Utwórz karty języków",
+  "kitty.languages.makes": "Utworzy: {0}.",
+  "kitty.languages.makesPaid": "Dubbing wysyła około {1} znaków do {0}.",
   "kitty.languages.making": "Tworzenie kart języków…",
   "kitty.languages.noAnswer": "Clips Kitty nie odpowiedział. Spróbuj ponownie.",
   "kitty.languages.noVoice": "Brak głosu: tylko napisy",

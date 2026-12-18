@@ -77,6 +77,8 @@
   "kitty.languages.installing": "正在安装…",
   "kitty.languages.keep": "保留",
   "kitty.languages.make": "生成语言标签页",
+  "kitty.languages.makes": "将制作：{0}。",
+  "kitty.languages.makesPaid": "配音会向 {0} 发送约 {1} 个字符。",
   "kitty.languages.making": "正在生成语言标签页…",
   "kitty.languages.noAnswer": "Clips Kitty 没有回应。请重试。",
   "kitty.languages.noVoice": "无声音：仅字幕",

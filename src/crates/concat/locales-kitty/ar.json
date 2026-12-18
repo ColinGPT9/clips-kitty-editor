@@ -77,6 +77,8 @@
   "kitty.languages.installing": "جارٍ التثبيت…",
   "kitty.languages.keep": "احتفظ بها",
   "kitty.languages.make": "أنشئ علامات تبويب اللغات",
+  "kitty.languages.makes": "سيُنشئ: {0}.",
+  "kitty.languages.makesPaid": "ترسل الدبلجة نحو {1} حرف إلى {0}.",
   "kitty.languages.making": "جارٍ إنشاء علامات تبويب اللغات…",
   "kitty.languages.noAnswer": "لم يرد Clips Kitty. حاول مرة أخرى.",
   "kitty.languages.noVoice": "لا صوت: ترجمة نصية فقط",

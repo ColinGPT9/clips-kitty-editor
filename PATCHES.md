@@ -1683,6 +1683,52 @@ in `ui/timeline/tray.slint`, `ui/workspace/timeline-pane.slint`,
 row); `ui/primitives/select.slint` (`name`, `has-focus`, the combo box
 role); `ui/dialogs/kitty-languages.slint` (`KittySwitch.has-focus`).
 
+### 22a. Fix round ux:voice-2 (2026-12-18)
+
+- **Tab reaches every field.** `VoiceScroll` (the pane's scrolled fields)
+  holds them in a `Flickable` (not interactive: the wheel and the keyboard
+  scroll it, a drag over the script is a selection) instead of a clipped
+  `Rectangle`. Slint's Tab passes over a control a clip hides unless that
+  clip is a Flickable's (`is_visible_or_clipped_by_flickable`), so with a
+  tall script box Tab went from Script straight to Make voice-over. Now the
+  order is Script, Voice from, (Try again while a voice app is closed),
+  Language, Voice, Speed, Captions, Make voice-over, and Shift+Tab the exact
+  reverse; each field still scrolls itself into view (`reveal-at`), and Make
+  stays pinned.
+- **A voice app closed since says so in Voice from.** While the pane is open
+  and the picked voice can speak, the options are asked again quietly every
+  `RECHECK` (4 s): the host answers from its own settings and a look at the
+  voice apps on this PC (never a paid service). A quiet answer with the same
+  engines and languages changes nothing and asks no voice list; one with a
+  changed engine is taken as any options answer, so Voicebox's row shows
+  "Open Voicebox to use it." beside it. A quiet ask with no answer gives up
+  silently. A paid engine that can't speak is still left to Try again.
+- **A voice-over taken back is no longer "added".** `Ctx.voice_pieces` counts
+  the voice-over sound pieces on the showing tab; after a make the first
+  count is kept, and fewer than that (Ctrl+Z) clears "Added the voice-over
+  at ...", its note, and Make's "the same script adds another copy".
+- **Other languages: fresh Voice lists.** The lists are asked again when the
+  page is shown and when the host says its offer again (the app's Editor
+  page shown again, after Settings > Voice perhaps), never on a clock, so a
+  new usual voice or ElevenLabs key shows without reopening the clip.
+- **Other languages: what Make makes.** Above Make language tabs: "Makes:
+  Italian (Italiano), Spanish (Español)." naming every ticked language
+  without a tab, also one ticked in an earlier session and scrolled out of
+  sight (the picks are kept, never dropped). The options may carry `paid:
+  {name, characters}` (a dub spoken by a paid service, and about how many
+  characters one language's dub sends); with Dub the voice on, the line adds
+  "The dub sends about N characters to ElevenLabs." (N = characters times
+  the ticked languages that can be dubbed). `KittyLangsData.makes`.
+- **Words.** `kitty.languages.makes`, `kitty.languages.makesPaid` in all 27
+  locale files.
+- **Tests.** `kitty_voice_tests.rs`: the Flickable (source); a quiet look
+  names a voice app closed since, changes nothing when nothing changed, and
+  says nothing when unanswered; a paid engine's list is never polled; a
+  voice-over taken back no longer says it was added. `kitty_langs_tests.rs`:
+  what Make makes (hidden ticks named, the paid line, a bad `paid` refused,
+  the line above Make); the lists asked again on show and on the offer said
+  again, never on the clock.
+
 Not in this round: recording or cloning a voice (upstream's own Voice-over
 recording, `panes/voiceover.rs`, is unchanged), Cancel while the app speaks
 (the app has none yet), and starting from a selected title's start (the

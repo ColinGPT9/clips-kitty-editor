@@ -77,6 +77,8 @@
   "kitty.languages.installing": "Installazione…",
   "kitty.languages.keep": "Mantieni",
   "kitty.languages.make": "Crea schede lingua",
+  "kitty.languages.makes": "Crea: {0}.",
+  "kitty.languages.makesPaid": "Il doppiaggio invia circa {1} caratteri a {0}.",
   "kitty.languages.making": "Creazione delle schede lingua…",
   "kitty.languages.noAnswer": "Clips Kitty non ha risposto. Riprova.",
   "kitty.languages.noVoice": "Nessuna voce: solo sottotitoli",

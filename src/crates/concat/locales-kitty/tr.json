@@ -77,6 +77,8 @@
   "kitty.languages.installing": "Yükleniyor…",
   "kitty.languages.keep": "Koru",
   "kitty.languages.make": "Dil sekmeleri oluştur",
+  "kitty.languages.makes": "Oluşturulacak: {0}.",
+  "kitty.languages.makesPaid": "Dublaj {0} hizmetine yaklaşık {1} karakter gönderir.",
   "kitty.languages.making": "Dil sekmeleri oluşturuluyor…",
   "kitty.languages.noAnswer": "Clips Kitty yanıt vermedi. Yeniden deneyin.",
   "kitty.languages.noVoice": "Ses yok: yalnızca altyazı",

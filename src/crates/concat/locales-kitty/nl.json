@@ -77,6 +77,8 @@
   "kitty.languages.installing": "Installeren…",
   "kitty.languages.keep": "Behouden",
   "kitty.languages.make": "Taaltabbladen maken",
+  "kitty.languages.makes": "Maakt: {0}.",
+  "kitty.languages.makesPaid": "De nasynchronisatie stuurt ongeveer {1} tekens naar {0}.",
   "kitty.languages.making": "Taaltabbladen worden gemaakt…",
   "kitty.languages.noAnswer": "Clips Kitty gaf geen antwoord. Probeer het opnieuw.",
   "kitty.languages.noVoice": "Geen stem: alleen ondertitels",

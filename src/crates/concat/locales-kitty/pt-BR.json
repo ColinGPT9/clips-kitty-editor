@@ -77,6 +77,8 @@
   "kitty.languages.installing": "Instalando…",
   "kitty.languages.keep": "Manter",
   "kitty.languages.make": "Criar abas de idioma",
+  "kitty.languages.makes": "Vai criar: {0}.",
+  "kitty.languages.makesPaid": "A dublagem envia cerca de {1} caracteres para {0}.",
   "kitty.languages.making": "Criando abas de idioma…",
   "kitty.languages.noAnswer": "O Clips Kitty não respondeu. Tente de novo.",
   "kitty.languages.noVoice": "Sem voz: só legendas",

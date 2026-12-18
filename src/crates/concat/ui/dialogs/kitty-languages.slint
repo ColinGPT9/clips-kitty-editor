@@ -73,6 +73,10 @@ export struct KittyLangsData {
     retry: bool,
     /// A ticked language has no tab yet.
     has-new: bool,
+    /// "Makes: Italian, Spanish.": every ticked language Make will make,
+    /// those out of sight too, and with a paid dub about how many
+    /// characters it sends (ux:voice-2).
+    makes: string,
 }
 
 // A press that the keyboard can make too: a Button with a focus of its own
@@ -788,6 +792,18 @@ export component KittyLanguagesFooter inherits VerticalLayout {
             text: I18n.t1("kitty.languages.added", root.data.added);
             color: Theme.fg;
             font-size: Theme.fs;
+            wrap: word-wrap;
+            accessible-role: AccessibleRole.text;
+            accessible-label: self.text;
+        }
+
+        // Beside Make: everything it will make, so a language ticked in an
+        // earlier session and scrolled out of sight is not made (and, with a
+        // paid dub, paid for) by surprise.
+        if root.data.makes != "" && !root.data.busy: Text {
+            text: root.data.makes;
+            color: Theme.fg-muted;
+            font-size: Theme.fs-sm;
             wrap: word-wrap;
             accessible-role: AccessibleRole.text;
             accessible-label: self.text;

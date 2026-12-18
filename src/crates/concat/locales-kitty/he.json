@@ -77,6 +77,8 @@
   "kitty.languages.installing": "מתקין…",
   "kitty.languages.keep": "לשמור",
   "kitty.languages.make": "ליצור לשוניות שפה",
+  "kitty.languages.makes": "ייווצרו: {0}.",
+  "kitty.languages.makesPaid": "הדיבוב שולח בערך {1} תווים אל {0}.",
   "kitty.languages.making": "יוצר לשוניות שפה…",
   "kitty.languages.noAnswer": "Clips Kitty לא ענה. נסו שוב.",
   "kitty.languages.noVoice": "אין קול: כתוביות בלבד",

@@ -77,6 +77,8 @@
   "kitty.languages.installing": "Memasang…",
   "kitty.languages.keep": "Pertahankan",
   "kitty.languages.make": "Buat tab bahasa",
+  "kitty.languages.makes": "Akan dibuat: {0}.",
+  "kitty.languages.makesPaid": "Sulih suara mengirim sekitar {1} karakter ke {0}.",
   "kitty.languages.making": "Membuat tab bahasa…",
   "kitty.languages.noAnswer": "Clips Kitty tidak menjawab. Coba lagi.",
   "kitty.languages.noVoice": "Tanpa suara: hanya teks",

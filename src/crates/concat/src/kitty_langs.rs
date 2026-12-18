@@ -129,6 +129,10 @@ pub(crate) struct Options {
     /// The project's language tabs, by timeline id; `None` when the host
     /// did not say.
     pub tabs: Option<HashMap<String, String>>,
+    /// A dub is spoken by a paid service (ElevenLabs on the person's own
+    /// key): its name, and about how many characters one language's dub
+    /// sends (the clip's captions). `None` when a dub costs nothing.
+    pub paid: Option<(String, u64)>,
 }
 
 /// One message from the host, through `host.languages`.
@@ -350,9 +354,21 @@ fn options_in(value: &Value) -> Result<Options, String> {
         None | Some(Value::Null) => None,
         Some(flag) => Some(flag.as_bool().ok_or_else(|| bad("dub"))?),
     };
+    let paid = match value.get("paid") {
+        None | Some(Value::Null) => None,
+        Some(paid) => {
+            let name = string_in(paid, "name").map_err(|_| bad("paid.name"))?;
+            let characters = paid
+                .get("characters")
+                .and_then(Value::as_u64)
+                .ok_or_else(|| bad("paid.characters"))?;
+            Some((name, characters))
+        }
+    };
     Ok(Options {
         names_in,
         dub,
+        paid,
         tabs: tabs_in(value)?,
         languages,
         dubbing: value
@@ -522,6 +538,8 @@ pub(crate) struct Page {
     pub names_in: String,
     /// The project's language tabs, by timeline id, as the host last said.
     pub tabs: HashMap<String, String>,
+    /// A dub's paid service and the characters one language sends.
+    pub paid: Option<(String, u64)>,
 }
 
 impl Page {
@@ -546,6 +564,42 @@ impl Page {
     /// A make is asked or under way: the controls wait.
     pub fn busy(&self) -> bool {
         self.making != Making::Idle
+    }
+
+    /// What Make language tabs will make, said beside it: every ticked
+    /// language without a tab, also those ticked in an earlier session
+    /// and scrolled out of sight, so nothing hidden is made by surprise;
+    /// with a paid dub, about how many characters it sends (ux:voice-2).
+    /// Empty with nothing ticked.
+    pub fn makes(&self, ui: &str) -> String {
+        let picks = self.new_picks();
+        if picks.is_empty() {
+            return String::new();
+        }
+        let names: Vec<String> = picks
+            .iter()
+            .map(|code| self.plain_label(ui, code))
+            .collect();
+        let mut words = crate::i18n::tf("kitty.languages.makes", &[&names.join(", ")]);
+        if let Some((service, characters)) = &self.paid
+            && self.dub
+            && self.dubbing
+        {
+            let dubbed = picks
+                .iter()
+                .filter(|code| self.language(code).is_some_and(|language| language.can_dub))
+                .count() as u64;
+            if dubbed > 0 && *characters > 0 {
+                words = format!(
+                    "{words} {}",
+                    crate::i18n::tf(
+                        "kitty.languages.makesPaid",
+                        &[service, &thousands(characters * dubbed)],
+                    )
+                );
+            }
+        }
+        words
     }
 
     /// Make can be pressed.
@@ -852,7 +906,21 @@ impl Langs {
     pub fn shown(&mut self, shown: bool, project: Option<&str>, now: Instant) {
         self.page.shown = shown;
         if shown {
+            self.refresh_voices();
             self.ask_options(project, now);
+        }
+    }
+
+    /// The Voice lists asked again after the next options: the usual voice
+    /// or the ElevenLabs key may have changed in Settings > Voice since
+    /// (ux:voice-2: ElevenLabs' voices showed only after the clip was
+    /// reopened). Asked when the page is shown or the host says its offer
+    /// again, never on a clock: a paid service's list is not polled.
+    fn refresh_voices(&mut self) {
+        if !self.page.busy() {
+            self.page.voices.clear();
+            self.waiting
+                .retain(|waiting| waiting.kind != "languages.voices");
         }
     }
 
@@ -1045,6 +1113,14 @@ impl Langs {
                     self.page.tabs = tabs;
                 }
                 if self.page.offered == available {
+                    // Said again (the app's Editor page shown again, after a
+                    // visit to Settings > Voice perhaps): the Voice lists are
+                    // asked afresh while the page shows (ux:voice-2).
+                    if available && self.page.shown && !self.page.busy() {
+                        self.refresh_voices();
+                        self.ask_options(project, now);
+                        return true;
+                    }
                     return tabs_changed;
                 }
                 self.page.offered = available;
@@ -1157,8 +1233,10 @@ impl Langs {
             names_in,
             dub,
             tabs,
+            paid,
         } = options;
         let page = &mut self.page;
+        page.paid = paid;
         page.languages = languages;
         page.names_in = names_in;
         if let Some(tabs) = tabs {
@@ -1220,6 +1298,19 @@ impl Langs {
         self.waiting.clear();
         self.remember_at = None;
     }
+}
+
+/// A count with a comma between thousands, as the app writes it (1,234).
+fn thousands(n: u64) -> String {
+    let digits = n.to_string();
+    let mut out = String::new();
+    for (at, digit) in digits.chars().enumerate() {
+        if at > 0 && (digits.len() - at) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(digit);
+    }
+    out
 }
 
 fn langs() -> MutexGuard<'static, Langs> {
@@ -1440,6 +1531,7 @@ pub(crate) fn data(page: &Page) -> crate::ui::KittyLangsData {
         error: error.into(),
         retry,
         has_new: !page.new_picks().is_empty(),
+        makes: page.makes(&ui).into(),
     }
 }
 

@@ -77,6 +77,8 @@
   "kitty.languages.installing": "ইনস্টল হচ্ছে…",
   "kitty.languages.keep": "রাখুন",
   "kitty.languages.make": "ভাষার ট্যাব বানান",
+  "kitty.languages.makes": "তৈরি হবে: {0}।",
+  "kitty.languages.makesPaid": "ডাবিং {0}-এ প্রায় {1}টি অক্ষর পাঠায়।",
   "kitty.languages.making": "ভাষার ট্যাব বানানো হচ্ছে…",
   "kitty.languages.noAnswer": "Clips Kitty উত্তর দেয়নি। আবার চেষ্টা করুন।",
   "kitty.languages.noVoice": "কণ্ঠ নেই: শুধু ক্যাপশন",
