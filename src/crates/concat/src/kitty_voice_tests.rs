@@ -1198,6 +1198,8 @@ fn a_closed_pane_or_a_paid_engine_is_not_asked_about_again() {
     let asks = voice.asks().count();
     voice.recheck(&ctx(), Some(PROJECT), now + RECHECK * 5);
     assert_eq!(voice.asks().count(), asks, "a paid engine is not polled");
+    let data = crate::kitty_voice::data(&voice.page);
+    assert!(data.engine_retry, "Try again is there for it");
     // ElevenLabs that can speak: the quiet look asks the engines (the
     // app's own settings, never ElevenLabs), and no ElevenLabs voice list.
     let mut voice = ready(now);
@@ -1246,8 +1248,6 @@ fn a_closed_pane_or_a_paid_engine_is_not_asked_about_again() {
             "no ElevenLabs list is polled"
         );
     }
-    let data = crate::kitty_voice::data(&voice.page);
-    assert!(data.engine_retry, "Try again is there for it");
 }
 
 #[test]
