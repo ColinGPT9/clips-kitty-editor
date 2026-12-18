@@ -310,11 +310,11 @@ component VoiceScroll inherits Rectangle {
             return;
         }
         if (y - root.absolute-position.y < 0px) {
-            flick.viewport-y = Math.max(-root.overflow, Math.min(0px,
-                flick.viewport-y - (y - root.absolute-position.y) + 8px));
+            flick.content-y = Math.max(-root.overflow, Math.min(0px,
+                flick.content-y - (y - root.absolute-position.y) + 8px));
         } else if (y - root.absolute-position.y + h > root.height) {
-            flick.viewport-y = Math.max(-root.overflow, Math.min(0px,
-                flick.viewport-y - (y - root.absolute-position.y + h - root.height) - 8px));
+            flick.content-y = Math.max(-root.overflow, Math.min(0px,
+                flick.content-y - (y - root.absolute-position.y + h - root.height) - 8px));
         }
     }
 
@@ -323,8 +323,8 @@ component VoiceScroll inherits Rectangle {
         y: 0;
         width: root.width;
         height: root.height;
-        viewport-width: root.width;
-        viewport-height: Math.max(root.height, content.preferred-height);
+        content-width: root.width;
+        content-height: Math.max(root.height, content.preferred-height);
         // Scrolled by the wheel and by the keyboard, never by a drag: a
         // drag over the script box is a selection.
         interactive: false;
@@ -343,8 +343,8 @@ component VoiceScroll inherits Rectangle {
         height: root.height;
         viewport: root.height;
         content: root.height + root.overflow;
-        offset: -flick.viewport-y;
-        scrolled(to) => { flick.viewport-y = -to; }
+        offset: -flick.content-y;
+        scrolled(to) => { flick.content-y = -to; }
     }
 }
 

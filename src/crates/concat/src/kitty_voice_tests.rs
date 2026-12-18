@@ -1116,15 +1116,16 @@ fn a_quiet_look_names_a_voice_app_closed_since_beside_it() {
         Some("kokoro"),
         "the pick stays"
     );
-    // A quiet look with no answer says nothing.
-    voice.recheck(&open, Some(PROJECT), later + RECHECK * 2);
-    let _ = last_ask(&voice);
-    let _ = send(
+    // The changed engines asked the picked one's voices afresh.
+    let (re, kind, _) = last_ask(&voice);
+    assert_eq!(kind, "voice.voices");
+    send(
         &mut voice,
-        json!({ "kind": "voices", "re": last_ask(&voice).0, "engine": "kokoro", "language": "en",
+        json!({ "kind": "voices", "re": re, "engine": "kokoro", "language": "en",
                 "voices": [{ "id": "kokoro:af_heart", "label": "Heart" }], "default": "kokoro:af_heart" }),
         later,
     );
+    // A quiet look with no answer says nothing.
     voice.recheck(&open, Some(PROJECT), later + RECHECK * 4);
     assert_eq!(last_ask(&voice).1, "voice.options");
     voice.tick(later + RECHECK * 4 + crate::kitty_voice::ANSWER_WAIT * 2);
