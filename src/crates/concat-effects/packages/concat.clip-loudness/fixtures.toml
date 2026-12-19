@@ -1,13 +1,13 @@
 [[case]]
 name = "default"
-chain = "aresample=192000,volume=0.00dB,alimiter=limit=0.8414:attack=5:release=50:level=disabled:latency=1"
+chain = "aresample=192000,volume=0.00dB,alimiter=limit=0.8414:attack=5:release=50:level=disabled:latency=1,asoftclip=type=hard:threshold=0.8414"
 
 [[case]]
 name = "minimum"
 at = "min"
-chain = "aresample=192000,volume=-24.00dB,alimiter=limit=0.8414:attack=5:release=50:level=disabled:latency=1"
+chain = "aresample=192000,volume=-24.00dB,alimiter=limit=0.8414:attack=5:release=50:level=disabled:latency=1,asoftclip=type=hard:threshold=0.8414"
 
 [[case]]
 name = "maximum"
 at = "max"
-chain = "aresample=192000,volume=24.00dB,alimiter=limit=0.8414:attack=5:release=50:level=disabled:latency=1"
+chain = "aresample=192000,volume=24.00dB,alimiter=limit=0.8414:attack=5:release=50:level=disabled:latency=1,asoftclip=type=hard:threshold=0.8414"

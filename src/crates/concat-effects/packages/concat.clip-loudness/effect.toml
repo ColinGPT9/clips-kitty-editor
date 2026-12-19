@@ -20,6 +20,8 @@ unit = "dB"
 # per piece levels each on its own and jumps at every cut), then a limiter
 # at -1.5 dB run at 192 kHz so the peaks between samples are held too. The
 # limiter's look-ahead is given back (latency), so the sound stays in step
-# with the picture.
+# with the picture. A piece starts with the limiter at rest, so its first few
+# milliseconds after a cut are not yet held: a hard ceiling at the same
+# -1.5 dB (also at 192 kHz, no state) catches those, and only those.
 [ffmpeg]
-chain = "aresample=192000,volume={fixed(gain, 2)}dB,alimiter=limit=0.8414:attack=5:release=50:level=disabled:latency=1"
+chain = "aresample=192000,volume={fixed(gain, 2)}dB,alimiter=limit=0.8414:attack=5:release=50:level=disabled:latency=1,asoftclip=type=hard:threshold=0.8414"

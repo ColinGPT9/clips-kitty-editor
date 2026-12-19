@@ -1733,7 +1733,10 @@ role); `ui/dialogs/kitty-languages.slint` (`KittySwitch.has-focus`).
 
 - **Even Loudness (`concat.clip-loudness`).** A new built-in sound package:
   one fixed gain (`gain`, -24 to +24 dB) and a limiter at -1.5 dB run at
-  192 kHz with its look-ahead given back (`latency=1`). The host puts it on
+  192 kHz with its look-ahead given back (`latency=1`), then a hard ceiling
+  at the same -1.5 dB (`asoftclip=type=hard`, no state): a piece starts with
+  the limiter at rest, and in a headless Save of a clip cut every 2.5 s the
+  first ~10 ms after two of the cuts went to +0.1 dBFS without it. The host puts it on
   every piece of a clip's main lane shown straight from the source, with the
   gain it measured once for the whole clip, so a cut (which copies a piece's
   effects) keeps the same treatment on both sides. `concat.loudness` is a
