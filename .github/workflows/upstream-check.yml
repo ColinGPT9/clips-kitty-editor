@@ -81,6 +81,7 @@ jobs:
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config merge.ours.driver true   # .gitattributes: keep our README.md
           if git merge --no-ff --no-edit -m "Merge Concat $tag (trial)" "$commit" > merge.log 2>&1; then
             say "Concat's newest release is **$tag**, and $WORK_BRANCH lacks it. It **merges cleanly**; the Windows build of that merge runs next (job \"Build the merge\"), and its artifact can be tried inside Clips Kitty."
             echo "state=clean" >> "$GITHUB_OUTPUT"

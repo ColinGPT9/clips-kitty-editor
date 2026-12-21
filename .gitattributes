@@ -8,3 +8,7 @@ src/patches/** linguist-vendored
 # Clips Kitty's Phone preview fixture: a byte copy of the app's golden
 # (see PATCHES.md, section 14), so it is never normalised.
 src/crates/concat/src/phone_fixture.json -text
+
+# README.md is Clips Kitty Editor's own; Concat's README lives in docs/CONCAT-README.md.
+# On merges from Concat keep ours (the weekly check enables the 'ours' merge driver).
+README.md merge=ours
