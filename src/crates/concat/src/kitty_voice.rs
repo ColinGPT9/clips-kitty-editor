@@ -157,6 +157,17 @@ pub(crate) enum Action {
     Redo,
 }
 
+/// What Try again does beside an error.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Retry {
+    /// Not offered: the message stands, and the main button is the way on.
+    No,
+    /// The options and the voices are asked afresh; nothing is made.
+    Refresh,
+    /// The make or redo that failed is asked again, as the form is now.
+    Again,
+}
+
 /// A make or a redo, from the press to the host's answer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub(crate) enum Making {
@@ -532,8 +543,12 @@ pub(crate) struct Page {
     pub making: Making,
     /// The host's stage, worded, and how far, when it says.
     pub progress: Option<(String, Option<f32>)>,
-    /// What went wrong, and whether Try again is offered.
-    pub error: Option<(String, bool)>,
+    /// What went wrong, and what Try again does about it.
+    pub error: Option<(String, Retry)>,
+    /// The voice-over line the redo under way speaks: when it fails with
+    /// another line picked since, Try again is not offered (it would redo,
+    /// and with a paid voice pay for, that other line).
+    pub asked_line: Option<String>,
     /// What the last make or redo did.
     pub done: Option<String>,
     /// The host's note on it.
@@ -571,6 +586,7 @@ impl Default for Page {
             making: Making::Idle,
             progress: None,
             error: None,
+            asked_line: None,
             done: None,
             note: None,
             seed: 0,
@@ -664,6 +680,14 @@ impl Page {
             return Some(crate::i18n::t("kitty.voice.pickVoice"));
         }
         None
+    }
+
+    /// Try again beside the error makes (or redoes) again, rather than
+    /// asking for the options: the last make failed and the picked voice
+    /// can speak. With one that can't (closed since), it is that voice's
+    /// own Try again, which reads its state afresh and spends nothing.
+    pub fn makes_again(&self) -> bool {
+        matches!(self.error, Some((_, Retry::Again))) && !self.busy() && self.problem().is_none()
     }
 
     fn speed_held(&self) -> f64 {
@@ -772,7 +796,22 @@ impl Voice {
         let Some(project) = project else {
             return;
         };
-        if !self.page.offered || self.waiting_for("voice.options") {
+        if !self.page.offered {
+            return;
+        }
+        // One ask at a time. A quiet look on its way (`recheck`) answers
+        // this one too, so it is quiet no more: its answer is taken in full
+        // and the voices are asked after it. Left quiet, an unchanged answer
+        // was dropped and the form said "Finding voices..." for good.
+        if let Some(waiting) = self
+            .waiting
+            .iter_mut()
+            .find(|waiting| waiting.kind == "voice.options")
+        {
+            if waiting.about.0 == QUIET {
+                waiting.about.0.clear();
+                waiting.until = Some(now + ANSWER_WAIT);
+            }
             return;
         }
         self.ask(
@@ -1032,7 +1071,7 @@ impl Voice {
             return;
         }
         if let Some(why) = self.page.blocked() {
-            self.page.error = Some((why, false));
+            self.page.error = Some((why, Retry::No));
             return;
         }
         let Some(project) = project else {
@@ -1040,13 +1079,13 @@ impl Voice {
         };
         let lines = lines_of(&self.page.script);
         if lines.is_empty() {
-            self.page.error = Some((crate::i18n::t("kitty.voice.typeFirst"), false));
+            self.page.error = Some((crate::i18n::t("kitty.voice.typeFirst"), Retry::No));
             return;
         }
         if lines.len() > MAX_LINES {
             self.page.error = Some((
                 crate::i18n::tf("kitty.voice.tooManyLines", &[&MAX_LINES]),
-                false,
+                Retry::No,
             ));
             return;
         }
@@ -1056,7 +1095,7 @@ impl Voice {
         {
             self.page.error = Some((
                 crate::i18n::tf("kitty.voice.lineTooLong", &[&(row + 1), &MAX_LINE]),
-                false,
+                Retry::No,
             ));
             return;
         }
@@ -1090,7 +1129,7 @@ impl Voice {
             return;
         };
         if let Some(why) = self.page.blocked() {
-            self.page.error = Some((why, false));
+            self.page.error = Some((why, Retry::No));
             return;
         }
         let Some(project) = project else {
@@ -1101,7 +1140,7 @@ impl Voice {
         if text.chars().count() > MAX_LINE {
             self.page.error = Some((
                 crate::i18n::tf("kitty.voice.lineTooLong", &[&1, &MAX_LINE]),
-                false,
+                Retry::No,
             ));
             return;
         }
@@ -1127,10 +1166,26 @@ impl Voice {
             (String::new(), String::new()),
         );
         self.start_making(re, Action::Redo);
+        self.page.asked_line = Some(line.line);
     }
 
-    /// Try again: the options asked afresh, and the picked voices.
-    pub fn try_again(&mut self, project: Option<&str>, now: Instant) {
+    /// Try again. After a failed make or redo: the same asked again, once,
+    /// from the form as it is now, so a voice picked or words changed since
+    /// are used and what blocks the main button blocks it too. Otherwise
+    /// the options asked afresh, and the picked voices.
+    pub fn try_again(&mut self, ctx: &Ctx, project: Option<&str>, now: Instant) {
+        // A second press of a double click: the first one is under way.
+        if self.page.busy() {
+            return;
+        }
+        if self.page.makes_again() {
+            if self.page.redoing() {
+                self.redo(project, now);
+            } else {
+                self.make(ctx, project, now);
+            }
+            return;
+        }
         self.page.error = None;
         self.checked_at = Some(now);
         self.refresh(project, now);
@@ -1229,7 +1284,7 @@ impl Voice {
                 self.page.progress = None;
             }
         }
-        self.page.error = Some((crate::i18n::t("kitty.voice.noAnswer"), true));
+        self.page.error = Some((crate::i18n::t("kitty.voice.noAnswer"), Retry::Refresh));
         true
     }
 
@@ -1310,7 +1365,7 @@ impl Voice {
                     .page
                     .error
                     .as_ref()
-                    .is_some_and(|(_, retry)| *retry && !self.page.busy())
+                    .is_some_and(|(_, retry)| *retry == Retry::Refresh && !self.page.busy())
                 {
                     self.page.error = None;
                 }
@@ -1439,6 +1494,19 @@ impl Voice {
                 } else {
                     text
                 };
+                // What failed, when it is a make or a redo: Try again then
+                // makes it again, while the form still shows the same one.
+                let made = self
+                    .making_action()
+                    .filter(|_| re.is_none() || re == self.making_re());
+                let same = match made {
+                    Some(Action::Make) => !self.page.redoing(),
+                    Some(Action::Redo) => {
+                        self.page.line.as_ref().map(|line| &line.line)
+                            == self.page.asked_line.as_ref()
+                    }
+                    None => false,
+                };
                 match re {
                     Some(re) if self.making_re() == Some(re) => {
                         let _ = self.take(re);
@@ -1460,6 +1528,12 @@ impl Voice {
                     }
                     None => {}
                 }
+                let retry = match (retry, made) {
+                    (false, _) => Retry::No,
+                    (true, None) => Retry::Refresh,
+                    (true, Some(_)) if same => Retry::Again,
+                    (true, Some(_)) => Retry::No,
+                };
                 self.page.error = Some((words, retry));
                 true
             }
@@ -1748,8 +1822,16 @@ pub(crate) fn data(page: &Page) -> crate::ui::KittyVoiceData {
         .into(),
         captions: page.captions,
         can_act: blocked.is_none(),
-        act_tip: act_tip.into(),
         blocked: blocked.unwrap_or_default().into(),
+        // Making again does what the main button does, so it says the same:
+        // with a paid voice, that it spends its credits.
+        retry_tip: if page.makes_again() {
+            act_tip.clone()
+        } else {
+            t("kitty.voice.tryAgainTip")
+        }
+        .into(),
+        act_tip: act_tip.into(),
         stage: page
             .progress
             .as_ref()
@@ -1777,7 +1859,10 @@ pub(crate) fn data(page: &Page) -> crate::ui::KittyVoiceData {
             .map(|(words, _)| words.clone())
             .unwrap_or_default()
             .into(),
-        retry: page.error.as_ref().is_some_and(|(_, retry)| *retry),
+        retry: page
+            .error
+            .as_ref()
+            .is_some_and(|(_, retry)| *retry != Retry::No),
         done: page.done.clone().unwrap_or_default().into(),
         note: page.note.clone().unwrap_or_default().into(),
     }
@@ -1930,8 +2015,8 @@ pub(crate) fn wire(app: &crate::ui::App) {
     global.on_try_again({
         let weak = weak.clone();
         move || {
-            event(&weak, |voice, _, project, now| {
-                voice.try_again(project, now)
+            event(&weak, |voice, ctx, project, now| {
+                voice.try_again(ctx, project, now)
             })
         }
     });

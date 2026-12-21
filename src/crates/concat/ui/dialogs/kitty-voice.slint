@@ -63,8 +63,11 @@ export struct KittyVoiceData {
     stage: string,
     fraction: float,
     has-fraction: bool,
+    /// What went wrong; Try again is offered beside it, and what it does
+    /// (after a failed make, that it makes again and what that costs).
     error: string,
     retry: bool,
+    retry-tip: string,
     done: string,
     note: string,
 }
@@ -621,7 +624,7 @@ export component KittyVoiceForm inherits VerticalLayout {
                     alignment: start;
                     VoiceAction {
                         label: I18n.t("kitty.voice.tryAgain");
-                        tip: I18n.t("kitty.voice.tryAgainTip");
+                        tip: root.data.retry-tip;
                         clicked => { KittyVoice.try-again(); }
                     }
                 }

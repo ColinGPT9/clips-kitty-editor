@@ -811,8 +811,11 @@ fn state(
         // section 19); "save" the sheet's Save words (`--export-save` and
         // host.open_project's `save`, section 20); "voice" the Text to speech
         // pane with the app's voices and host.voice (kitty_voice.rs, section
-        // 22).
-        "features": ["languages", "live", "outside", "animations", "save", "voice"],
+        // 22); "voice-retry" that `retry` on a failed make or redo makes it
+        // again (section 23).
+        "features": [
+            "languages", "live", "outside", "animations", "save", "voice", "voice-retry"
+        ],
         "outside": crate::kitty_outside::state(),
         "asks": asks,
         "version": env!("CARGO_PKG_VERSION"),
@@ -2272,7 +2275,8 @@ mod tests {
                 "outside",
                 "animations",
                 "save",
-                "voice"
+                "voice",
+                "voice-retry"
             ])
         );
         assert_eq!(empty["outside"]["on"], false, "AI apps are off until asked");

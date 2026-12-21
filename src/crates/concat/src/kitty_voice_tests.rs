@@ -14,8 +14,8 @@ use serde_json::{Value, json};
 
 use crate::kitty_voice::{
     ANSWER_WAIT, Action, Ctx, LONG_WAIT, Line, MAX_ENGINES, MAX_LINE, MAX_LINES, MAX_VOICES,
-    Making, Message, RECHECK, SPEEDS, Voice, engine_detail, line_from, lines_of, parse, plain_name,
-    receive,
+    Making, Message, RECHECK, Retry, SPEEDS, Voice, engine_detail, line_from, lines_of, parse,
+    plain_name, receive,
 };
 
 const PROJECT: &str = "D:\\Data\\editor\\projects\\p1";
@@ -415,7 +415,13 @@ fn make_refuses_an_empty_script_too_many_lines_and_a_long_line() {
     let asks = voice.asks().count();
     voice.edit("   \n  ");
     voice.make(&ctx(), Some(PROJECT), now);
-    assert!(voice.page.error.as_ref().is_some_and(|(_, retry)| !retry));
+    assert!(
+        voice
+            .page
+            .error
+            .as_ref()
+            .is_some_and(|(_, retry)| *retry == Retry::No)
+    );
     let many: Vec<String> = (0..=MAX_LINES).map(|n| format!("Line {n}")).collect();
     voice.edit(&many.join("\n"));
     voice.make(&ctx(), Some(PROJECT), now);
@@ -512,7 +518,7 @@ fn a_failed_make_says_the_hosts_sentence_and_adds_nothing() {
         voice.page.error,
         Some((
             "ElevenLabs did not accept your key. Check it in Settings > Voice.".to_owned(),
-            false
+            Retry::No
         ))
     );
     assert!(voice.page.done.is_none());
@@ -528,7 +534,13 @@ fn an_unanswered_make_gives_up_and_a_late_answer_is_ignored() {
     assert!(!voice.tick(now + LONG_WAIT - Duration::from_millis(1)));
     assert!(voice.tick(now + LONG_WAIT));
     assert_eq!(voice.page.making, Making::Idle);
-    assert!(voice.page.error.as_ref().is_some_and(|(_, retry)| *retry));
+    assert!(
+        voice
+            .page
+            .error
+            .as_ref()
+            .is_some_and(|(_, retry)| *retry == Retry::Refresh)
+    );
     assert!(!send(
         &mut voice,
         json!({ "kind": "accepted", "re": re }),
@@ -550,7 +562,7 @@ fn unanswered_options_say_so_and_try_again_asks_again() {
     assert!(voice.tick(now + ANSWER_WAIT));
     assert!(voice.page.error.is_some() && !voice.page.loaded);
     let before = voice.asks().count();
-    voice.try_again(Some(PROJECT), now);
+    voice.try_again(&ctx(), Some(PROJECT), now);
     assert_eq!(voice.asks().count(), before + 1);
     assert_eq!(last_ask(&voice).1, "voice.options");
     assert!(voice.page.error.is_none());
@@ -913,7 +925,7 @@ fn a_selected_line_changed_on_the_timeline_shows_its_new_words() {
 /// list come back empty: Voicebox is closed.
 fn closed_voicebox(now: Instant) -> Voice {
     let mut voice = ready(now);
-    voice.try_again(Some(PROJECT), now);
+    voice.try_again(&ctx(), Some(PROJECT), now);
     let (re, kind, _) = last_ask(&voice);
     assert_eq!(kind, "voice.options");
     send(
@@ -970,7 +982,7 @@ fn a_closed_voice_app_is_a_warning_with_try_again_and_names_itself_on_make() {
     empty.code = "ok".to_owned();
     assert!(!empty.closed());
     // Try again asks the options and then the voices afresh.
-    voice.try_again(Some(PROJECT), now);
+    voice.try_again(&ctx(), Some(PROJECT), now);
     assert_eq!(last_ask(&voice).1, "voice.options");
 }
 
@@ -1412,4 +1424,197 @@ fn the_forms_controls_take_the_keyboard_and_tell_a_screen_reader_what_they_are()
     assert!(select.contains("out property <bool> has-focus: fs.has-focus;"));
     let switch = ui("dialogs/kitty-languages.slint");
     assert!(switch.contains("out property <bool> has-focus: scope.has-focus;"));
+}
+
+// ---- Try again makes it again (PATCHES.md, section 23) ----------------------
+
+fn fail(voice: &mut Voice, re: u64, now: Instant) {
+    send(
+        voice,
+        json!({ "kind": "failed", "re": re, "text": "ElevenLabs is out of credits.",
+                "code": "no_credits", "retry": true }),
+        now,
+    );
+}
+
+fn makes(voice: &Voice) -> usize {
+    voice
+        .asks()
+        .filter(|ask| matches!(ask.kind, "voice.make" | "voice.redo"))
+        .count()
+}
+
+#[test]
+fn try_again_after_a_failed_make_makes_again_once_from_the_form_as_it_is() {
+    let now = Instant::now();
+    let mut voice = ready(now);
+    voice.edit("One.");
+    voice.make(&ctx(), Some(PROJECT), now);
+    let (re, _, _) = last_ask(&voice);
+    fail(&mut voice, re, now);
+    assert_eq!(
+        voice.page.error,
+        Some(("ElevenLabs is out of credits.".to_owned(), Retry::Again))
+    );
+    // Changed since: the new words, voice and playhead are the ones spoken.
+    voice.edit("One.\nTwo.");
+    voice.pick_voice(0);
+    let moved = Ctx {
+        playhead: 9.5,
+        ..ctx()
+    };
+    voice.try_again(&moved, Some(PROJECT), now);
+    let (again, kind, params) = last_ask(&voice);
+    assert_eq!(kind, "voice.make");
+    assert!(again > re);
+    assert_eq!(params["lines"], json!(["One.", "Two."]));
+    assert_eq!(params["voice"], "kokoro:af_bella");
+    assert_eq!(params["start"], 9.5);
+    assert!(voice.page.error.is_none() && voice.page.busy());
+    // One press, one ask: a double click's second press adds nothing.
+    voice.try_again(&moved, Some(PROJECT), now);
+    assert_eq!(makes(&voice), 2);
+    assert_eq!(last_ask(&voice).0, again);
+}
+
+#[test]
+fn try_again_with_nothing_to_say_asks_nothing_and_says_why() {
+    let now = Instant::now();
+    let mut voice = ready(now);
+    voice.edit("One.");
+    voice.make(&ctx(), Some(PROJECT), now);
+    let (re, _, _) = last_ask(&voice);
+    fail(&mut voice, re, now);
+    voice.edit("  ");
+    voice.try_again(&ctx(), Some(PROJECT), now);
+    assert_eq!(last_ask(&voice).0, re, "nothing is asked");
+    assert_eq!(
+        voice.page.error,
+        Some((crate::i18n::t("kitty.voice.typeFirst"), Retry::No))
+    );
+}
+
+#[test]
+fn try_again_after_a_failed_redo_redoes_that_line_and_never_another() {
+    let now = Instant::now();
+    let selected = Ctx {
+        line: Some(a_line()),
+        ..ctx()
+    };
+    let mut voice = ready(now);
+    voice.selection(&selected, Some(PROJECT), now);
+    voice.redo(Some(PROJECT), now);
+    let (re, _, _) = last_ask(&voice);
+    fail(&mut voice, re, now);
+    voice.try_again(&selected, Some(PROJECT), now);
+    let (re, kind, params) = last_ask(&voice);
+    assert_eq!((kind, &params["line"]), ("voice.redo", &json!("line-2")));
+    // Another line is picked before the answer: its Try again would redo
+    // that one, so none is offered.
+    let other = Ctx {
+        line: Some(Line {
+            item: "it-9".to_owned(),
+            line: "line-3".to_owned(),
+            ..a_line()
+        }),
+        ..ctx()
+    };
+    voice.selection(&other, Some(PROJECT), now);
+    fail(&mut voice, re, now);
+    assert!(matches!(voice.page.error, Some((_, Retry::No))));
+    // Nor for a new voice-over that failed with a line picked since.
+    voice.selection(&ctx(), Some(PROJECT), now);
+    voice.edit("One.");
+    voice.make(&ctx(), Some(PROJECT), now);
+    let (re, _, _) = last_ask(&voice);
+    voice.selection(&other, Some(PROJECT), now);
+    fail(&mut voice, re, now);
+    assert!(matches!(voice.page.error, Some((_, Retry::No))));
+}
+
+#[test]
+fn try_again_says_what_it_does_and_what_it_costs() {
+    let now = Instant::now();
+    let mut voice = ready(now);
+    voice.edit("One.");
+    let tip = |voice: &Voice| crate::kitty_voice::data(&voice.page).retry_tip.to_string();
+    assert_eq!(tip(&voice), crate::i18n::t("kitty.voice.tryAgainTip"));
+    voice.pick_engine(2, Some(PROJECT), now);
+    let (re, _, _) = last_ask(&voice);
+    send(
+        &mut voice,
+        json!({ "kind": "voices", "re": re, "engine": "elevenlabs", "language": "en",
+                "voices": [{ "id": "elevenlabs:x", "label": "X" }], "default": "elevenlabs:x" }),
+        now,
+    );
+    voice.make(&ctx(), Some(PROJECT), now);
+    let (re, _, _) = last_ask(&voice);
+    fail(&mut voice, re, now);
+    let data = crate::kitty_voice::data(&voice.page);
+    assert!(data.retry);
+    let paid = crate::i18n::tf("kitty.voice.paidTip", &[&"ElevenLabs"]);
+    assert!(tip(&voice).contains(&paid), "{}", tip(&voice));
+    assert_eq!(data.retry_tip, data.act_tip);
+}
+
+#[test]
+fn try_again_with_a_voice_app_closed_since_looks_at_the_app_and_makes_nothing() {
+    let now = Instant::now();
+    let mut voice = closed_voicebox(now);
+    voice.edit("One.");
+    voice.page.error = Some(("Voicebox stopped.".to_owned(), Retry::Again));
+    let data = crate::kitty_voice::data(&voice.page);
+    assert_eq!(
+        data.retry_tip.as_str(),
+        crate::i18n::t("kitty.voice.tryAgainTip")
+    );
+    let before = makes(&voice);
+    voice.try_again(&ctx(), Some(PROJECT), now);
+    assert_eq!(last_ask(&voice).1, "voice.options");
+    assert_eq!(makes(&voice), before);
+}
+
+#[test]
+fn try_again_while_a_quiet_look_is_out_still_finds_the_voices() {
+    let now = Instant::now();
+    let mut voice = ready(now);
+    let options = |re: u64| {
+        json!({ "kind": "options", "re": re, "engines": engines(), "engine": "kokoro",
+                "languages": [{ "code": "en", "name": "English" }, { "code": "es", "name": "Spanish" }],
+                "language": "en", "speed": { "min": 0.5, "max": 2 } })
+    };
+    voice.recheck(&ctx(), Some(PROJECT), now);
+    let (re, _, _) = last_ask(&voice);
+    send(&mut voice, options(re), now);
+    let (re, _, _) = last_ask(&voice);
+    let list = json!({ "kind": "voices", "re": re, "engine": "kokoro", "language": "en",
+                       "voices": [{ "id": "kokoro:af_heart", "label": "Heart" }],
+                       "default": "kokoro:af_heart" });
+    send(&mut voice, list, now);
+    // The next quiet look goes out, then Try again is pressed.
+    let later = now + RECHECK;
+    voice.recheck(&ctx(), Some(PROJECT), later);
+    let (quiet, kind, _) = last_ask(&voice);
+    assert_eq!(kind, "voice.options");
+    voice.try_again(&ctx(), Some(PROJECT), later);
+    assert_eq!(
+        last_ask(&voice).0,
+        quiet,
+        "one ask for the options at a time"
+    );
+    // Its answer, with nothing changed, still asks for the voices.
+    assert!(send(&mut voice, options(quiet), later));
+    let (re, kind, _) = last_ask(&voice);
+    assert_eq!(kind, "voice.voices");
+    send(
+        &mut voice,
+        json!({ "kind": "voices", "re": re, "engine": "kokoro", "language": "en",
+                "voices": [{ "id": "kokoro:af_heart", "label": "Heart" }],
+                "default": "kokoro:af_heart" }),
+        later,
+    );
+    assert_eq!(
+        crate::kitty_voice::data(&voice.page).voices_note.as_str(),
+        ""
+    );
 }
