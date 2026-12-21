@@ -6,8 +6,9 @@
 //!
 //! When somebody moves Clips Kitty's files to another drive, the app moves
 //! the editor's `data` folder with them and starts the editor with
-//! `CLIPS_KITTY_EDITOR_DATA` naming the new place. Only `data` follows: the settings, the
-//! recents and what the person installed stay in `config`.
+//! `CLIPS_KITTY_EDITOR_DATA` naming the new place. Only `data` follows:
+//! the settings, the recents and what the person installed stay in
+//! `config`.
 //!
 //! A project names a sound of the Audio page by its full path, in `data`.
 //! `follow` reads such a path as the file's new place once the old one is

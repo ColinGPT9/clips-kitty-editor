@@ -1514,13 +1514,11 @@ impl Voice {
                         self.page.progress = None;
                         self.page.asked = None;
                     }
-                    Some(re) => {
-                        // Another ask of the form's (the options, a voice
-                        // list): it says why, and Try again asks again.
-                        if self.take(re).is_none() {
-                            return false;
-                        }
-                    }
+                    // Another ask of the form's (the options, a voice list):
+                    // it says why, and Try again asks again. One nobody
+                    // waits for says nothing.
+                    Some(re) if self.take(re).is_none() => return false,
+                    Some(_) => {}
                     None if self.page.busy() => {
                         self.page.making = Making::Idle;
                         self.page.progress = None;

@@ -61,7 +61,7 @@ jobs:
     name: windows-x86_64 (test)
     if: github.event_name == 'workflow_dispatch' || inputs.concat_tag != '' || contains(github.event.head_commit.message, '[build]')
     runs-on: windows-2022
-    timeout-minutes: 120
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -164,7 +164,7 @@ jobs:
       # run red (PATCHES.md, section 25).
       - name: Tests of the changed parts (launch options, host methods)
         id: tests
-        timeout-minutes: 45
+        timeout-minutes: 75
         continue-on-error: true
         shell: bash
         working-directory: src

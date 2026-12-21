@@ -977,9 +977,11 @@ fn a_closed_voice_app_is_a_warning_with_try_again_and_names_itself_on_make() {
     let builtin = voice.page.engines[0].clone();
     assert_eq!(engine_detail(&voice.page, &builtin), "");
     // A list with no voices for another reason is not a closed app.
-    let mut empty = crate::kitty_voice::VoiceList::default();
-    empty.message = "No voices to pick here.".to_owned();
-    empty.code = "ok".to_owned();
+    let empty = crate::kitty_voice::VoiceList {
+        message: "No voices to pick here.".to_owned(),
+        code: "ok".to_owned(),
+        ..Default::default()
+    };
     assert!(!empty.closed());
     // Try again asks the options and then the voices afresh.
     voice.try_again(&ctx(), Some(PROJECT), now);

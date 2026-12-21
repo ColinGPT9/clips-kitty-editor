@@ -1807,7 +1807,8 @@ about 3 GB in `%LOCALAPPDATA%\com.clipskitty.editor`) stayed behind.
   app starts itself (`--mcp window`) has neither: it only passes calls to the
   window, which has them.
 - **The host moves the files**, with the editor closed: every folder of
-  `DATA_FOLDERS` (`dirs.rs`). The editor moves nothing itself.
+  `DATA_FOLDERS` (`dirs.rs`). `caption-previews`, also in `data`, is a cache
+  the editor draws again. The editor moves nothing itself.
 - **Projects keep their sounds.** A project names a sound of the Audio page by
   its full path in `data`. On open, a path inside a folder called
   `com.clipskitty.editor` or `editor-data`, under one of `DATA_FOLDERS`, whose
