@@ -134,7 +134,7 @@ jobs:
             echo
             case "$STATE/$BUILD" in
               clean/success) echo "Concat $TAG merges cleanly and the merged editor builds. Try the build's artifact inside Clips Kitty, then merge $TAG into $WORK_BRANCH on the PC and push." ;;
-              clean/*) echo "Concat $TAG merges cleanly, but the merged editor did not build ($BUILD). See the job \"Build the merge\"." ;;
+              clean/*) echo "Concat $TAG merges cleanly, but the merged editor did not build or a test failed ($BUILD). See the job \"Build the merge\"." ;;
               *) echo "Concat $TAG conflicts with $WORK_BRANCH. Merge it by hand on the PC (PATCHES.md, \"Updating from Concat\")." ;;
             esac
           } >> "$GITHUB_STEP_SUMMARY"

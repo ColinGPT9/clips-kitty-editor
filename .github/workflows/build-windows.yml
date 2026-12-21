@@ -159,33 +159,54 @@ jobs:
             } >> "$GITHUB_STEP_SUMMARY"
           fi
 
+      # A test that fails, does not compile or no longer exists does not stop
+      # the bundle: it is staged and uploaded, and the last step turns the
+      # run red (PATCHES.md, section 25).
       - name: Tests of the changed parts (launch options, host methods)
+        id: tests
         timeout-minutes: 45
         continue-on-error: true
         shell: bash
         working-directory: src
         run: |
-          set +e -o pipefail; fail=0
-          cargo test --release -p concat-api --lib --target x86_64-pc-windows-msvc window 2>&1 | tail -n 30 || fail=1
-          cargo test --release -p concat-server --target x86_64-pc-windows-msvc 2>&1 | tail -n 40 || fail=1
-          cargo test --release -p concat --bin clips-kitty-editor --target x86_64-pc-windows-msvc 2>&1 | tail -n 40 || fail=1
-          cargo test --release -p concat-host --lib --target x86_64-pc-windows-msvc brand:: 2>&1 | tail -n 20 || fail=1
-          cargo test --release -p concat --lib --target x86_64-pc-windows-msvc embed:: 2>&1 | tail -n 30 || fail=1
-          cargo test --release -p concat --lib --target x86_64-pc-windows-msvc i18n:: 2>&1 | tail -n 30 || fail=1
-          cargo test --release -p concat --lib --target x86_64-pc-windows-msvc field_focus_tests:: 2>&1 | tail -n 20 || fail=1
-          cargo test --release -p concat --lib --target x86_64-pc-windows-msvc panes::export:: 2>&1 | tail -n 20 || fail=1
-          cargo test --release -p concat --lib --target x86_64-pc-windows-msvc keymap:: 2>&1 | tail -n 30 || fail=1
-          cargo test --release -p concat --lib --target x86_64-pc-windows-msvc kitty_ 2>&1 | tail -n 40 || fail=1
-          cargo test --release -p concat --lib --target x86_64-pc-windows-msvc language_names:: 2>&1 | tail -n 20 || fail=1
-          cargo test --release -p concat --lib --target x86_64-pc-windows-msvc phone 2>&1 | tail -n 30 || fail=1
-          cargo test --release -p concat --lib --target x86_64-pc-windows-msvc reframe 2>&1 | tail -n 30 || fail=1
-          cargo test --release -p concat --lib --target x86_64-pc-windows-msvc panes::captions:: 2>&1 | tail -n 20 || fail=1
-          cargo test --release -p concat-doc --lib --target x86_64-pc-windows-msvc kitty 2>&1 | tail -n 30 || fail=1
-          cargo test --release -p concat-doc --test kitty_patch --target x86_64-pc-windows-msvc 2>&1 | tail -n 40 || fail=1
-          cargo test --release -p concat-import --lib --target x86_64-pc-windows-msvc kitty 2>&1 | tail -n 30 || fail=1
-          cargo test --release -p concat-export --lib --target x86_64-pc-windows-msvc kitty_blend 2>&1 | tail -n 30 || fail=1
-          cargo test --release -p concat-host --lib --target x86_64-pc-windows-msvc session:: 2>&1 | tail -n 20 || fail=1
-          exit $fail
+          set +e -o pipefail; failed=()
+          run() {
+            echo "::group::cargo test $*"
+            cargo test --release --target x86_64-pc-windows-msvc "$@" > one-test.log 2>&1; local code=$?
+            tail -n 40 one-test.log
+            echo "::endgroup::"
+            if [ $code -ne 0 ]; then
+              grep -E "^(error|test .* FAILED)" one-test.log | head -n 30
+              failed+=("$*")
+            elif ! grep -qE "^test .* \.\.\. ok" one-test.log; then
+              failed+=("$* (no test ran)")
+            fi
+          }
+          run -p concat-api --lib window
+          run -p concat-server
+          run -p concat --bin clips-kitty-editor
+          run -p concat-host --lib brand::
+          run -p concat-host --lib kitty_
+          run -p concat --lib embed::
+          run -p concat --lib i18n::
+          run -p concat --lib field_focus_tests::
+          run -p concat --lib panes::export::
+          run -p concat --lib keymap::
+          run -p concat --lib prefs::
+          run -p concat --lib kitty_
+          run -p concat --lib language_names::
+          run -p concat --lib phone
+          run -p concat --lib reframe
+          run -p concat --lib panes::captions::
+          run -p concat-doc --lib kitty
+          run -p concat-doc --test kitty_patch
+          run -p concat-import --lib kitty
+          run -p concat-export --lib kitty_blend
+          run -p concat-host --lib session::
+          if [ ${#failed[@]} -gt 0 ]; then
+            { echo "### Failed tests"; printf -- '- cargo test %s\n' "${failed[@]}"; } | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
 
       - name: Stage (Windows)
         shell: pwsh
@@ -230,6 +251,7 @@ jobs:
           Get-ChildItem $dir | Format-Table Name, Length
 
       - name: Smoke test (Windows)
+        id: smoke
         timeout-minutes: 15
         continue-on-error: true
         shell: pwsh
@@ -241,3 +263,10 @@ jobs:
           path: stage/clips-kitty-editor-windows-x86_64
           if-no-files-found: error
           retention-days: 14
+
+      - name: The run is red when a test failed
+        if: steps.tests.outcome != 'success' || steps.smoke.outcome != 'success'
+        shell: bash
+        run: |
+          echo "::error::Tests: ${{ steps.tests.outcome }}. Smoke test: ${{ steps.smoke.outcome }}. The bundle is uploaded all the same; see those steps."
+          exit 1
