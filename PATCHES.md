@@ -1627,7 +1627,7 @@ nothing is installed.
     Turn one caption lane off on the timeline if both show."), `failed {re?,
     text, code, retry}` (the app's sentence as it is: "Open Voicebox to use
     it.", "ElevenLabs did not accept your key. Check it in Settings > Voice.";
-    `retry` offers Try again). Refused: a `project` that is not the open
+    `retry` offers Try again: section 23). Refused: a `project` that is not the open
     project's folder (`not the open project`), an unknown kind, a wrong type,
     a string over 2000 characters, more than 16 engines, 300 languages or 300
     voices, a speed range that is not `0 < min <= max` (`bad message:
@@ -1642,7 +1642,8 @@ nothing is installed.
     voices; null otherwise), so a voice-over made from elsewhere (AI Chat)
     can start at the playhead too.
   - `host.state` says `"features": ["languages", "live", "outside",
-    "animations", "save", "voice"]`; `hostApi` stays 3.
+    "animations", "save", "voice", "voice-retry"]` (the last: section 23);
+    `hostApi` stays 3.
 - **What the app writes** (for reference; the editor only reads
   `kittyVoice.line`, `take`, `text`, `voice`, `language` and `speed`): each
   line's sound piece and its caption titles carry `kittyVoice {take, line,
@@ -1759,6 +1760,80 @@ recording, `panes/voiceover.rs`, is unchanged), Cancel while the app speaks
 (the app has none yet), and starting from a selected title's start (the
 voice-over starts at the playhead).
 
+## 23. Voice-over: Try again makes it again
+
+**New** (branch `kitty/next`, 2026-12-21). Try again in the Voice-over pane
+only read the options and voices again, so after a failed make (no credits,
+a refused key, a voice app that broke) the message went away and nothing was
+made.
+
+- **What it does.** `Page.error` carries a `Retry`: `No` (not offered),
+  `Refresh` (reads the options and voices again, as before) or `Again`. The
+  host's `retry: true` on a failed make or redo means `Again`; on anything
+  else, and for an ask that had no answer, `Refresh`. `Again` asks
+  `voice.make` or `voice.redo` once more from the form as it is now (words,
+  voice, playhead), behind the same checks as the main button.
+- **One press, one ask.** While a make is under way a press does nothing.
+  With a voice that can't speak (closed since, a key taken out) it reads the
+  voice's state and makes nothing. When another line was picked while a make
+  or redo was under way, its failure offers no Try again: it would speak, and
+  charge for, something else.
+- **The tooltip** is then the main button's: what it makes, and with a paid
+  voice "Each make uses ElevenLabs credits from your own account."
+  (`KittyVoiceData.retry-tip`; no new words.)
+- **The feature word** `voice-retry` in `host.state`'s `features`. A host sends
+  `retry: true` for a failed make only to an editor that says it.
+- **"Finding voices..." for good.** Try again removed the voice list while a
+  quiet look (22a) was out; that look's unchanged answer was dropped and
+  nobody asked for the list again. `ask_options` now turns a waiting quiet
+  ask into a full one, so its answer asks for the voices.
+- **Tests.** `kitty_voice_tests.rs`, "Try again makes it again"; `embed` tests:
+  `features`.
+
+Files: `src/kitty_voice.rs`, `src/kitty_voice_tests.rs`,
+`ui/dialogs/kitty-voice.slint`, `src/embed.rs` (`features`).
+
+## 24. The large files follow Clips Kitty's own (`CLIPS_KITTY_EDITOR_DATA`)
+
+**New** (branch `kitty/next`, 2026-12-21). Clips Kitty can move its files to
+another drive; the editor's models, voices, sounds, caches and logs (up to
+about 3 GB in `%LOCALAPPDATA%\com.clipskitty.editor`) stayed behind.
+
+- **The variable.** `AppDirs::locate` takes `CLIPS_KITTY_EDITOR_DATA` as `data`
+  when it is an absolute path and `CLIPS_KITTY_HOST` is `1` (Clips Kitty
+  started this process). Otherwise nothing changes. `config` (settings,
+  recents, installed effects and caption styles) stays in `%APPDATA%`. The
+  export's worker is a child process and inherits both. An editor that an AI
+  app starts itself (`--mcp window`) has neither: it only passes calls to the
+  window, which has them.
+- **The host moves the files**, with the editor closed: every folder of
+  `DATA_FOLDERS` (`dirs.rs`). The editor moves nothing itself.
+- **Projects keep their sounds.** A project names a sound of the Audio page by
+  its full path in `data`. On open, a path inside a folder called
+  `com.clipskitty.editor` or `editor-data`, under one of `DATA_FOLDERS`, whose
+  file is gone, is read as the same file in the current `data` when it is
+  there (`kitty_data::follow`): after a move, on to a third drive, and back.
+  A file still in its old place, and every other file, is left alone. The
+  change is part of the document as opened, and on disk with the next save.
+- **Tests.** `kitty_data.rs`, run by the build's `concat-host kitty_` line.
+
+Files: `concat-host/src/kitty_data.rs` (ours), and hooks in
+`concat-host/src/dirs.rs` (`locate`; `by_convention` is Concat's `locate`),
+`concat-host/src/session.rs` (`open`, `ORIGIN`) and `concat-host/src/lib.rs`.
+
+## 25. A build that says when a test failed
+
+**New** (branch `kitty/next`, 2026-12-21). `build-windows.yml` ran the tests
+with `continue-on-error` and nothing read the result, so a failed test, or one
+that did not compile, left the run green.
+
+- The tests still never stop the bundle: it is staged and uploaded, and the
+  last step then ends the run red when the tests or the smoke test failed.
+- A test line that matches no test counts as failed too (a renamed module
+  would otherwise pass for ever).
+- The run's summary names each failed line.
+- `prefs::` and `concat-host kitty_` joined the list.
+
 ## The project model (v0.2.14)
 
 Concat v0.2.13 replaced the project file: every crate reads `concat-doc`'s
@@ -1858,7 +1933,7 @@ Every file `kitty/combined` changed against `kitty/embed`, and where it went:
 | File | Section | On v0.2.14 |
 |---|---|---|
 | `.gitattributes` | 8 | kept |
-| `.github/README.md` | 1 | kept |
+| `.github/README.md` | 1 | now `README.md` |
 | `.github/workflows/build-windows.yml` | 8 | kept; test list updated |
 | `.github/workflows/ci.yml` | 8 | kept |
 | `.github/workflows/upstream-check.yml` | 8 | kept |
