@@ -44,7 +44,18 @@ impl AppDirs {
     /// The platform's directories for this app, created lazily by whoever
     /// writes into them - or the `portable` folder beside the executable,
     /// when there is one.
+    ///
+    /// Clips Kitty: with the large state where the app that started this
+    /// process keeps it, when it says so (kitty_data.rs).
     pub fn locate() -> Result<AppDirs, String> {
+        let mut dirs = AppDirs::by_convention()?;
+        if let Some(data) = crate::kitty_data::folder() {
+            dirs.data = data;
+        }
+        Ok(dirs)
+    }
+
+    fn by_convention() -> Result<AppDirs, String> {
         if let Some(portable) = portable_root() {
             return Ok(AppDirs::under(&portable));
         }
@@ -124,7 +135,7 @@ impl AppDirs {
 
 /// The folders under `data`, each named where it is made: models, caches
 /// and logs. What is not listed is the settings', and stays in `config`.
-const DATA_FOLDERS: [&str; 10] = [
+pub(crate) const DATA_FOLDERS: [&str; 10] = [
     "cutout-models",  // concat-vision, models.rs
     "whisper-models", // concat-speech, transcribe.rs
     "tts-models",     // concat-speech, tts.rs

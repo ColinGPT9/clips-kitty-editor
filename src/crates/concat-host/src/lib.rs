@@ -36,6 +36,7 @@ pub mod enhance;
 pub mod export;
 pub mod export_apart;
 pub mod jobs;
+pub mod kitty_data;
 pub mod lock;
 pub mod logs;
 pub mod machine;

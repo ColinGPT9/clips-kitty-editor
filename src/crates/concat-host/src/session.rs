@@ -65,7 +65,7 @@ pub const DOCUMENT: &str = "project.concat";
 const GESTURE_SPAN: Duration = Duration::from_secs(600);
 
 /// Who writes the edits of this process: the window and the API alike.
-const ORIGIN: Origin = Origin(0);
+pub(crate) const ORIGIN: Origin = Origin(0);
 
 /// What the person selected, as the history keeps it beside each step and
 /// gives back on undo and redo.
@@ -199,6 +199,8 @@ impl Session {
             }
         }
         let (document, upgraded) = upgrade_links(document);
+        // Clips Kitty: a sound of the data folder, moved with that folder.
+        let document = crate::kitty_data::follow(document);
         Ok(Session {
             path: path.to_owned(),
             settings,
