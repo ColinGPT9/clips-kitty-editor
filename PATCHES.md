@@ -1846,8 +1846,13 @@ sharpens or colours: the picture is only kept.
   `accurate_rnd+full_chroma_int` (`EXACT`), for every picture, preview included.
 - **Softness.** A cropped box is made larger by the decoder (`concat-export`
   `fitted_size`). A picture made larger now goes through lanczos; one made
-  smaller, or kept, keeps bilinear. For plain 4:2:0 the enlarging is a step of
-  its own before the change to RGB, which costs under half of doing both in one.
+  smaller, or kept, keeps bilinear.
+- **Speed.** For plain 4:2:0 the enlarging is a step of its own before the
+  change to RGB, which is the slow half. A small webcam is a corner of a picture
+  4320 pixels wide, so the export says which part the crop leaves
+  (`DecodeOptions::shown`) and only that part, and 16 pixels round it, becomes
+  RGB; the rest comes out black. The frame keeps its size, so nothing after the
+  decoder knows. Not for a cutout or a stabilized clip, nor in the preview.
 - **The host's part.** The graphics card then places that box, and at a fraction
   of a pixel it softens it again. Clips Kitty gives its boxes whole pixels at
   the size `fitted_size` makes (`kitty_editor/sections.py` `_whole_pixels`): a
@@ -1856,8 +1861,9 @@ sharpens or colours: the picture is only kept.
   the file's own size and enlarged by the graphics card, bilinear.
 - **Tests.** `concat-media decode::tests`, in the build's list.
 
-Files: `concat-media/src/decode.rs` (`EXACT`, `fit`, and `video_filter`'s
-`source`; its tests quote the filter).
+Files: `concat-media/src/decode.rs` (`EXACT`, `fit`, `DecodeOptions::shown` and
+`video_filter`'s `source`; its tests quote the filter),
+`concat-export/src/lib.rs` (`showing` where a clip's decoder is opened).
 
 ## The project model (v0.2.14)
 

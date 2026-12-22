@@ -2122,7 +2122,23 @@ fn render_picture(
                 .scaled_to(decode_width, decode_height)
                 .at_rate(decode_rate)
                 .in_range(ranges.get(&layer.clip).copied())
-                .deep(deep);
+                .deep(deep)
+                // Clips Kitty: what the crop leaves (PATCHES.md, section
+                // 26). Not where the whole picture is read: a cutout, or a
+                // stabilizer moving it about.
+                .showing(
+                    geometry
+                        .get(&layer.clip)
+                        .filter(|planned| {
+                            !planned.crop.is_none()
+                                && !cutouts.contains_key(&layer.clip)
+                                && !stabilized.contains_key(&layer.clip)
+                        })
+                        .map(|planned| {
+                            let [x, y, w, h] = planned.crop.rect(decode_width, decode_height);
+                            [x as u32, y as u32, w.ceil() as u32 + 1, h.ceil() as u32 + 1]
+                        }),
+                );
 
             // A still is a one-frame stream. Without looping it would
             // contribute a single frame and then disappear.

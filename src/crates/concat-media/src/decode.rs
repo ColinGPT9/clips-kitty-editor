@@ -193,6 +193,11 @@ pub struct DecodeOptions {
     /// pre-chain runs, since those are FFmpeg filters on eight bits. See
     /// [`Frame::signal`].
     pub deep: bool,
+    /// Clips Kitty: the part of the picture anyone will see - x, y, width,
+    /// height, in pixels of `size` - for a caller that crops the rest away.
+    /// Of a picture made larger only this part is turned into RGB; the rest
+    /// comes out black. The frame's size does not change. See `fit`.
+    pub shown: Option<[u32; 4]>,
 }
 
 impl DecodeOptions {
@@ -268,6 +273,12 @@ impl DecodeOptions {
     /// Decodes in software, whatever the preference says.
     pub fn in_software(mut self) -> Self {
         self.hardware = HwPolicy::Software;
+        self
+    }
+
+    /// Says what will be seen of the picture. See [`DecodeOptions::shown`].
+    pub fn showing(mut self, part: Option<[u32; 4]>) -> Self {
+        self.shown = part;
         self
     }
 
@@ -556,20 +567,46 @@ const EXACT: &str = "bilinear+accurate_rnd+full_chroma_int";
 /// its size as shown) `width` by `height`, `convert` its colour terms. One
 /// made larger goes through lanczos, bilinear leaving it softer than the
 /// file. For a plain 4:2:0 picture that is done before the change to RGB,
-/// at under half the cost and the same to the eye; any other format (alpha,
-/// ten bits, a wide source) keeps to the one step.
-fn fit(source: Option<(Pixel, u32, u32)>, width: u32, height: u32, convert: &str) -> String {
+/// which is the slow half, and only the `shown` part is changed: a small
+/// webcam is a corner of a picture of ten million pixels. Any other format
+/// (alpha, ten bits, a wide source) keeps to the one step.
+fn fit(
+    source: Option<(Pixel, u32, u32)>,
+    width: u32,
+    height: u32,
+    convert: &str,
+    shown: Option<[u32; 4]>,
+) -> String {
     let larger = source.filter(|&(_, w, h)| width >= w && height >= h && (width, height) != (w, h));
     let Some((format, ..)) = larger else {
         return format!("scale={width}:{height}:flags={EXACT}{convert}");
     };
-    if matches!(format, Pixel::YUV420P | Pixel::NV12) && !convert.contains("primaries") {
-        return format!(
-            "scale={width}:{height}:flags=lanczos,format=yuv444p,scale={width}:{height}:flags={EXACT}{convert}"
-        );
+    if !matches!(format, Pixel::YUV420P | Pixel::NV12) || convert.contains("primaries") {
+        let exact = EXACT.replace("bilinear", "lanczos");
+        return format!("scale={width}:{height}:flags={exact}{convert}");
     }
-    let exact = EXACT.replace("bilinear", "lanczos");
-    format!("scale={width}:{height}:flags={exact}{convert}")
+    let larger = format!("scale={width}:{height}:flags=lanczos,format=yuv420p");
+    let exact = format!("scale=flags={EXACT}{convert}");
+    let Some([x, y, w, h]) = shown else {
+        return format!("{larger},{exact}");
+    };
+    // A little more than is seen, for whoever reads beside the edge; even,
+    // because the colour has half the pixels each way.
+    let from = |at: u32| at.saturating_sub(16) & !1;
+    let to = |at: u32, end: u32| (at.saturating_add(17) & !1).min(end & !1);
+    let (left, top) = (from(x), from(y));
+    let (right, bottom) = (
+        to(x.saturating_add(w), width),
+        to(y.saturating_add(h), height),
+    );
+    if right <= left || bottom <= top {
+        return format!("{larger},{exact}");
+    }
+    format!(
+        "{larger},crop={}:{}:{left}:{top},{exact},format=rgba,pad={width}:{height}:{left}:{top}",
+        right - left,
+        bottom - top
+    )
 }
 
 /// The filtergraph between the decoder and the caller, as one string.
@@ -617,7 +654,9 @@ fn video_filter(
         90 => (format, h, w),
         _ => (format, w, h),
     });
-    parts.push(fit(source, width, height, &convert));
+    // A chain of effects may reach anywhere in the picture.
+    let shown = options.shown.filter(|_| options.filter_chain.is_none());
+    parts.push(fit(source, width, height, &convert, shown));
     if let Some(chain) = &options.filter_chain {
         parts.push(chain.clone());
         parts.push(format!("scale={width}:{height}:flags={EXACT}"));
@@ -1921,7 +1960,7 @@ mod tests {
                 Some((format, w, h)),
             )
         };
-        let plain = "scale=2120:1192:flags=lanczos,format=yuv444p,scale=2120:1192:flags=bilinear+accurate_rnd+full_chroma_int,format=rgba";
+        let plain = "scale=2120:1192:flags=lanczos,format=yuv420p,scale=flags=bilinear+accurate_rnd+full_chroma_int,format=rgba";
         assert_eq!(of(0, Pixel::YUV420P, 1920, 1080, 2120, 1192), plain);
         assert_eq!(of(0, Pixel::NV12, 1920, 1080, 2120, 1192), plain);
         assert_eq!(
@@ -1936,53 +1975,103 @@ mod tests {
         assert!(!of(90, Pixel::YUV420P, 1920, 1080, 2000, 1100).contains("lanczos"));
     }
 
+    /// `picture`, a 64 by 64 one, through [`fit`]: packed RGBA.
+    fn fitted(picture: &Video, width: u32, height: u32, shown: Option<[u32; 4]>) -> Vec<u8> {
+        let source = Some((Pixel::YUV420P, 64, 64));
+        let spec = fit(source, width, height, "", shown);
+        let mut graph = filter::Graph::new();
+        ffi::begin();
+        let args = format!(
+            "video_size=64x64:pix_fmt={}:time_base=1/30:pixel_aspect=1/1",
+            Into::<ffmpeg::sys::AVPixelFormat>::into(Pixel::YUV420P).0
+        );
+        graph
+            .add(&filter::find("buffer").expect("a filter"), "in", &args)
+            .expect("a source");
+        graph
+            .add(&filter::find("buffersink").expect("a filter"), "out", "")
+            .expect("a sink");
+        graph
+            .output("in", 0)
+            .and_then(|parser| parser.input("out", 0))
+            .and_then(|parser| parser.parse(&format!("{spec},format=rgba")))
+            .expect("the chain parses");
+        graph.validate().expect("the chain holds together");
+        graph
+            .get("in")
+            .expect("the source")
+            .source()
+            .add(picture)
+            .expect("the picture goes in");
+        let mut out = Video::empty();
+        graph
+            .get("out")
+            .expect("the sink")
+            .sink()
+            .frame(&mut out)
+            .expect("and comes out");
+        assert_eq!((out.width(), out.height()), (width, height), "{spec}");
+        let (row, stride) = (width as usize * 4, out.stride(0));
+        (0..height as usize)
+            .flat_map(|y| out.data(0)[y * stride..y * stride + row].to_vec())
+            .collect()
+    }
+
     /// A flat grey file comes out at its own level, kept, smaller or larger.
     #[test]
     fn a_picture_keeps_its_brightness_through_the_scale() {
+        let mut picture = Video::new(Pixel::YUV420P, 64, 64);
+        for (plane, level) in [(0, 126), (1, 128), (2, 128)] {
+            picture.data_mut(plane).fill(level);
+        }
         for (width, height) in [(64, 64), (32, 32), (150, 150)] {
-            let spec = fit(Some((Pixel::YUV420P, 64, 64)), width, height, "");
-            let mut graph = filter::Graph::new();
-            ffi::begin();
-            let args = format!(
-                "video_size=64x64:pix_fmt={}:time_base=1/30:pixel_aspect=1/1",
-                Into::<ffmpeg::sys::AVPixelFormat>::into(Pixel::YUV420P).0
-            );
-            graph
-                .add(&filter::find("buffer").expect("a filter"), "in", &args)
-                .expect("a source");
-            graph
-                .add(&filter::find("buffersink").expect("a filter"), "out", "")
-                .expect("a sink");
-            graph
-                .output("in", 0)
-                .and_then(|parser| parser.input("out", 0))
-                .and_then(|parser| parser.parse(&format!("{spec},format=rgba")))
-                .expect("the chain parses");
-            graph.validate().expect("the chain holds together");
-            let mut picture = Video::new(Pixel::YUV420P, 64, 64);
-            for (plane, level) in [(0, 126), (1, 128), (2, 128)] {
-                picture.data_mut(plane).fill(level);
-            }
-            graph
-                .get("in")
-                .expect("the source")
-                .source()
-                .add(&picture)
-                .expect("the picture goes in");
-            let mut out = Video::empty();
-            graph
-                .get("out")
-                .expect("the sink")
-                .sink()
-                .frame(&mut out)
-                .expect("and comes out");
             // 126 of 16 to 235 is 128 of 255.
-            let pixel = &out.data(0)[..3];
+            let pixel = &fitted(&picture, width, height, None)[..3];
             assert!(
                 pixel.iter().all(|&v| v.abs_diff(128) <= 1),
                 "{width}: {pixel:?}"
             );
         }
+    }
+
+    /// The part that is seen is the same picture, at the same place, as
+    /// when the whole of it is made; what is cropped away is not made.
+    #[test]
+    fn the_part_that_is_seen_is_the_same_picture() {
+        let mut picture = Video::new(Pixel::YUV420P, 64, 64);
+        for plane in 0..3 {
+            let stride = picture.stride(plane);
+            for (at, value) in picture.data_mut(plane).iter_mut().enumerate() {
+                let (x, y) = (at % stride, at / stride);
+                *value = 40 + ((x * 7 + y * 13 + plane * 31) % 160) as u8;
+            }
+        }
+        let whole = fitted(&picture, 150, 150, None);
+        let (x, y, w, h) = (71, 53, 40, 30);
+        let part = fitted(&picture, 150, 150, Some([x, y, w, h]));
+        for row in y..y + h {
+            for column in x..x + w {
+                let at = (row * 150 + column) as usize * 4;
+                assert!(
+                    (at..at + 4).all(|at| whole[at].abs_diff(part[at]) <= 2),
+                    "{column},{row}: {:?} {:?}",
+                    &whole[at..at + 4],
+                    &part[at..at + 4]
+                );
+            }
+        }
+        assert_eq!(part[..4], [0, 0, 0, 255]);
+        // Kept or made smaller, the whole of it is made, as ever.
+        assert_eq!(
+            fit(
+                Some((Pixel::YUV420P, 64, 64)),
+                32,
+                32,
+                "",
+                Some([0, 0, 8, 8])
+            ),
+            "scale=32:32:flags=bilinear+accurate_rnd+full_chroma_int"
+        );
     }
 
     #[test]
