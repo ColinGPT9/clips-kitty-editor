@@ -1835,6 +1835,30 @@ that did not compile, left the run green.
 - The run's summary names each failed line.
 - `prefs::` and `concat-host kitty_` joined the list.
 
+## 26. The picture as it is in the source
+
+**New** (branch `kitty/next`, 2026-12-21). A saved clip was softer than the
+video it came from, and about two steps of 255 darker everywhere. Nothing here
+sharpens or colours: the picture is only kept.
+
+- **Brightness and colour.** The decoder's `scale` turned YUV into RGB with
+  swscale's quick path, which loses about two steps. It now has
+  `accurate_rnd+full_chroma_int` (`EXACT`), for every picture, preview included.
+- **Softness.** A cropped box is made larger by the decoder (`concat-export`
+  `fitted_size`). A picture made larger now goes through lanczos; one made
+  smaller, or kept, keeps bilinear. For plain 4:2:0 the enlarging is a step of
+  its own before the change to RGB, which costs under half of doing both in one.
+- **The host's part.** The graphics card then places that box, and at a fraction
+  of a pixel it softens it again. Clips Kitty gives its boxes whole pixels at
+  the size `fitted_size` makes (`kitty_editor/sections.py` `_whole_pixels`): a
+  change to `fitted_size` or to `Geometry::of` must be carried there.
+- **Left as it was.** A whole picture drawn larger by its scale is decoded at
+  the file's own size and enlarged by the graphics card, bilinear.
+- **Tests.** `concat-media decode::tests`, in the build's list.
+
+Files: `concat-media/src/decode.rs` (`EXACT`, `fit`, and `video_filter`'s
+`source`; its tests quote the filter).
+
 ## The project model (v0.2.14)
 
 Concat v0.2.13 replaced the project file: every crate reads `concat-doc`'s
