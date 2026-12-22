@@ -2001,7 +2001,8 @@ mod tests {
             .get("in")
             .expect("the source")
             .source()
-            .add(picture)
+            // A reference: the graph takes what it is handed.
+            .add(&share(picture))
             .expect("the picture goes in");
         let mut out = Video::empty();
         graph
