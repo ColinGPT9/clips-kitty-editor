@@ -1849,21 +1849,26 @@ sharpens or colours: the picture is only kept.
   smaller, or kept, keeps bilinear.
 - **Speed.** For plain 4:2:0 the enlarging is a step of its own before the
   change to RGB, which is the slow half. A small webcam is a corner of a picture
-  4320 pixels wide, so the export says which part the crop leaves
-  (`DecodeOptions::shown`) and only that part, and 16 pixels round it, becomes
-  RGB; the rest comes out black. The frame keeps its size, so nothing after the
-  decoder knows. Not for a cutout or a stabilized clip, nor in the preview.
+  4320 pixels wide, so the export says which part the crop leaves (`seen`,
+  `DecodeOptions::shown`) and the decoder hands over only that part and 16
+  pixels round it; `only_seen` counts the crop from there. Far less is copied to
+  the graphics card. Not for a cutout or a stabilized clip, nor in the preview.
+- **The colour between the two steps.** A `scale` step does not hand the
+  frame's matrix on, and the next one then reads BT.709 as BT.601 (colours 4 %
+  paler, a step darker). Both steps name the file's own (`plain_tags`).
 - **The host's part.** The graphics card then places that box, and at a fraction
   of a pixel it softens it again. Clips Kitty gives its boxes whole pixels at
   the size `fitted_size` makes (`kitty_editor/sections.py` `_whole_pixels`): a
   change to `fitted_size` or to `Geometry::of` must be carried there.
 - **Left as it was.** A whole picture drawn larger by its scale is decoded at
   the file's own size and enlarged by the graphics card, bilinear.
-- **Tests.** `concat-media decode::tests`, in the build's list.
+- **Tests.** `concat-media decode::tests` and `concat-export
+  a_part_of_the_picture`, in the build's list.
 
-Files: `concat-media/src/decode.rs` (`EXACT`, `fit`, `DecodeOptions::shown` and
-`video_filter`'s `source`; its tests quote the filter),
-`concat-export/src/lib.rs` (`showing` where a clip's decoder is opened).
+Files: `concat-media/src/decode.rs` (`EXACT`, `fit`, `plain_tags`, `seen`,
+`DecodeOptions::shown` and `video_filter`'s `source`; its tests quote the
+filter), `concat-export/src/lib.rs` (`shown` where a clip's decoder is opened,
+`only_seen` where its frame is drawn).
 
 ## The project model (v0.2.14)
 

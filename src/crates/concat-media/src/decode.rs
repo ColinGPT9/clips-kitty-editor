@@ -194,9 +194,10 @@ pub struct DecodeOptions {
     /// [`Frame::signal`].
     pub deep: bool,
     /// Clips Kitty: the part of the picture anyone will see - x, y, width,
-    /// height, in pixels of `size` - for a caller that crops the rest away.
-    /// Of a picture made larger only this part is turned into RGB; the rest
-    /// comes out black. The frame's size does not change. See `fit`.
+    /// height, all even, in pixels of `size` - for a caller that crops the
+    /// rest away. A plain picture made larger comes out as only this part;
+    /// any other comes out whole, so the caller looks at a frame's size.
+    /// See [`seen`] and `fit`.
     pub shown: Option<[u32; 4]>,
 }
 
@@ -563,11 +564,54 @@ fn deep_output(options: &DecodeOptions, color: Option<&ColorSignal>) -> Option<S
 /// flags it comes out as it went in.
 const EXACT: &str = "bilinear+accurate_rnd+full_chroma_int";
 
+/// Clips Kitty: the part of a `size` picture to ask for when `rect` of it
+/// (x, y, width, height) is what is drawn: a little more, for whoever reads
+/// beside the edge, and even, because the colour has half the pixels each
+/// way. See [`DecodeOptions::shown`].
+pub fn seen(rect: [f32; 4], size: (u32, u32)) -> [u32; 4] {
+    let part = |at: f32, long: f32, end: u32| {
+        let from = (at.max(0.0) as u32).saturating_sub(16) & !1;
+        let to = ((at + long).max(0.0) as u32 + 18).min(end) & !1;
+        (from, to.saturating_sub(from))
+    };
+    let (x, width) = part(rect[0], rect[2], size.0);
+    let (y, height) = part(rect[1], rect[3], size.1);
+    [x, y, width, height]
+}
+
+/// Clips Kitty: the matrix and range words a plain picture's `scale` steps
+/// name, or `None` for a matrix that is left to one step. A step does not
+/// hand the frame's own tags on to the next, which would then read BT.709
+/// as BT.601: colours a little pale, and a step darker.
+fn plain_tags(color: Option<&ColorSignal>, convert: &str) -> Option<[String; 2]> {
+    use ffmpeg::color::{Range, Space};
+    let matrix = match color.map(|signal| signal.matrix) {
+        None | Some(Space::Unspecified) => "",
+        Some(Space::BT709) => "bt709",
+        Some(Space::BT470BG | Space::SMPTE170M) => "bt601",
+        Some(_) => return None,
+    };
+    let range = match (convert, color.map(|signal| signal.range)) {
+        ("", Some(Range::MPEG)) => "tv",
+        ("", Some(Range::JPEG)) => "pc",
+        ("", _) => "",
+        // Named already, or a wide picture's whole conversion.
+        (convert, _) => convert.strip_prefix(":in_range=")?,
+    };
+    let word = |name: &str, value: &str| match value {
+        "" => String::new(),
+        value => format!(":{name}={value}"),
+    };
+    let read = word("in_color_matrix", matrix) + &word("in_range", range);
+    let kept = word("out_color_matrix", matrix) + &word("out_range", range);
+    Some([format!("{read}{kept}"), read])
+}
+
 /// Clips Kitty: the `scale` that makes a `source` picture (its format and
 /// its size as shown) `width` by `height`, `convert` its colour terms. One
 /// made larger goes through lanczos, bilinear leaving it softer than the
 /// file. For a plain 4:2:0 picture that is done before the change to RGB,
-/// which is the slow half, and only the `shown` part is changed: a small
+/// which is the slow half, and only the `shown` part goes on: a small
 /// webcam is a corner of a picture of ten million pixels. Any other format
 /// (alpha, ten bits, a wide source) keeps to the one step.
 fn fit(
@@ -575,37 +619,24 @@ fn fit(
     width: u32,
     height: u32,
     convert: &str,
+    color: Option<&ColorSignal>,
     shown: Option<[u32; 4]>,
 ) -> String {
     let larger = source.filter(|&(_, w, h)| width >= w && height >= h && (width, height) != (w, h));
     let Some((format, ..)) = larger else {
         return format!("scale={width}:{height}:flags={EXACT}{convert}");
     };
-    if !matches!(format, Pixel::YUV420P | Pixel::NV12) || convert.contains("primaries") {
+    let plain = matches!(format, Pixel::YUV420P | Pixel::NV12);
+    let Some([first, second]) = plain.then(|| plain_tags(color, convert)).flatten() else {
         let exact = EXACT.replace("bilinear", "lanczos");
         return format!("scale={width}:{height}:flags={exact}{convert}");
-    }
-    let larger = format!("scale={width}:{height}:flags=lanczos,format=yuv420p");
-    let exact = format!("scale=flags={EXACT}{convert}");
-    let Some([x, y, w, h]) = shown else {
-        return format!("{larger},{exact}");
     };
-    // A little more than is seen, for whoever reads beside the edge; even,
-    // because the colour has half the pixels each way.
-    let from = |at: u32| at.saturating_sub(16) & !1;
-    let to = |at: u32, end: u32| (at.saturating_add(17) & !1).min(end & !1);
-    let (left, top) = (from(x), from(y));
-    let (right, bottom) = (
-        to(x.saturating_add(w), width),
-        to(y.saturating_add(h), height),
-    );
-    if right <= left || bottom <= top {
-        return format!("{larger},{exact}");
-    }
+    let part = match shown {
+        Some([x, y, w, h]) if w > 0 && h > 0 => format!("crop={w}:{h}:{x}:{y},"),
+        _ => String::new(),
+    };
     format!(
-        "{larger},crop={}:{}:{left}:{top},{exact},format=rgba,pad={width}:{height}:{left}:{top}",
-        right - left,
-        bottom - top
+        "scale={width}:{height}:flags=lanczos{first},format=yuv420p,{part}scale=flags={EXACT}{second}"
     )
 }
 
@@ -656,7 +687,7 @@ fn video_filter(
     });
     // A chain of effects may reach anywhere in the picture.
     let shown = options.shown.filter(|_| options.filter_chain.is_none());
-    parts.push(fit(source, width, height, &convert, shown));
+    parts.push(fit(source, width, height, &convert, color, shown));
     if let Some(chain) = &options.filter_chain {
         parts.push(chain.clone());
         parts.push(format!("scale={width}:{height}:flags={EXACT}"));
@@ -1975,10 +2006,28 @@ mod tests {
         assert!(!of(90, Pixel::YUV420P, 1920, 1080, 2000, 1100).contains("lanczos"));
     }
 
-    /// `picture`, a 64 by 64 one, through [`fit`]: packed RGBA.
-    fn fitted(picture: &Video, width: u32, height: u32, shown: Option<[u32; 4]>) -> Vec<u8> {
+    /// A BT.709 stream in video range, as nearly every file is.
+    fn plain_signal() -> ColorSignal {
+        use ffmpeg::color::{Primaries, Range, Space, TransferCharacteristic as Transfer};
+        ColorSignal {
+            primaries: Primaries::BT709,
+            transfer: Transfer::BT709,
+            matrix: Space::BT709,
+            range: Range::MPEG,
+            implied: false,
+        }
+    }
+
+    /// `picture`, a 64 by 64 one tagged as [`plain_signal`], through
+    /// [`fit`]: its size and packed RGBA.
+    fn fitted(
+        picture: &Video,
+        width: u32,
+        height: u32,
+        shown: Option<[u32; 4]>,
+    ) -> (u32, u32, Vec<u8>) {
         let source = Some((Pixel::YUV420P, 64, 64));
-        let spec = fit(source, width, height, "", shown);
+        let spec = fit(source, width, height, "", Some(&plain_signal()), shown);
         let mut graph = filter::Graph::new();
         ffi::begin();
         let args = format!(
@@ -1997,12 +2046,19 @@ mod tests {
             .and_then(|parser| parser.parse(&format!("{spec},format=rgba")))
             .expect("the chain parses");
         graph.validate().expect("the chain holds together");
+        // A reference: the graph takes what it is handed.
+        let mut handed = share(picture);
+        // SAFETY: a frame this test owns; two plain fields.
+        unsafe {
+            let raw = handed.as_mut_ptr();
+            (*raw).colorspace = plain_signal().matrix.into();
+            (*raw).color_range = plain_signal().range.into();
+        }
         graph
             .get("in")
             .expect("the source")
             .source()
-            // A reference: the graph takes what it is handed.
-            .add(&share(picture))
+            .add(&handed)
             .expect("the picture goes in");
         let mut out = Video::empty();
         graph
@@ -2011,32 +2067,46 @@ mod tests {
             .sink()
             .frame(&mut out)
             .expect("and comes out");
-        assert_eq!((out.width(), out.height()), (width, height), "{spec}");
-        let (row, stride) = (width as usize * 4, out.stride(0));
-        (0..height as usize)
+        let (row, stride) = (out.width() as usize * 4, out.stride(0));
+        let pixels = (0..out.height() as usize)
             .flat_map(|y| out.data(0)[y * stride..y * stride + row].to_vec())
-            .collect()
+            .collect();
+        (out.width(), out.height(), pixels)
     }
 
-    /// A flat grey file comes out at its own level, kept, smaller or larger.
+    /// A flat file comes out at its own level and colour, kept, smaller or
+    /// larger, whole or in part.
     #[test]
     fn a_picture_keeps_its_brightness_through_the_scale() {
-        let mut picture = Video::new(Pixel::YUV420P, 64, 64);
-        for (plane, level) in [(0, 126), (1, 128), (2, 128)] {
-            picture.data_mut(plane).fill(level);
-        }
-        for (width, height) in [(64, 64), (32, 32), (150, 150)] {
-            // 126 of 16 to 235 is 128 of 255.
-            let pixel = &fitted(&picture, width, height, None)[..3];
-            assert!(
-                pixel.iter().all(|&v| v.abs_diff(128) <= 1),
-                "{width}: {pixel:?}"
-            );
+        // Grey, and a green the two matrices read far apart.
+        for (levels, rgb) in [
+            ([126, 128, 128], [128_u8; 3]),
+            ([120, 90, 80], [35, 155, 41]),
+        ] {
+            let mut picture = Video::new(Pixel::YUV420P, 64, 64);
+            for (plane, level) in levels.into_iter().enumerate() {
+                picture.data_mut(plane).fill(level);
+            }
+            for (side, shown) in [
+                (64, None),
+                (32, None),
+                (150, None),
+                (150, Some([20, 30, 40, 50])),
+            ] {
+                let (.., pixels) = fitted(&picture, side, side, shown);
+                assert!(
+                    pixels[..3]
+                        .iter()
+                        .zip(rgb)
+                        .all(|(&got, want)| got.abs_diff(want) <= 2),
+                    "{side} {shown:?}: {:?} for {rgb:?}",
+                    &pixels[..3]
+                );
+            }
         }
     }
 
-    /// The part that is seen is the same picture, at the same place, as
-    /// when the whole of it is made; what is cropped away is not made.
+    /// The part that is seen is the same picture as when all of it is made.
     #[test]
     fn the_part_that_is_seen_is_the_same_picture() {
         let mut picture = Video::new(Pixel::YUV420P, 64, 64);
@@ -2047,32 +2117,52 @@ mod tests {
                 *value = 40 + ((x * 7 + y * 13 + plane * 31) % 160) as u8;
             }
         }
-        let whole = fitted(&picture, 150, 150, None);
-        let (x, y, w, h) = (71, 53, 40, 30);
-        let part = fitted(&picture, 150, 150, Some([x, y, w, h]));
-        for row in y..y + h {
-            for column in x..x + w {
-                let at = (row * 150 + column) as usize * 4;
+        let (.., whole) = fitted(&picture, 150, 150, None);
+        let [x, y, w, h] = seen([71.4, 53.0, 40.0, 30.2], (150, 150));
+        assert_eq!([x, y, w, h], [54, 36, 74, 64]);
+        let (width, height, part) = fitted(&picture, 150, 150, Some([x, y, w, h]));
+        assert_eq!((width, height), (w, h));
+        // Away from the part's own edge, where the colour has no neighbour.
+        for row in 2..h - 2 {
+            for column in 2..w - 2 {
+                let at = (row * w + column) as usize * 4;
+                let there = ((row + y) * 150 + column + x) as usize * 4;
                 assert!(
-                    (at..at + 4).all(|at| whole[at].abs_diff(part[at]) <= 2),
+                    (0..4).all(|i| whole[there + i].abs_diff(part[at + i]) <= 2),
                     "{column},{row}: {:?} {:?}",
-                    &whole[at..at + 4],
+                    &whole[there..there + 4],
                     &part[at..at + 4]
                 );
             }
         }
-        assert_eq!(part[..4], [0, 0, 0, 255]);
-        // Kept or made smaller, the whole of it is made, as ever.
+        // Kept or made smaller, all of it is made, as ever.
+        let (width, height, _) = fitted(&picture, 32, 32, Some([0, 0, 8, 8]));
+        assert_eq!((width, height), (32, 32));
+        assert_eq!(seen([0.0, 0.0, 150.0, 150.0], (150, 150)), [0, 0, 150, 150]);
+    }
+
+    /// Both steps name the file's own matrix and range; a wide picture and
+    /// a matrix with no plain name keep to one.
+    #[test]
+    fn the_steps_name_the_files_own_colour() {
+        let source = Some((Pixel::YUV420P, 64, 64));
+        let of = |signal: &ColorSignal, convert| fit(source, 128, 128, convert, Some(signal), None);
+        let plain = plain_signal();
         assert_eq!(
-            fit(
-                Some((Pixel::YUV420P, 64, 64)),
-                32,
-                32,
-                "",
-                Some([0, 0, 8, 8])
-            ),
-            "scale=32:32:flags=bilinear+accurate_rnd+full_chroma_int"
+            of(&plain, ""),
+            "scale=128:128:flags=lanczos:in_color_matrix=bt709:in_range=tv:out_color_matrix=bt709:out_range=tv,format=yuv420p,scale=flags=bilinear+accurate_rnd+full_chroma_int:in_color_matrix=bt709:in_range=tv"
         );
+        // What the caller says of the range wins over the tag.
+        assert_eq!(of(&plain, ":in_range=pc").matches("in_range=pc").count(), 2);
+        let odd = ColorSignal {
+            matrix: ffmpeg::color::Space::YCGCO,
+            ..plain
+        };
+        assert_eq!(
+            of(&odd, ""),
+            "scale=128:128:flags=lanczos+accurate_rnd+full_chroma_int"
+        );
+        assert!(!of(&plain, &plain.bt709_args()).contains("yuv420p"));
     }
 
     #[test]

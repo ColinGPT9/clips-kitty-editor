@@ -1622,6 +1622,34 @@ fn filled(
     filled
 }
 
+/// Clips Kitty: `layer` with its crop counted from the part of the picture
+/// the decoder made, when that is what it made: the same pixels, drawn at
+/// the same place (PATCHES.md, section 26). `size` is the whole picture's.
+fn only_seen(
+    mut layer: PlannedLayer,
+    part: Option<[u32; 4]>,
+    size: Option<(u32, u32)>,
+) -> PlannedLayer {
+    let made = layer
+        .source
+        .as_ref()
+        .map(|frame| (frame.width(), frame.height()));
+    if let (Some([x, y, width, height]), Some(size)) = (part, size)
+        && made == Some((width, height))
+        && made != Some(size)
+    {
+        let [left, top, wide, tall] = layer.crop.rect(size.0, size.1);
+        let (left, top) = (left - x as f32, top - y as f32);
+        layer.crop = concat_render::Crop {
+            left: left / width as f32,
+            top: top / height as f32,
+            right: 1.0 - (left + wide) / width as f32,
+            bottom: 1.0 - (top + tall) / height as f32,
+        };
+    }
+    layer
+}
+
 /// The plan's transitions for `layer` at `time`, from its clip's shapes.
 fn shapes_at(
     shapes: &std::collections::HashMap<concat_core::timeline::ClipId, Vec<TransitionShape>>,
@@ -2093,6 +2121,18 @@ fn render_picture(
         // a thread of its own, ahead of the drawing, and is opened a moment
         // before its run begins; see `ahead`.
         let mut feeds = ahead::Feeds::new(read_lead(rate), spent.decoding.clone()).from(first);
+        // Clips Kitty: the part of a clip's picture its crop leaves
+        // (PATCHES.md, section 26). Not where the whole picture is read: a
+        // cutout, or a stabilizer moving it about.
+        let shown = |layer: &PlannedLayer| {
+            let planned = geometry.get(&layer.clip)?;
+            let whole = planned.crop.is_none()
+                || cutouts.contains_key(&layer.clip)
+                || stabilized.contains_key(&layer.clip);
+            let &size = decode_sizes.get(&layer.clip).filter(|_| !whole)?;
+            let rect = planned.crop.rect(size.0, size.1);
+            Some(concat_media::decode::seen(rect, size))
+        };
         let paced = |layer: &PlannedLayer| {
             // Aspect-correct: decode at the source's fitted size and let
             // the compositor place it, rather than stretching to the frame
@@ -2123,22 +2163,7 @@ fn render_picture(
                 .at_rate(decode_rate)
                 .in_range(ranges.get(&layer.clip).copied())
                 .deep(deep)
-                // Clips Kitty: what the crop leaves (PATCHES.md, section
-                // 26). Not where the whole picture is read: a cutout, or a
-                // stabilizer moving it about.
-                .showing(
-                    geometry
-                        .get(&layer.clip)
-                        .filter(|planned| {
-                            !planned.crop.is_none()
-                                && !cutouts.contains_key(&layer.clip)
-                                && !stabilized.contains_key(&layer.clip)
-                        })
-                        .map(|planned| {
-                            let [x, y, w, h] = planned.crop.rect(decode_width, decode_height);
-                            [x as u32, y as u32, w.ceil() as u32 + 1, h.ceil() as u32 + 1]
-                        }),
-                );
+                .showing(shown(layer));
 
             // A still is a one-frame stream. Without looping it would
             // contribute a single frame and then disappear.
@@ -2261,14 +2286,18 @@ fn render_picture(
                         Some(cut) => std::sync::Arc::new(cut),
                         None => frame,
                     };
-                    layers.push(filled(
-                        layer,
-                        frame,
-                        tracks.get(&layer.clip).copied().unwrap_or(0),
-                        passes_at(&chains, &reveal_maps, &timeline, layer.clip, time),
-                        geometry.get(&layer.clip),
-                        shapes_at(&shapes, layer, time, rate),
-                        stabilized.get(&layer.clip),
+                    layers.push(only_seen(
+                        filled(
+                            layer,
+                            frame,
+                            tracks.get(&layer.clip).copied().unwrap_or(0),
+                            passes_at(&chains, &reveal_maps, &timeline, layer.clip, time),
+                            geometry.get(&layer.clip),
+                            shapes_at(&shapes, layer, time, rate),
+                            stabilized.get(&layer.clip),
+                        ),
+                        shown(layer),
+                        decode_sizes.get(&layer.clip).copied(),
                     ));
                 }
             }
@@ -5829,6 +5858,46 @@ mod tests {
         );
         if cfg!(target_os = "android") {
             assert!(NO_RENDERER.contains("GPU could not be used"));
+        }
+    }
+
+    /// The part of a cropped picture the decoder makes lands where the
+    /// whole of it did, at the same size.
+    #[test]
+    fn a_part_of_the_picture_is_drawn_where_the_whole_was() {
+        let size = (4320, 2430);
+        let crop = concat_render::Crop::of([0.019907, 0.6, 0.730093, 0.118234]);
+        let layer = |(width, height)| {
+            let mut arena = concat_core::arena::Arena::new();
+            let clip = arena.insert(Clip::new(
+                MediaRef::new("a.mp4"),
+                Rational::ZERO,
+                Rational::ONE,
+            ));
+            let frame = std::sync::Arc::new(Frame::black(width, height));
+            let mut layer = PlannedLayer::picture(clip, frame);
+            layer.crop = crop;
+            layer
+        };
+        let part = concat_media::decode::seen(crop.rect(size.0, size.1), size);
+        let [x, y, width, height] = part;
+        assert!(width < 1200 && height < 800, "{part:?}");
+        let geometry = |layer: &PlannedLayer, (w, h): (u32, u32)| {
+            concat_render::Geometry::of(layer, w, h, 1080, 1920)
+        };
+        let whole = geometry(&only_seen(layer(size), Some(part), Some(size)), size);
+        let made = only_seen(layer((width, height)), Some(part), Some(size));
+        let made = geometry(&made, (width, height));
+        assert_eq!((whole.fitted, whole.centre), (made.fitted, made.centre));
+        let moved = [x as f32, y as f32, 0.0, 0.0];
+        for i in 0..4 {
+            let off = whole.source_rect[i] - moved[i] - made.source_rect[i];
+            assert!(
+                off.abs() < 0.01,
+                "{:?} {:?}",
+                whole.source_rect,
+                made.source_rect
+            );
         }
     }
 
