@@ -4,7 +4,7 @@ The video editor built into [Clips Kitty](https://github.com/ColinGPT9/clips-stu
 
 In Clips Kitty you open a clip on the **Editor** page, and this editor opens inside the Clips Kitty window. You cut it on a timeline, add captions, text, keyframes and effects, and export it. The finished file goes back to the clip in your Clips Kitty Library.
 
-> Clips Kitty Editor is not in a released version of Clips Kitty yet.
+> Clips Kitty Editor comes with Clips Kitty and is made only to be used inside it. If you want a video editor of its own, get [Concat](https://github.com/jub0t/Concat).
 
 ![Clips Kitty Editor inside the Clips Kitty window: the media list, the preview, the details panel and a timeline with captions](.github/readme/editor-in-clips-kitty.png)
 
@@ -31,7 +31,7 @@ The full list, with the files each change touches, is in [PATCHES.md](PATCHES.md
 - **Clips Kitty's shortcuts.** Inside Clips Kitty, single-letter shortcuts are moved to Ctrl chords, so typing never edits the timeline by accident.
 - **A few bug fixes** that apply outside Clips Kitty too, such as typing in a text box's padding and the real file size after an export.
 
-Without `--embed`, the editor works as Concat does, apart from the name, the icon, the colours, the settings folder and the missing update page.
+This build is not meant to be started by itself.
 
 ## How Clips Kitty uses it
 
@@ -48,6 +48,8 @@ Clips Kitty starts the editor with `--embed` when you open the Editor page, open
 *Inside Clips Kitty, shortcuts use Ctrl, so typing in a caption never edits the timeline.*
 
 ## Build it
+
+Clips Kitty's own setup comes with the finished build, so building it is only for people who work on it.
 
 The Windows build is made by GitHub Actions: [.github/workflows/build-windows.yml](workflows/build-windows.yml). Start it by hand from the Actions tab. It uploads the editor, its libraries and its notices as an artifact.
 
