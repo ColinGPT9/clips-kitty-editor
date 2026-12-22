@@ -5890,13 +5890,11 @@ mod tests {
         let made = geometry(&made, (width, height));
         assert_eq!((whole.fitted, whole.centre), (made.fitted, made.centre));
         let moved = [x as f32, y as f32, 0.0, 0.0];
-        for i in 0..4 {
-            let off = whole.source_rect[i] - moved[i] - made.source_rect[i];
+        let rects = whole.source_rect.iter().zip(&made.source_rect);
+        for ((whole, made), moved) in rects.zip(moved) {
             assert!(
-                off.abs() < 0.01,
-                "{:?} {:?}",
-                whole.source_rect,
-                made.source_rect
+                (whole - moved - made).abs() < 0.01,
+                "{whole} {moved} {made}"
             );
         }
     }
