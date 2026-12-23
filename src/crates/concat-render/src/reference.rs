@@ -405,13 +405,49 @@ pub(crate) fn sample_bilinear(source: &Frame, sx: f32, sy: f32) -> [f32; 4] {
     sample
 }
 
-/// Draws one layer through its placement: inverse-mapped, bilinearly sampled.
+/// `source` at texel coordinate `sx`, `sy`, read by a Catmull-Rom cubic
+/// through the sixteen texels about it and held between the nearest four:
+/// how the GPU reads a picture drawn larger than it is.
+fn sample_bicubic(source: &Frame, sx: f32, sy: f32) -> [f32; 4] {
+    let weights = |t: f32| {
+        [
+            t * (-0.5 + t * (1.0 - 0.5 * t)),
+            1.0 + t * t * (1.5 * t - 2.5),
+            t * (0.5 + t * (2.0 - 1.5 * t)),
+            t * t * (0.5 * t - 0.5),
+        ]
+    };
+    let (first_x, first_y) = (sx.floor(), sy.floor());
+    let (across, down) = (weights(sx - first_x), weights(sy - first_y));
+    let held = |at: i32, side: u32| at.clamp(0, side as i32 - 1) as u32;
+    let mut sum = [0.0f32; 4];
+    let (mut low, mut high) = ([f32::MAX; 4], [f32::MIN; 4]);
+    for (y, weight_y) in down.iter().enumerate() {
+        for (x, weight_x) in across.iter().enumerate() {
+            let column = held(first_x as i32 + x as i32 - 1, source.width());
+            let row = held(first_y as i32 + y as i32 - 1, source.height());
+            let read = source.pixel(column, row).unwrap_or_default();
+            for channel in 0..4 {
+                let value = f32::from(read[channel]);
+                sum[channel] += value * weight_x * weight_y;
+                if (1..3).contains(&x) && (1..3).contains(&y) {
+                    low[channel] = low[channel].min(value);
+                    high[channel] = high[channel].max(value);
+                }
+            }
+        }
+    }
+    std::array::from_fn(|channel| sum[channel].clamp(low[channel], high[channel]))
+}
+
+/// Draws one layer through its placement: inverse-mapped, and sampled
+/// bilinearly, or bicubically where it is drawn larger than it is.
 ///
 /// Each covered output pixel is carried backwards through the placement into
 /// the picture, and from there through the flips and the crop into the
 /// source, and sampled there. Inverse mapping is what makes the result
 /// hole-free at any scale or angle; bilinear is the cheapest filter that
-/// does not shimmer on motion. Only the transformed bounding box is
+/// does not shimmer on motion, and leaves only an enlarged picture soft. Only the transformed bounding box is
 /// visited, so a small layer stays cheap on a large frame.
 fn blend_transformed(
     band: &mut Band<'_>,
@@ -442,6 +478,20 @@ fn blend_transformed(
         return;
     }
 
+    // The source texels a pixel of the output covers: under one, the
+    // picture is drawn larger than it is.
+    let corner = |u, v| geometry.source_of(u, v, flip_h, flip_v);
+    let (origin, right, below) = (corner(0.0, 0.0), corner(1.0, 0.0), corner(0.0, 1.0));
+    let covered = ((right.0 - origin.0) * (below.1 - origin.1)
+        - (right.1 - origin.1) * (below.0 - origin.0))
+        .abs()
+        / (fitted_w * scale_x * fitted_h * scale_y).abs();
+    let sample_at = if covered >= 0.999 {
+        sample_bilinear
+    } else {
+        sample_bicubic
+    };
+
     let dst_stride = band.width as usize * BYTES_PER_PIXEL;
     for y in y_from..y_to {
         let row = (y - band.top) as usize * dst_stride;
@@ -457,7 +507,7 @@ fn blend_transformed(
             }
             let (u, v) = (px / fitted_w, py / fitted_h);
             let (sx, sy) = geometry.source_of(u, v, flip_h, flip_v);
-            let sample = sample_bilinear(picture, sx, sy);
+            let sample = sample_at(picture, sx, sy);
             let at = row + x as usize * BYTES_PER_PIXEL;
             weigh.blend_into(&mut band.pixels[at..at + BYTES_PER_PIXEL], sample, u, v);
         }

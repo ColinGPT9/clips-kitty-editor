@@ -16,8 +16,9 @@
 //!   keeps its light above white for an HDR one (`FramePlan::output`).
 //!   An OpenGL ES device that cannot draw into half floats draws in eight
 //!   bits with the sRGB curve instead (`WORK_FALLBACK`).
-//! - Layer quads are sampled bilinearly with clamp-to-edge, as the tests'
-//!   CPU oracle (`crate::reference`) does.
+//! - Layer quads are sampled bilinearly with clamp-to-edge, or bicubically
+//!   where the picture is drawn larger than it is, as the tests' CPU oracle
+//!   (`crate::reference`) does.
 //!
 //! Construction is fallible: [`WgpuCompositor::new`] takes the machine's GPU,
 //! or its software adapter where it has none (WARP on Windows, lavapipe on
@@ -297,10 +298,49 @@ fn vs_main(in: VsIn) -> VsOut {
 @group(2) @binding(0) var ground_texture: texture_2d<f32>;
 @group(2) @binding(1) var ground_sampler: sampler;
 
+// The layer at `uv`. Drawn at its own size or smaller, the sampler reads
+// it. Drawn larger, the sampler's four texels would leave it softer than it
+// is, so it is read by a cubic (Catmull-Rom) through the sixteen about the
+// point, held between the nearest four so that an edge gets no rim. The
+// CPU reference's `sample_bicubic`, line for line.
+fn layer_at(uv: vec2<f32>) -> vec4<f32> {
+    let plain = textureSample(layer_texture, layer_sampler, uv);
+    let size = vec2<f32>(textureDimensions(layer_texture));
+    let texel = uv * size;
+    // The texels a pixel of the output covers.
+    let across = dpdx(texel);
+    let down = dpdy(texel);
+    let larger = abs(across.x * down.y - across.y * down.x) < 0.999;
+    let first = floor(texel - 0.5);
+    let t = texel - 0.5 - first;
+    let last = vec2<i32>(size) - 1;
+    var weights = array<vec2<f32>, 4>(
+        t * (-0.5 + t * (1.0 - 0.5 * t)),
+        1.0 + t * t * (1.5 * t - 2.5),
+        t * (0.5 + t * (2.0 - 1.5 * t)),
+        t * t * (0.5 * t - 0.5),
+    );
+    var sum = vec4<f32>(0.0);
+    var low = plain;
+    var high = plain;
+    for (var y = 0; larger && y < 4; y = y + 1) {
+        for (var x = 0; x < 4; x = x + 1) {
+            let at = clamp(vec2<i32>(first) + vec2<i32>(x - 1, y - 1), vec2<i32>(0), last);
+            let read = textureLoad(layer_texture, at, 0);
+            sum = sum + read * weights[x].x * weights[y].y;
+            if ((x == 1 || x == 2) && (y == 1 || y == 2)) {
+                low = min(low, read);
+                high = max(high, read);
+            }
+        }
+    }
+    return select(plain, clamp(sum, low, high), larger);
+}
+
 // The layer's straight colour and its alpha at this fragment, before any
 // blend: the same lines the CPU reference computes.
 fn shade(in: VsOut) -> vec4<f32> {
-    let colour = textureSample(layer_texture, layer_sampler, in.uv);
+    let colour = layer_at(in.uv);
     let mask = textureSample(mask_texture, mask_sampler, in.pic);
     // The wipes: a pixel past the moving edge is not drawn at all.
     let kept = select(0.0, 1.0, in.pic.x < in.edges.x && in.pic.x >= in.edges.y);
