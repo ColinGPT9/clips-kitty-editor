@@ -151,6 +151,7 @@ impl Gpu {
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("concat"),
             required_limits: adapter.limits(),
+            memory_hints: concat_render::memory::hints(),
             ..Default::default()
         }))
         .inspect_err(|error| {
