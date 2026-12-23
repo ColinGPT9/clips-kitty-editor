@@ -301,6 +301,10 @@ pub struct PlannedLayer {
     /// frame would fit it, which for such a title is one of its pixels to
     /// one of the frame's. See [`Geometry::of`].
     pub overscan: f32,
+    /// Clips Kitty (PATCHES.md section 27): a picture that is blurred
+    /// anyway, read plainly however large it is drawn. Only a blurred
+    /// background is.
+    pub blurred: bool,
 }
 
 impl PlannedLayer {
@@ -329,6 +333,7 @@ impl PlannedLayer {
             blend: Blend::Normal,
             opacity: 1.0,
             overscan: 1.0,
+            blurred: false,
         }
     }
 
@@ -481,6 +486,7 @@ impl PlannedLayer {
             // fills the frame behind it, and shows where the mask cuts.
             masks: MaskStack::default(),
             blend: Blend::Normal,
+            blurred: matches!(backdrop, Backdrop::Blur { .. }),
             ..self.clone()
         };
         let (picture, effects) = match backdrop {
@@ -624,6 +630,8 @@ pub struct Geometry {
     pub scale: (f32, f32),
     /// Clockwise rotation about the centre, radians.
     pub rotation: f32,
+    /// The layer's `blurred`: never read by the cubic.
+    pub blurred: bool,
 }
 
 impl Geometry {
@@ -673,6 +681,7 @@ impl Geometry {
             centre,
             scale,
             rotation: transform.rotation.to_radians() as f32,
+            blurred: layer.blurred,
         }
     }
 
@@ -740,12 +749,25 @@ impl Geometry {
     /// too coarse to tell a picture drawn a tenth of a pixel larger, as a
     /// box cut at a fraction of a pixel is, from one drawn at its size.
     pub fn enlarged(&self) -> (bool, bool) {
+        self.enlarged_at(self.scale)
+    }
+
+    /// The same for the picture made at its fitted size, for the effects to
+    /// run over: the placement's scale comes after them.
+    pub fn enlarged_fitted(&self) -> (bool, bool) {
+        self.enlarged_at((1.0, 1.0))
+    }
+
+    fn enlarged_at(&self, scale: (f32, f32)) -> (bool, bool) {
         /// Under this the size is the same, and the rest is rounding.
         const LARGER: f32 = 1.0 - 3e-5;
         const SMALLER: f32 = 1.01;
+        if self.blurred {
+            return (false, false);
+        }
         let drawn = (
-            self.fitted.0 as f32 * self.scale.0.abs(),
-            self.fitted.1 as f32 * self.scale.1.abs(),
+            self.fitted.0 as f32 * scale.0.abs(),
+            self.fitted.1 as f32 * scale.1.abs(),
         );
         // The source pixels under one pixel of the output, along each side.
         let mut texels = (self.source_rect[2] / drawn.0, self.source_rect[3] / drawn.1);
@@ -977,6 +999,7 @@ pub fn plan_frame(timeline: &Timeline, time: Rational) -> FramePlan {
             // sees a per-frame opacity - it has no idea fades exist.
             opacity: (clip.opacity_at(time) * clip.video_fade_factor(time)).clamp(0.0, 1.0),
             overscan: clip.overscan as f32,
+            blurred: false,
         });
     }
 

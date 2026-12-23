@@ -238,7 +238,7 @@ struct Band<'a> {
 /// source is not already that.
 fn prepare(source: &Frame, geometry: &Geometry, flip_h: bool, flip_v: bool) -> Frame {
     let (width, height) = geometry.fitted;
-    let enlarged = geometry.enlarged();
+    let enlarged = geometry.enlarged_fitted();
     let mut out = Frame::transparent(width, height);
     let stride = width as usize * BYTES_PER_PIXEL;
     let pixels = out.pixels_mut();

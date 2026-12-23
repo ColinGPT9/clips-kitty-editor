@@ -14,7 +14,7 @@ use concat_core::timeline::{Blend, Transform};
 use super::*;
 use crate::CpuCompositor;
 use crate::metrics::ssim;
-use crate::plan::{Crop, detached_clip};
+use crate::plan::{Backdrop, Crop, detached_clip};
 
 fn gpu() -> Option<WgpuCompositor> {
     let compositor = WgpuCompositor::new();
@@ -303,4 +303,16 @@ fn only_an_enlarged_picture_is_read_by_the_cubic() {
     let mut wide = scaled(blank(1080, 1920), 1.0);
     (wide.transform.stretch_x, wide.transform.stretch_y) = (3.0, 0.5);
     assert_eq!(read(wide, 1080, 1920), (true, false));
+    // A wide video filling a vertical frame, with an effect: made smaller
+    // for the effect, and larger only when it is placed.
+    let filled = scaled(blank(1920, 1080), 3.160_494);
+    let source = filled.source.clone().expect("a picture");
+    let geometry = filled.geometry(&source, 1080, 1920);
+    assert_eq!(geometry.enlarged_fitted(), (false, false));
+    assert_eq!(geometry.prepared().enlarged(), (true, true));
+    // The same picture blurred behind the frame has no detail to keep.
+    let behind = filled
+        .backdrop(&Backdrop::Blur { sigma: 12.0 }, 1080, 1920, |_| None)
+        .expect("a picture to blur");
+    assert_eq!(read(behind, 1080, 1920), (false, false));
 }

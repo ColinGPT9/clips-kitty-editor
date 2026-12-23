@@ -2604,7 +2604,7 @@ impl WgpuCompositor {
             ground: None,
             mask,
         }];
-        let enlarged = sides(geometry.enlarged());
+        let enlarged = sides(geometry.enlarged_fitted());
         let corner = |x: f32, y: f32, u: f32, v: f32| {
             let (su, sv) = geometry.uv_of(u, v, flip_h, flip_v);
             Vertex {

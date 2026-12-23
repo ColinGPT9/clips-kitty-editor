@@ -1889,8 +1889,9 @@ contrast than the source has.
 - **A cubic.** `shade` reads the layer through `kitty_layer_at`: where the
   picture is drawn larger, the sixteen texels about the point (`a` = -0.75, as a
   browser enlarges) instead of the sampler's four. The preview and the Save draw
-  through the same lines, and so do the picture made for an effect
-  (`make_picture`) and the blurred background.
+  through the same lines, and so does the picture made for an effect
+  (`make_picture`). A blurred background (`PlannedLayer::blurred`) is read as
+  before: it has no detail to keep, and its light stays what it was.
 - **On the stored values**, not in light: mixed in light, bright lines grow and
   dark ones shrink.
 - **No rim, no seam.** The result is held between the four nearest texels. A
@@ -1909,7 +1910,7 @@ contrast than the source has.
 Files: `concat-render/src/kitty_larger.rs` (ours: the shader, the CPU's half),
 `concat-render/src/gpu/kitty_larger_tests.rs` (ours), and hooks in `gpu.rs`
 (`Vertex::enlarged`, its attribute, `sides`, `shade`'s first line, the shader
-source), `plan.rs` (`Geometry::enlarged`), `reference.rs` (`prepare`,
+source), `plan.rs` (`Geometry::enlarged`, `enlarged_fitted`, `blurred`), `reference.rs` (`prepare`,
 `blend_transformed`) and `lib.rs`. Tests: `concat-render kitty_`, in the
 build's list, on the runner's software card.
 

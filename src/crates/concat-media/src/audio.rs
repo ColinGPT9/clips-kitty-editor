@@ -2289,7 +2289,7 @@ mod tests {
             })
     }
 
-    /// Clips Kitty (PATCHES.md section 27): two pieces of a steady tone
+    /// Clips Kitty (PATCHES.md section 28): two pieces of a steady tone
     /// joined at a cut stay at one level through it, whatever the pieces
     /// carry: another speed, a gain, a sound effect, a file at another
     /// rate. A gap is silent, and two lanes over each other still sum.
