@@ -476,20 +476,24 @@ fn mix_graph_from(
             .get(index)
             .copied()
             .unwrap_or_else(|| Heard::whole(clip));
-        let delay_ms = ((clip.start + heard.from - origin) * 1000.0)
+        // In samples: a cut on a frame falls between two milliseconds, and
+        // rounded to one the clip came in up to half of one early or late.
+        let delay = ((clip.start + heard.from - origin) * f64::from(MIX_RATE))
             .round()
             .max(0.0) as i64;
         // Each input is cut to its in-point, restamped from zero, then delayed
         // to where it sits on the timeline. `all=1` applies the delay to
         // every channel; without it only the left channel moves, which is a
-        // memorable way to discover the flag exists.
+        // memorable way to discover the flag exists. The delay counts the
+        // mix's samples, so the clip is brought to the mix's rate first.
         //
         // The cut is by `lead`, not by the source's own timestamps:
         // `mix_to_file` stamps every frame it feeds from a running sample
         // count, so a source whose timestamp series jumps (edit lists,
         // paused recordings) cannot park frames outside the mix, and the
         // out-point is a sample count too - it stops feeding the input at
-        // `duration * speed` source seconds; see `MixInput::clip_samples`.
+        // `duration * speed` source seconds, to the sample; see
+        // `MixInput::clip_samples`.
         let lead = heard.lead;
         let mut stage = if lead > 0.0 {
             format!("[{index}:a]atrim=start={lead:.6},asetpts=PTS-STARTPTS")
@@ -557,7 +561,9 @@ fn mix_graph_from(
             stage.push_str(",asetpts=PTS-STARTPTS");
         }
 
-        stage.push_str(&format!(",adelay={delay_ms}:all=1[a{index}]"));
+        stage.push_str(&format!(
+            ",aresample={MIX_RATE},adelay={delay}S:all=1[a{index}]"
+        ));
         chains.push(stage);
     }
 
@@ -658,6 +664,16 @@ enum MixSource {
 }
 
 impl MixInput {
+    /// Cuts `frame`, the next one for the graph, where the clip ends in it.
+    /// Fed whole, the clip played on under the one after the cut for the
+    /// rest of the frame, both at once: 21 ms of an AAC file, more of others.
+    fn cut(&self, frame: &mut Audio) {
+        let left = (self.clip_samples - self.samples_sent).max(1) as usize;
+        if frame.samples() > left {
+            frame.set_samples(left);
+        }
+    }
+
     /// One decoded frame, or `None` at the end of the file.
     fn next(&mut self) -> Result<Option<Audio>> {
         if self.done {
@@ -1158,14 +1174,16 @@ fn run_mix(
             })?;
             heard[index].lead = 0.0;
             first.set_pts(Some(0));
-            let mix_input = MixInput {
+            let mut mix_input = MixInput {
                 path: path.to_path_buf(),
                 source: MixSource::Stretched(Box::new(decoder)),
                 label: format!("{index}:a"),
                 done: false,
-                samples_sent: first.samples() as i64,
+                samples_sent: 0,
                 clip_samples: (length.max(0.0) * f64::from(MIX_RATE)).round() as i64,
             };
+            mix_input.cut(&mut first);
+            mix_input.samples_sent = first.samples() as i64;
             let args = format!(
                 "time_base=1/{MIX_RATE}:sample_rate={MIX_RATE}:sample_fmt={}:channel_layout={}",
                 first.format().name(),
@@ -1241,8 +1259,9 @@ fn run_mix(
         // the speed factor. The first frame goes into the graph separately
         // below, so it counts towards the total.
         let span = clip.source_at(heard[index].to) - clip.source_at(heard[index].from);
-        mix_input.samples_sent = first.samples() as i64;
         mix_input.clip_samples = ((span + lead).max(0.0) * f64::from(first.rate())).round() as i64;
+        mix_input.cut(&mut first);
+        mix_input.samples_sent = first.samples() as i64;
         // One sample per time-base tick: the PTS we stamp is a plain
         // running sample count, so the graph's clock is the sample clock.
         let args = format!(
@@ -1351,7 +1370,6 @@ fn run_mix(
             }
             match input.next()? {
                 Some(mut frame) => {
-                    let frame_samples = frame.samples() as i64;
                     // Our continuous PTS: whatever the source's timestamp
                     // series does from here on cannot move this frame out
                     // of its place in the mix.
@@ -1365,6 +1383,8 @@ fn run_mix(
                         input.done = true;
                         continue;
                     }
+                    input.cut(&mut frame);
+                    let frame_samples = frame.samples() as i64;
                     // Scope the add call so its borrow ends before the flush.
                     let added = {
                         let mut context = graph.get(&input.label).expect("source exists");
@@ -2103,7 +2123,7 @@ mod tests {
         assert_eq!((heard.from, heard.to), (0.25, 2.0));
         let graph = mix_graph_from(&[shaped], &[heard], 1.25, &[]).expect("valid");
         assert!(
-            graph.contains("asetpts=PTS-STARTPTS+0.250000/TB,afade=t=in:st=0:d=0.5000:curve=qua,asetpts=PTS-STARTPTS,adelay=0:all=1"),
+            graph.contains("asetpts=PTS-STARTPTS+0.250000/TB,afade=t=in:st=0:d=0.5000:curve=qua,asetpts=PTS-STARTPTS,aresample=48000,adelay=0S:all=1"),
             "graph was: {graph}"
         );
         assert!(Heard::inside(&clip("a.mp4"), 2.0, 3.0).is_none());
