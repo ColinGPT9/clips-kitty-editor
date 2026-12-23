@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026 Clips Kitty contributors
 
-//! Pieces of one sound at another speed, stretched as one (Clips Kitty,
-//! PATCHES.md section 28).
+//! Pieces of one sound at another speed or through a sound effect, treated
+//! as one (Clips Kitty, PATCHES.md section 28).
 //!
 //! A clip played faster or slower with its pitch kept goes through the
 //! stretcher. Cut in two, each piece had a stretcher of its own, which hears
@@ -11,6 +11,11 @@
 //! was taken out. Pieces that carry straight on from one another, on the
 //! timeline and in the file, are stretched in one go here and parted again
 //! in the graph, each then shaped and placed as before.
+//!
+//! A sound effect did the same: a reverb started from an empty room and a
+//! noise reduction from silence at every cut. Pieces with the same effects
+//! go through them once, ahead of the parting. The gain and the fades are
+//! each piece's own and come after it.
 
 use std::sync::Arc;
 
@@ -21,7 +26,7 @@ use crate::samples::Stretching;
 /// carry on from one another: far less than a frame of the picture.
 const TOUCH: f64 = 1e-4;
 
-/// Stretched pieces that carry on from one another, in order.
+/// Pieces that carry on from one another, in order.
 pub(super) struct Run {
     /// Which of the mix's clips.
     pub members: Vec<usize>,
@@ -31,8 +36,11 @@ pub(super) struct Run {
     /// Seconds into the file where the run starts, and how many it takes.
     pub start: f64,
     pub span: f64,
-    /// The whole run's stretch.
+    /// The whole run's stretch, for pieces that are stretched.
     pub stretching: Stretching,
+    /// The effects every piece of it has, run once over them all; empty when
+    /// they differ, and each piece keeps its own.
+    pub chain: String,
 }
 
 /// One piece of a run's time map: from `out` seconds into the run, `clip`
@@ -57,14 +65,24 @@ pub(super) fn runs(clips: &[AudioClip], heard: &[Heard], origin: f64) -> Vec<Run
     let begins = |index: usize| clips[index].start + heard[index].from;
     let ends = |index: usize| clips[index].start + heard[index].to;
     let source = |index: usize, at: f64| clips[index].source_start + clips[index].source_at(at);
+    // As the file plays, through the same effects.
+    let plain = |clip: &AudioClip| {
+        clip.tempo.is_empty() && (clip.speed - 1.0).abs() < 1e-6 && !clip.filter_chain.is_empty()
+    };
     let carries_on = |last: usize, next: usize| {
-        clips[last].path == clips[next].path
+        let alike = match (clips[last].stretched(), clips[next].stretched()) {
+            (true, true) => true,
+            (false, false) => clips[last].filter_chain == clips[next].filter_chain,
+            _ => false,
+        };
+        alike
+            && clips[last].path == clips[next].path
             && clips[last].stream == clips[next].stream
             && (ends(last) - begins(next)).abs() < TOUCH
             && (source(last, heard[last].to) - source(next, heard[next].from)).abs() < TOUCH
     };
     let mut order: Vec<usize> = (0..clips.len())
-        .filter(|&index| clips[index].stretched())
+        .filter(|&index| clips[index].stretched() || plain(&clips[index]))
         .collect();
     order.sort_by(|&one, &other| begins(one).total_cmp(&begins(other)));
     let mut found: Vec<Vec<usize>> = Vec::new();
@@ -91,6 +109,11 @@ pub(super) fn runs(clips: &[AudioClip], heard: &[Heard], origin: f64) -> Vec<Run
                 .map(|at| sample(at) - sample(begins(first)))
                 .collect();
             let start = source(first, heard[first].from);
+            let chain = &clips[first].filter_chain;
+            let shared = members
+                .iter()
+                .all(|&index| clips[index].filter_chain == *chain);
+            let chain = if shared { chain.clone() } else { String::new() };
             let seconds = |mark: i64| mark as f64 / f64::from(MIX_RATE);
             let mut pieces: Vec<Piece> = Vec::with_capacity(members.len());
             for (&index, &mark) in members.iter().zip(&marks) {
@@ -119,6 +142,7 @@ pub(super) fn runs(clips: &[AudioClip], heard: &[Heard], origin: f64) -> Vec<Run
                 members,
                 marks,
                 start,
+                chain,
             }
         })
         .collect()
@@ -131,19 +155,40 @@ impl Run {
     }
 
     /// The graph's way from the run's one input, `label`, to its pieces,
-    /// each under the name its clip's own input would have.
-    pub fn parted(&self, label: &str) -> String {
+    /// each under the name its clip's own input would have. The input starts
+    /// `lead` seconds ahead of the run (see [`Heard::lead`]).
+    pub fn parted(&self, label: &str, lead: f64) -> String {
         let count = self.members.len();
         let names: String = self
             .members
             .iter()
             .map(|index| format!("[{label}p{index}]"))
             .collect();
-        let mut spec = format!("[{label}]asplit={count}{names};");
-        for (index, mark) in self.members.iter().zip(self.marks.windows(2)) {
+        let mut spec = if lead > 0.0 {
+            format!("[{label}]atrim=start={lead:.6},asetpts=PTS-STARTPTS,")
+        } else if lead < -0.0005 {
+            format!("[{label}]adelay=delays={:.3}:all=1,", -lead * 1000.0)
+        } else {
+            format!("[{label}]")
+        };
+        if !self.chain.is_empty() {
+            spec.push_str(&self.chain);
+            spec.push(',');
+        }
+        spec.push_str(&format!(
+            "aresample={MIX_RATE},asetpts=N/SR/TB,asplit={count}{names};"
+        ));
+        for (at, (index, mark)) in self.members.iter().zip(self.marks.windows(2)).enumerate() {
+            // What an effect rings on with past the last piece is heard, as
+            // it is past any clip.
+            let end = if at + 1 < count {
+                format!(":end_sample={}", mark[1])
+            } else {
+                String::new()
+            };
             spec.push_str(&format!(
-                "[{label}p{index}]atrim=start_sample={}:end_sample={},asetpts=PTS-STARTPTS[{index}:a];",
-                mark[0], mark[1]
+                "[{label}p{index}]atrim=start_sample={}{end},asetpts=PTS-STARTPTS[{index}:a];",
+                mark[0]
             ));
         }
         spec

@@ -378,6 +378,10 @@ pub(crate) fn av_ticks(seconds: Rational) -> i64 {
     scaled.floor()
 }
 
+/// Clips Kitty: how many seconds of sound a decoder is given ahead of a cut,
+/// to be thrown away. Opus asks for 80 ms, the longest of the common ones.
+const WARM_UP: f64 = 0.1;
+
 /// Seeks a file's sound to `at` seconds on the file's clock: the packet of
 /// stream `stream` at or before it, on the sound's own timestamps, never
 /// one after it. The reader cuts exactly at `at`, so a landing short of it
@@ -407,6 +411,11 @@ pub(crate) fn av_ticks(seconds: Rational) -> i64 {
 /// behind its picture. The cut decodes a keyframe interval of sound it
 /// throws away, a matter of milliseconds.
 ///
+/// Clips Kitty (PATCHES.md section 28): it lands [`WARM_UP`] short of `at`.
+/// AAC, MP3 and Opus code overlapping blocks, so the first frame after a
+/// seek comes back faded in from nothing, and a sound cut there started up
+/// to a frame late.
+///
 /// A file whose sound cannot be sought at all - a raw stream with no
 /// timestamps - is read from the top instead, so the cut still comes out
 /// right at the cost of decoding what comes before it; only when even the
@@ -416,6 +425,8 @@ pub(crate) fn seek_audio(
     stream: usize,
     at: f64,
 ) -> Result<(), ffmpeg::Error> {
+    // Never ahead of the file's start, where there is nothing to land on.
+    let at = (at - WARM_UP).max(origin(input).as_f64().min(at));
     let time_base = input
         .stream(stream)
         .map(|stream| stream.time_base())

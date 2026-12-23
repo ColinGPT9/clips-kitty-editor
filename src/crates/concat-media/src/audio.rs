@@ -1151,10 +1151,16 @@ fn run_mix(
     let mut first_frames: Vec<Audio> = Vec::with_capacity(members.len());
     ffi::begin();
     let mut graph = filter::Graph::new();
-    // Clips Kitty (PATCHES.md section 28): pieces at another speed that
-    // carry on from one another are stretched as one, the first's input
-    // carrying them all, and parted ahead of the graph.
+    // Clips Kitty (PATCHES.md section 28): pieces at another speed or with
+    // a sound effect that carry on from one another are treated as one, the
+    // first's input carrying them all, and parted ahead of the graph.
     let runs = kitty_runs::runs(&members, &heard, from);
+    for run in runs.iter().filter(|run| !run.chain.is_empty()) {
+        validate_chain(&run.chain)?;
+        for &index in &run.members {
+            members[index].filter_chain.clear();
+        }
+    }
     let mut parted = String::new();
     for (index, clip) in members.iter().enumerate() {
         let path = clip.path.as_path();
@@ -1184,7 +1190,7 @@ fn run_mix(
                 Some(run) => {
                     clip_samples = run.samples();
                     label = format!("run{index}");
-                    parted.push_str(&run.parted(&label));
+                    parted.push_str(&run.parted(&label, 0.0));
                     crate::samples::AudioOptions {
                         start: Some(run.start),
                         duration: Some(run.span),
@@ -1249,7 +1255,10 @@ fn run_mix(
             let _ = ffi::seek_audio(&mut input, stream_index, in_point + start);
         }
         ffi::read_only(&mut input, stream_index);
-        let label = format!("{index}:a");
+        let label = match run {
+            Some(_) => format!("run{index}"),
+            None => format!("{index}:a"),
+        };
         let mut mix_input = MixInput {
             path: path.to_path_buf(),
             source: MixSource::Raw {
@@ -1276,7 +1285,10 @@ fn run_mix(
             .and_then(|ticks| ffi::seconds(ticks, time_base))
             .map_or(in_point, |at| at.as_f64() - start);
         let lead = in_point - landed;
-        heard[index].lead = lead;
+        match run {
+            Some(run) => parted.push_str(&run.parted(&mix_input.label, lead)),
+            None => heard[index].lead = lead,
+        }
         // Our continuous PTS: sample count from the start of this clip.
         first.set_pts(Some(0));
         // The out-point lives here, not in the filtergraph: how many source
@@ -1284,7 +1296,10 @@ fn run_mix(
         // sped-up clip covers more source than its timeline length, hence
         // the speed factor. The first frame goes into the graph separately
         // below, so it counts towards the total.
-        let span = clip.source_at(heard[index].to) - clip.source_at(heard[index].from);
+        let span = run.map_or_else(
+            || clip.source_at(heard[index].to) - clip.source_at(heard[index].from),
+            |run| run.span,
+        );
         mix_input.clip_samples = ((span + lead).max(0.0) * f64::from(first.rate())).round() as i64;
         mix_input.cut(&mut first);
         mix_input.samples_sent = first.samples() as i64;
@@ -2292,7 +2307,8 @@ mod tests {
     /// Clips Kitty (PATCHES.md section 28): two pieces of a steady tone
     /// joined at a cut stay at one level through it, whatever the pieces
     /// carry: another speed, a gain, a sound effect, a file at another
-    /// rate. A gap is silent, and two lanes over each other still sum.
+    /// rate or a compressed one. A gap is silent, and two lanes over each
+    /// other still sum.
     #[test]
     fn kitty_a_cut_is_one_level_whatever_the_pieces_carry() {
         let folder = std::env::temp_dir().join(format!("concat-kitty-seam-{}", std::process::id()));
@@ -2318,11 +2334,20 @@ mod tests {
             path
         };
         let (plain, other) = (tone("48.wav", 48_000), tone("44.wav", 44_100));
+        let coded = folder.join("coded.m4a");
+        let whole = AudioClip {
+            path: plain.clone(),
+            duration: 4.0,
+            ..clip("")
+        };
+        mix_to_file(&[whole], 4.0, &coded).expect("codes the tone");
         let full = 0.25 * 32767.0 / std::f64::consts::SQRT_2;
         let mut wrong = Vec::new();
         for cut in [1.0, 31.0 / 30.0, 1.2345] {
             type Shape = fn(&mut AudioClip, usize);
-            let cases: [(&str, &Path, f64, Shape); 10] = [
+            // A gain of nought: what the effect leaves of the tone before the
+            // cut is what must be there through it.
+            let cases: [(&str, &Path, f64, Shape); 16] = [
                 ("as it is", &plain, 1.0, |_, _| {}),
                 ("a file at 44.1 kHz", &other, 1.0, |_, _| {}),
                 ("faster, pitch kept", &plain, 1.0, |c, _| c.speed = 1.5),
@@ -2343,9 +2368,32 @@ mod tests {
                 ("a file at 44.1 kHz, faster", &other, 1.0, |c, _| {
                     c.speed = 1.25
                 }),
+                ("a compressed file", &coded, 1.0, |_, _| {}),
+                ("a compressed file, quieter", &coded, 0.5, |c, _| {
+                    c.volume = 0.5
+                }),
+                ("more bass", &coded, 0.0, |c, _| {
+                    c.filter_chain = "bass=g=6:f=110:w=0.6,alimiter=limit=0.95".to_owned()
+                }),
+                ("noise reduction", &other, 0.0, |c, _| {
+                    c.filter_chain = "afftdn=nf=-35.0:nr=21.0".to_owned()
+                }),
+                ("a room", &plain, 0.0, |c, _| {
+                    c.filter_chain = "aecho=0.8:0.88:23|41|67|97:0.320|0.240|0.170|0.110".to_owned()
+                }),
+                ("a room, faster", &plain, 0.0, |c, _| {
+                    c.speed = 1.5;
+                    c.filter_chain = "aecho=0.8:0.88:23|41|67|97:0.320|0.240|0.170|0.110".to_owned()
+                }),
             ];
             for (name, source, gain, shape) in cases {
                 let samples = seam(source, cut, 0.0, shape);
+                let gain = if gain == 0.0 {
+                    let before = levels(&samples, cut - 0.2, cut - 0.1, full);
+                    10f64.powf((before.0 + before.1) / 40.0)
+                } else {
+                    gain
+                };
                 let (low, high) = levels(&samples, cut - 0.1, cut + 0.1, full * gain);
                 // The steepest a wave this loud gets, from one sample on.
                 let step = samples[((cut - 0.1) * 48_000.0) as usize..]
@@ -2387,6 +2435,14 @@ mod tests {
             eprintln!("cut {cut:.4}, a gap: {silent:.0} dB; after it {low:+.2} to {high:+.2}");
             if silent > -80.0 || low < -0.5 || high > 0.5 {
                 wrong.push(format!("cut {cut:.4}, a gap: {silent:.0} dB in it"));
+            }
+            // A compressed file is whole from its first sample there: its
+            // decoder is warm.
+            let samples = seam(&coded, cut, 0.2, |_, _| {});
+            let (low, high) = levels(&samples, cut + 0.2001, cut + 0.3, full);
+            eprintln!("cut {cut:.4}, a gap, compressed: after it {low:+.2} to {high:+.2}");
+            if low < -0.5 || high > 0.5 {
+                wrong.push(format!("cut {cut:.4}, after a gap, compressed: {low:+.2}"));
             }
             // Two lanes over each other for a fifth of a second, the waves in
             // step: both are heard, twice the level, and one alone after it.

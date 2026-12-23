@@ -1929,13 +1929,24 @@ own, which hears silence either side of it and starts its waves afresh: at a cut
 the sound dipped by up to 4 dB and clicked. Pieces that carry straight on from
 one another are stretched as one and parted again in the graph
 (`concat-media/src/audio/kitty_runs.rs`, called by `run_mix`). A cut where one
-side plays at its own speed still changes from the one to the other there. The
-preview prepares its sound piece by piece (`concat-host/src/playback.rs`) and
-does not go through this.
+side plays at its own speed still changes from the one to the other there.
+
+**The same sound effects on both sides** (ours). A noise reduction, a reverb or a
+bass boost started afresh at every cut: a few milliseconds of silence, or an
+empty room. Pieces that carry straight on and have the same effects now go
+through them once, in the same file; gain and fades stay each piece's own.
+
+**A decoder is warm at a cut** (ours). AAC, MP3 and Opus give the first frame
+after a seek back faded in from nothing, so a piece of a compressed file began
+up to a frame late; the doubled sound had covered it. `ffi::seek_audio` lands
+0.1 s early and the cut throws that away, in the export and in the preview.
+
+The preview prepares its sound piece by piece (`concat-host/src/playback.rs`),
+so a cut through another speed or an effect is still heard there.
 
 Tests: `a_cut_is_heard_neither_twice_nor_late` (Concat's to take) and
 `kitty_a_cut_is_one_level_whatever_the_pieces_carry` (ours: speed, gain,
-effects, 44.1 kHz, muted pieces, a gap, two lanes), in the build's list as
+effects, 44.1 kHz, AAC, muted pieces, a gap, two lanes), in the build's list as
 `concat-media audio::tests`.
 
 ## The project model (v0.2.14)
