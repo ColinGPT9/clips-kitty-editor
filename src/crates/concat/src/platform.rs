@@ -958,6 +958,10 @@ pub fn reveal(path: &str) -> Result<(), String> {
 }
 
 #[cfg(test)]
+#[path = "text_box_tests.rs"]
+mod text_box_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
