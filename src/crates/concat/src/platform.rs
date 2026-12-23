@@ -221,7 +221,7 @@ impl DropHandler {
 /// give or take a few pixels of its padding, which is where a caret is
 /// placed rather than where a field is left.
 pub(crate) fn press_misses_focused_input(window: &slint::Window, x: f32, y: f32) -> bool {
-    use slint::private_unstable_api::re_exports::{LogicalPoint, TextInput, WindowInner};
+    use slint::private_unstable_api::re_exports::{TextInput, WindowInner};
 
     let focused = WindowInner::from_pub(window).focus_item.borrow().upgrade();
     let Some(item) = focused else {
@@ -230,9 +230,13 @@ pub(crate) fn press_misses_focused_input(window: &slint::Window, x: f32, y: f32)
     if item.downcast::<TextInput>().is_none() {
         return false;
     }
-    const SLACK: f32 = 8.0;
-    let origin = item.map_to_window(LogicalPoint::default());
-    let size = item.geometry().size;
+    // The widest padding a text box has; see resize-box.slint.
+    const SLACK: f32 = 10.0;
+    // The input's own corner: `map_to_window` starts from its parent's, and
+    // in a text box that is a padding higher.
+    let geometry = item.geometry();
+    let origin = item.map_to_window(geometry.origin);
+    let size = geometry.size;
     let inside = x >= origin.x - SLACK
         && x <= origin.x + size.width + SLACK
         && y >= origin.y - SLACK
