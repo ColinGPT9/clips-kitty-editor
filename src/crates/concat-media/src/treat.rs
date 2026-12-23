@@ -65,10 +65,10 @@ pub fn fit(
     if let Some(pre) = pre {
         parts.push(pre.to_owned());
     }
-    parts.push(format!("scale={width}:{height}:flags=bilinear"));
+    parts.push(format!("scale={width}:{height}:flags=bicubic"));
     if let Some(chain) = chain {
         parts.push(chain.to_owned());
-        parts.push(format!("scale={width}:{height}:flags=bilinear"));
+        parts.push(format!("scale={width}:{height}:flags=bicubic"));
     }
     parts.push("format=rgba".to_owned());
     run(frame, &parts.join(","))
