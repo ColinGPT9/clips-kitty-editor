@@ -51,6 +51,8 @@ mod place;
 mod project;
 mod speed;
 
+pub use clips::SHORTFALL;
+
 use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::Arc;
