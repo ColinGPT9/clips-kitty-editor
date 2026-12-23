@@ -2768,7 +2768,7 @@ fn a_picture_drawn_larger_keeps_its_fine_detail() {
             ..Transform::default()
         };
         let drawn = swing(&gpu.render(&plan(width, height, vec![larger])));
-        let bicubic = swing_of_bicubic(&source, (f64::from(width) * f64::from(scale)) as u32);
+        let bicubic = swing_of_bicubic(&source, (f64::from(width) * scale) as u32);
         eprintln!(
             "{width} wide at {scale}: {:.3} of its own detail, {:.3} of a bicubic's",
             drawn / swing(&source),
