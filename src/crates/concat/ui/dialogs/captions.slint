@@ -529,6 +529,7 @@ export component CaptionsForm inherits VerticalLayout {
             script-box := ResizeBox {
                 content-height: script.preferred-height;
                 focused: script.has-focus;
+                pressed-beside => { script.focus(); }
 
                 script := TextInput {
                     x: 0;

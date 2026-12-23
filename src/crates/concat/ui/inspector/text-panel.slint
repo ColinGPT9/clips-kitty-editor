@@ -214,6 +214,7 @@ export component TextPanel inherits VerticalLayout {
                 pad-y: 6px;
                 content-height: body.preferred-height;
                 focused: body.has-focus;
+                pressed-beside => { body.focus(); }
 
                 body := TextInput {
                     x: 0;

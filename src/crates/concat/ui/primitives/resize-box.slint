@@ -12,11 +12,13 @@ import { Theme } from "../theme/theme.slint";
 // The words themselves are the child, a TextInput, placed inside the
 // scrolling part: a frame cannot read its child's properties, so the
 // child tells it two things. Its height as `content-height`, and where
-// its caret went, from `cursor-position-changed`, as `reveal`:
+// its caret went, from `cursor-position-changed`, as `reveal`. And the
+// frame tells it one: that it was pressed beside the words.
 //
 //     box := ResizeBox {
 //         content-height: words.preferred-height;
 //         focused: words.has-focus;
+//         pressed-beside => { words.focus(); }
 //         words := TextInput {
 //             y: box.pad-y;
 //             width: box.view-width;
@@ -43,6 +45,11 @@ export component ResizeBox inherits Rectangle {
     /// lines under the trailing edge.
     out property <length> view-width: root.width - 2 * root.pad-x;
 
+    /// Pressed in the padding, or below a short text: the words are given
+    /// the keyboard. Such a press went on to the window's own scope, which
+    /// took it from them, and the letters typed next ran as shortcuts.
+    callback pressed-beside();
+
     /// Scrolls the least that puts `h` of words from `y` - the caret's
     /// line, in the words' own coordinates - inside the frame.
     public function reveal(y: length, h: length) {
@@ -61,6 +68,12 @@ export component ResizeBox inherits Rectangle {
     border-width: 1px;
     border-color: root.focused ? Theme.accent : Theme.line;
     clip: true;
+
+    // Under the words and the corner, which take their own presses.
+    TouchArea {
+        mouse-cursor: text;
+        clicked => { root.pressed-beside(); }
+    }
 
     flick := Flickable {
         x: root.pad-x;
