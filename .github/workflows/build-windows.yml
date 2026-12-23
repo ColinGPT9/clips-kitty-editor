@@ -206,7 +206,10 @@ jobs:
           run -p concat-media --lib decode::tests
           run -p concat-media --lib audio::tests
           # On the runner's software card; without one they fail, not skip.
-          CONCAT_REQUIRE_GPU=1 run -p concat-render --lib kitty_
+          # One at a time: each opens a card of its own, and side by side in
+          # one process the software card crashed (ci.yml's nextest gives
+          # each test its own process).
+          CONCAT_REQUIRE_GPU=1 run -p concat-render --lib kitty_ -- --test-threads=1
           run -p concat-host --lib session::
           if [ ${#failed[@]} -gt 0 ]; then
             { echo "### Failed tests"; printf -- '- cargo test %s\n' "${failed[@]}"; } | tee -a "$GITHUB_STEP_SUMMARY"
