@@ -204,6 +204,9 @@ jobs:
           run -p concat-export --lib kitty_blend
           run -p concat-export --lib a_part_of_the_picture
           run -p concat-media --lib decode::tests
+          run -p concat-media --lib audio::tests
+          # On the runner's software card; without one they fail, not skip.
+          CONCAT_REQUIRE_GPU=1 run -p concat-render --lib kitty_
           run -p concat-host --lib session::
           if [ ${#failed[@]} -gt 0 ]; then
             { echo "### Failed tests"; printf -- '- cargo test %s\n' "${failed[@]}"; } | tee -a "$GITHUB_STEP_SUMMARY"

@@ -2156,6 +2156,223 @@ mod tests {
         std::fs::write(path, bytes).expect("writes the wav");
     }
 
+    /// A cut changes nothing of what is heard. A tone cut in two and
+    /// mixed is the tone mixed whole, sample for sample: the piece before
+    /// the cut ends on it, and the piece after starts on it, whether it
+    /// falls on a whole millisecond or, as a cut on a frame mostly does,
+    /// between two.
+    #[test]
+    fn a_cut_is_heard_neither_twice_nor_late() {
+        let source =
+            std::env::temp_dir().join(format!("concat-mix-seam-{}.wav", std::process::id()));
+        tone_wav(&source, 2.0);
+        let piece = |start: f64, duration: f64| AudioClip {
+            path: source.clone(),
+            start,
+            duration,
+            source_start: start,
+            ..clip("")
+        };
+        let mixed = |clips: &[AudioClip]| {
+            let mut samples: Vec<f64> = Vec::new();
+            mix_pcm(clips, &[], 0.0, 2.0, |bytes| {
+                // The left channel is enough: both carry the tone.
+                samples.extend(
+                    bytes
+                        .chunks_exact(4)
+                        .map(|b| f64::from(i16::from_le_bytes([b[0], b[1]]))),
+                );
+                Ok(())
+            })
+            .expect("mixes");
+            samples
+        };
+        let whole = mixed(&[piece(0.0, 2.0)]);
+        let mut wrong = Vec::new();
+        for cut in [1.0, 31.0 / 30.0] {
+            let parts = mixed(&[piece(0.0, cut), piece(cut, 2.0 - cut)]);
+            assert_eq!(parts.len(), whole.len());
+            // The level a millisecond at a time from the cut on, against
+            // the uncut tone's.
+            let at = (cut * f64::from(MIX_RATE)).round() as usize;
+            let level = |samples: &[f64], ms: usize| {
+                let span = &samples[at + ms * 48..at + (ms + 1) * 48];
+                (span.iter().map(|sample| sample * sample).sum::<f64>() / 48.0).sqrt()
+            };
+            for ms in 0..30 {
+                eprintln!(
+                    "cut {cut:.4} s + {ms:2} ms: {:.2} of the uncut level",
+                    level(&parts, ms) / level(&whole, ms)
+                );
+            }
+            let off: Vec<usize> = (0..whole.len())
+                .filter(|&index| (parts[index] - whole[index]).abs() > 2.0)
+                .collect();
+            if let (Some(first), Some(last)) = (off.first(), off.last()) {
+                wrong.push(format!(
+                    "cut at {cut:.4} s: {} samples differ, {:.2} ms to {:.2} ms after it",
+                    off.len(),
+                    (*first as f64 - at as f64) / 48.0,
+                    (*last as f64 - at as f64) / 48.0,
+                ));
+            }
+        }
+        let _ = std::fs::remove_file(&source);
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    /// A tone cut in two, each half with what `shape` gives it, mixed: the
+    /// left channel. A piece with no volume stands in for a muted one.
+    fn seam(source: &Path, cut: f64, gap: f64, shape: impl Fn(&mut AudioClip, usize)) -> Vec<f64> {
+        let mut pieces = [0, 1].map(|half| AudioClip {
+            path: source.to_path_buf(),
+            start: if half == 0 { 0.0 } else { cut + gap },
+            duration: if half == 0 { cut } else { 1.0 },
+            ..clip("")
+        });
+        for (half, piece) in pieces.iter_mut().enumerate() {
+            shape(piece, half);
+        }
+        pieces[1].source_start = pieces[0].source_at(cut);
+        let mut samples = Vec::new();
+        mix_pcm(&pieces, &[], 0.0, cut + gap + 1.0, |bytes| {
+            samples.extend(
+                bytes
+                    .chunks_exact(4)
+                    .map(|b| f64::from(i16::from_le_bytes([b[0], b[1]]))),
+            );
+            Ok(())
+        })
+        .expect("mixes");
+        samples
+    }
+
+    /// The level of `samples` in windows of five milliseconds (more than
+    /// two waves of the tone) from `from` to `to` seconds, in decibels
+    /// against `against`: the lowest and the highest.
+    fn levels(samples: &[f64], from: f64, to: f64, against: f64) -> (f64, f64) {
+        let rate = f64::from(MIX_RATE);
+        let (from, to) = ((from * rate) as usize, (to * rate) as usize);
+        samples[from..to]
+            .windows(240)
+            .step_by(24)
+            .map(|span| (span.iter().map(|v| v * v).sum::<f64>() / 240.0).sqrt())
+            .map(|level| 20.0 * (level.max(1e-3) / against).log10())
+            .fold((f64::MAX, f64::MIN), |(low, high), level| {
+                (low.min(level), high.max(level))
+            })
+    }
+
+    /// Clips Kitty (PATCHES.md section 27): two pieces of a steady tone
+    /// joined at a cut stay at one level through it, whatever the pieces
+    /// carry: another speed, a gain, a sound effect, a file at another
+    /// rate. A gap is silent, and two lanes over each other still sum.
+    #[test]
+    fn kitty_a_cut_is_one_level_whatever_the_pieces_carry() {
+        let folder = std::env::temp_dir().join(format!("concat-kitty-seam-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).expect("a scratch folder");
+        let tone = |name: &str, rate: u32| {
+            let path = folder.join(name);
+            let mut data = Vec::new();
+            for index in 0..rate * 4 {
+                let t = f64::from(index) / f64::from(rate);
+                let value =
+                    (0.25 * (std::f64::consts::TAU * 480.0 * t).sin() * 32767.0).round() as i16;
+                data.extend_from_slice(&value.to_le_bytes());
+                data.extend_from_slice(&value.to_le_bytes());
+            }
+            tone_wav(&path, 0.0);
+            let mut bytes = std::fs::read(&path).expect("the header");
+            bytes[4..8].copy_from_slice(&(36 + data.len() as u32).to_le_bytes());
+            bytes[24..28].copy_from_slice(&rate.to_le_bytes());
+            bytes[28..32].copy_from_slice(&(rate * 4).to_le_bytes());
+            bytes[40..44].copy_from_slice(&(data.len() as u32).to_le_bytes());
+            bytes.extend_from_slice(&data);
+            std::fs::write(&path, bytes).expect("writes the wav");
+            path
+        };
+        let (plain, other) = (tone("48.wav", 48_000), tone("44.wav", 44_100));
+        let full = 0.25 * 32767.0 / std::f64::consts::SQRT_2;
+        let mut wrong = Vec::new();
+        for cut in [1.0, 31.0 / 30.0, 1.2345] {
+            type Shape = fn(&mut AudioClip, usize);
+            let cases: [(&str, &Path, f64, Shape); 9] = [
+                ("as it is", &plain, 1.0, |_, _| {}),
+                ("a file at 44.1 kHz", &other, 1.0, |_, _| {}),
+                ("faster, pitch kept", &plain, 1.0, |c, _| c.speed = 1.5),
+                ("slower, pitch kept", &plain, 1.0, |c, _| c.speed = 0.75),
+                ("faster, as tape", &plain, 1.0, |c, _| {
+                    (c.speed, c.preserve_pitch) = (1.5, false)
+                }),
+                ("quieter", &plain, 0.5, |c, _| c.volume = 0.5),
+                ("a gain effect", &plain, 0.63096, |c, _| {
+                    c.filter_chain = "volume=-4dB".to_owned()
+                }),
+                ("a limiter", &plain, 1.0, |c, _| {
+                    c.filter_chain = "alimiter=limit=0.9:level=disabled:latency=1".to_owned()
+                }),
+                ("a file at 44.1 kHz, faster", &other, 1.0, |c, _| {
+                    c.speed = 1.25
+                }),
+            ];
+            for (name, source, gain, shape) in cases {
+                let samples = seam(source, cut, 0.0, shape);
+                let (low, high) = levels(&samples, cut - 0.1, cut + 0.1, full * gain);
+                // The steepest a wave this loud gets, from one sample on.
+                let step = samples[((cut - 0.1) * 48_000.0) as usize..]
+                    .windows(2)
+                    .take(9_600)
+                    .map(|pair| (pair[1] - pair[0]).abs())
+                    .fold(0.0, f64::max)
+                    / (0.25 * 32767.0 * gain * std::f64::consts::TAU * 480.0 / 48_000.0);
+                eprintln!("cut {cut:.4}, {name}: {low:+.2} to {high:+.2} dB, step {step:.2}");
+                if low < -0.5 || high > 0.5 {
+                    wrong.push(format!("cut {cut:.4}, {name}: {low:+.2} to {high:+.2} dB"));
+                }
+            }
+            // One piece muted: the other is heard to the cut and no further.
+            for muted in [0, 1] {
+                let samples = seam(&plain, cut, 0.0, |c, half| {
+                    c.volume = if half == muted { 0.0 } else { 1.0 }
+                });
+                let (quiet, loud) = if muted == 0 {
+                    ((cut - 0.1, cut - 0.0001), (cut + 0.0001, cut + 0.1))
+                } else {
+                    ((cut + 0.0001, cut + 0.1), (cut - 0.1, cut - 0.0001))
+                };
+                let silent = levels(&samples, quiet.0, quiet.1, full).1;
+                let (low, high) = levels(&samples, loud.0, loud.1, full);
+                eprintln!(
+                    "cut {cut:.4}, half {muted} muted: {silent:.0} dB; {low:+.2} to {high:+.2}"
+                );
+                if silent > -80.0 || low < -0.5 || high > 0.5 {
+                    wrong.push(format!("cut {cut:.4}, half {muted} muted"));
+                }
+            }
+            // A gap of a fifth of a second: nothing in it.
+            let samples = seam(&plain, cut, 0.2, |_, _| {});
+            let silent = levels(&samples, cut + 0.0001, cut + 0.1999, full).1;
+            let (low, high) = levels(&samples, cut + 0.2001, cut + 0.3, full);
+            eprintln!("cut {cut:.4}, a gap: {silent:.0} dB; after it {low:+.2} to {high:+.2}");
+            if silent > -80.0 || low < -0.5 || high > 0.5 {
+                wrong.push(format!("cut {cut:.4}, a gap: {silent:.0} dB in it"));
+            }
+            // Two lanes over each other for a fifth of a second, the waves in
+            // step: both are heard, twice the level, and one alone after it.
+            let samples = seam(&plain, cut, -0.2, |_, _| {});
+            let (low, high) = levels(&samples, cut - 0.1999, cut - 0.0001, full);
+            let (after, _) = levels(&samples, cut + 0.0001, cut + 0.1, full);
+            eprintln!("cut {cut:.4}, two lanes: {low:+.2} to {high:+.2} dB; after {after:+.2}");
+            if low < 5.5 || high > 6.5 || after < -0.5 {
+                wrong.push(format!(
+                    "cut {cut:.4}, two lanes: {low:+.2} to {high:+.2} dB"
+                ));
+            }
+        }
+        let _ = std::fs::remove_dir_all(&folder);
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
     #[test]
     fn saving_audio_as_wav_writes_pcm_that_decodes_with_the_expected_samples() {
         use crate::{AudioDecoder, AudioOptions};

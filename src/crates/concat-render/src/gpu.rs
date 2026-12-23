@@ -17,7 +17,8 @@
 //!   An OpenGL ES device that cannot draw into half floats draws in eight
 //!   bits with the sRGB curve instead (`WORK_FALLBACK`).
 //! - Layer quads are sampled bilinearly with clamp-to-edge, as the tests'
-//!   CPU oracle (`crate::reference`) does.
+//!   CPU oracle (`crate::reference`) does, and by a cubic where the picture
+//!   is drawn larger than it is (`crate::kitty_larger`).
 //!
 //! Construction is fallible: [`WgpuCompositor::new`] takes the machine's GPU,
 //! or its software adapter where it has none (WARP on Windows, lavapipe on
@@ -42,6 +43,7 @@ use concat_core::timeline::Blend;
 
 use crate::compositor::Compositor;
 use crate::kitty_display::SHADER as KITTY_SHADER;
+use crate::kitty_larger::SHADER as LARGER_SHADER;
 use crate::plan::{FramePlan, Geometry, PlannedLayer, PlannedTreatment, Shading};
 
 /// Bytes per row must be a multiple of this for a texture-to-buffer copy.
@@ -68,6 +70,14 @@ struct Vertex {
     shape_a: [f32; 4],
     shape_b: [f32; 4],
     shape_c: [f32; 4],
+    /// Along which sides the picture is read by a cubic; see
+    /// `Geometry::enlarged`.
+    enlarged: [f32; 2],
+}
+
+/// `Geometry::enlarged` as the shader takes it.
+fn sides((across, down): (bool, bool)) -> [f32; 2] {
+    [f32::from(u8::from(across)), f32::from(u8::from(down))]
 }
 
 /// Vertex data as raw bytes. `Vertex` is `repr(C)` and all `f32`, so its byte
@@ -258,6 +268,7 @@ struct VsIn {
     @location(7) shape_a: vec4<f32>,
     @location(8) shape_b: vec4<f32>,
     @location(9) shape_c: vec4<f32>,
+    @location(10) enlarged: vec2<f32>,
 }
 
 struct VsOut {
@@ -271,6 +282,7 @@ struct VsOut {
     @location(6) @interpolate(flat) shape_a: vec4<f32>,
     @location(7) @interpolate(flat) shape_b: vec4<f32>,
     @location(8) @interpolate(flat) shape_c: vec4<f32>,
+    @location(9) @interpolate(flat) enlarged: vec2<f32>,
 }
 
 @vertex
@@ -286,6 +298,7 @@ fn vs_main(in: VsIn) -> VsOut {
     out.shape_a = in.shape_a;
     out.shape_b = in.shape_b;
     out.shape_c = in.shape_c;
+    out.enlarged = in.enlarged;
     return out;
 }
 
@@ -301,7 +314,7 @@ fn vs_main(in: VsIn) -> VsOut {
 // The layer's straight colour and its alpha at this fragment, before any
 // blend: the same lines the CPU reference computes.
 fn shade(in: VsOut) -> vec4<f32> {
-    let colour = textureSample(layer_texture, layer_sampler, in.uv);
+    let colour = kitty_layer_at(in.uv, in.enlarged);
     let mask = textureSample(mask_texture, mask_sampler, in.pic);
     // The wipes: a pixel past the moving edge is not drawn at all.
     let kept = select(0.0, 1.0, in.pic.x < in.edges.x && in.pic.x >= in.edges.y);
@@ -1755,7 +1768,9 @@ impl WgpuCompositor {
         let budget = pool_budget_for(device.adapter_info().device_type, card);
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("concat compositor"),
-            source: wgpu::ShaderSource::Wgsl(format!("{MASK_WGSL}{SHADER}{KITTY_SHADER}").into()),
+            source: wgpu::ShaderSource::Wgsl(
+                format!("{MASK_WGSL}{SHADER}{KITTY_SHADER}{LARGER_SHADER}").into(),
+            ),
         });
 
         let bind_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -1870,7 +1885,7 @@ impl WgpuCompositor {
             attributes: &wgpu::vertex_attr_array![
                 0 => Float32x2, 1 => Float32x2, 2 => Float32, 3 => Float32,
                 4 => Float32x3, 5 => Float32x2, 6 => Float32x2,
-                7 => Float32x4, 8 => Float32x4, 9 => Float32x4
+                7 => Float32x4, 8 => Float32x4, 9 => Float32x4, 10 => Float32x2
             ],
         };
 
@@ -2589,6 +2604,7 @@ impl WgpuCompositor {
             ground: None,
             mask,
         }];
+        let enlarged = sides(geometry.enlarged());
         let corner = |x: f32, y: f32, u: f32, v: f32| {
             let (su, sv) = geometry.uv_of(u, v, flip_h, flip_v);
             Vertex {
@@ -2602,6 +2618,7 @@ impl WgpuCompositor {
                 shape_a: MaskUniform::NONE.a,
                 shape_b: MaskUniform::NONE.b,
                 shape_c: MaskUniform::NONE.c,
+                enlarged,
             }
         };
         let vertices = [
@@ -2645,6 +2662,7 @@ impl WgpuCompositor {
             shape_a: MaskUniform::NONE.a,
             shape_b: MaskUniform::NONE.b,
             shape_c: MaskUniform::NONE.c,
+            enlarged: [0.0; 2],
         };
         vertices.extend_from_slice(&[
             corner(-1.0, 1.0, 0.0, 0.0),
@@ -4298,6 +4316,7 @@ impl WgpuCompositor {
         let (centre_x, centre_y) = geometry.centre;
         let (sin, cos) = geometry.rotation.sin_cos();
         let (scale_x, scale_y) = geometry.scale;
+        let enlarged = sides(uvs.enlarged());
 
         let corner = |sx: f32, sy: f32, u: f32, v: f32| {
             // Picture-space offset from the centre, scaled per axis, then
@@ -4321,6 +4340,7 @@ impl WgpuCompositor {
                 shape_a: shape.a,
                 shape_b: shape.b,
                 shape_c: shape.c,
+                enlarged,
             }
         };
 
@@ -5224,3 +5244,7 @@ mod tests;
 // Clips Kitty (PATCHES.md section 15): the display-gamma over.
 #[cfg(test)]
 mod kitty_tests;
+
+// Clips Kitty (PATCHES.md section 27): a picture drawn larger.
+#[cfg(test)]
+mod kitty_larger_tests;

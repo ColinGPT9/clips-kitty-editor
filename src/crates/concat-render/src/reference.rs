@@ -238,6 +238,7 @@ struct Band<'a> {
 /// source is not already that.
 fn prepare(source: &Frame, geometry: &Geometry, flip_h: bool, flip_v: bool) -> Frame {
     let (width, height) = geometry.fitted;
+    let enlarged = geometry.enlarged();
     let mut out = Frame::transparent(width, height);
     let stride = width as usize * BYTES_PER_PIXEL;
     let pixels = out.pixels_mut();
@@ -246,7 +247,7 @@ fn prepare(source: &Frame, geometry: &Geometry, flip_h: bool, flip_v: bool) -> F
             let u = (x as f32 + 0.5) / width as f32;
             let v = (y as f32 + 0.5) / height as f32;
             let (sx, sy) = geometry.source_of(u, v, flip_h, flip_v);
-            let sample = sample_bilinear(source, sx, sy);
+            let sample = crate::kitty_larger::sample(source, sx, sy, enlarged);
             let at = y as usize * stride + x as usize * BYTES_PER_PIXEL;
             for (channel, value) in sample.iter().enumerate() {
                 pixels[at + channel] = value.round().clamp(0.0, 255.0) as u8;
@@ -414,7 +415,9 @@ pub(crate) fn sample_bilinear(source: &Frame, sx: f32, sy: f32) -> [f32; 4] {
     sample
 }
 
-/// Draws one layer through its placement: inverse-mapped, bilinearly sampled.
+/// Draws one layer through its placement: inverse-mapped, and sampled
+/// bilinearly, or by a cubic where it is drawn larger than it is (Clips
+/// Kitty, PATCHES.md section 27).
 ///
 /// Each covered output pixel is carried backwards through the placement into
 /// the picture, and from there through the flips and the crop into the
@@ -434,6 +437,7 @@ fn blend_transformed(
     let (sin, cos) = geometry.rotation.sin_cos();
     let (fitted_w, fitted_h) = (geometry.fitted.0 as f32, geometry.fitted.1 as f32);
     let (centre_x, centre_y) = geometry.centre;
+    let enlarged = geometry.enlarged();
 
     // Bounding box of the transformed rectangle, clamped to the band.
     let half_w = fitted_w * scale_x / 2.0;
@@ -466,7 +470,7 @@ fn blend_transformed(
             }
             let (u, v) = (px / fitted_w, py / fitted_h);
             let (sx, sy) = geometry.source_of(u, v, flip_h, flip_v);
-            let sample = sample_bilinear(picture, sx, sy);
+            let sample = crate::kitty_larger::sample(picture, sx, sy, enlarged);
             let at = row + x as usize * BYTES_PER_PIXEL;
             weigh.blend_into(&mut band.pixels[at..at + BYTES_PER_PIXEL], sample, u, v);
         }

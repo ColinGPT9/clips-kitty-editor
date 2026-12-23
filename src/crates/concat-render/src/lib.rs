@@ -22,6 +22,7 @@ pub mod compositor;
 pub mod gpu;
 // Clips Kitty (PATCHES.md section 15): the display-gamma over.
 mod kitty_display;
+mod kitty_larger;
 mod ladder;
 pub mod memory;
 pub mod metrics;

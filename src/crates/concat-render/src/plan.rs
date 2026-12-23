@@ -730,7 +730,38 @@ impl Geometry {
         (sx - 0.5, sy - 0.5)
     }
 
-    /// The same, as texture coordinates in `0..1` of the source.
+    /// Clips Kitty (PATCHES.md section 27): along which of the source's
+    /// sides the picture is read by a cubic, `(across, down)`. Neither,
+    /// unless it is drawn larger than it was decoded: a picture at its
+    /// size or smaller is read as it always was. One made larger one way
+    /// and clearly smaller the other keeps the plain reading that way.
+    ///
+    /// Worked out here and not from the fragment's derivatives, which are
+    /// too coarse to tell a picture drawn a tenth of a pixel larger, as a
+    /// box cut at a fraction of a pixel is, from one drawn at its size.
+    pub fn enlarged(&self) -> (bool, bool) {
+        /// Under this the size is the same, and the rest is rounding.
+        const LARGER: f32 = 1.0 - 3e-5;
+        const SMALLER: f32 = 1.01;
+        let drawn = (
+            self.fitted.0 as f32 * self.scale.0.abs(),
+            self.fitted.1 as f32 * self.scale.1.abs(),
+        );
+        // The source pixels under one pixel of the output, along each side.
+        let mut texels = (self.source_rect[2] / drawn.0, self.source_rect[3] / drawn.1);
+        if !self.warp.is_none() {
+            // The warp turns and zooms both sides alike.
+            let zoom = self.warp.a.hypot(self.warp.b);
+            texels = (texels.0 * zoom, texels.1 * zoom);
+        }
+        if texels.0 >= LARGER && texels.1 >= LARGER {
+            return (false, false);
+        }
+        (texels.0 < SMALLER, texels.1 < SMALLER)
+    }
+
+    /// What [`Geometry::source_of`] gives, as texture coordinates in
+    /// `0..1` of the source.
     pub fn uv_of(&self, u: f32, v: f32, flip_h: bool, flip_v: bool) -> (f32, f32) {
         let u = if flip_h { 1.0 - u } else { u };
         let v = if flip_v { 1.0 - v } else { v };

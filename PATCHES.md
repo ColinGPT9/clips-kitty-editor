@@ -445,6 +445,13 @@ Plain bug fixes, standalone as well as embedded; each could go upstream as it is
   padding. `src/field_focus_tests.rs` checks it in the source (this build has
   no Slint test backend). Inside a focused field no shortcut ever fired: a key
   reaches the window's shortcuts only when no field takes it.
+- **A press just under the words of a text box** (branch `kitty/picture`,
+  2026-12-23). `press_misses_focused_input` (`concat/src/platform.rs`) took the
+  field's place from its parent's corner, so the area that counts as the field
+  sat a padding too high and a press low in a box first took the keyboard away;
+  `focus-field` above then gave it back. The field's own corner is used now,
+  with 10 px of slack: the cause itself, as offered to Concat (8f90c8bd on
+  `check/plain-fixed`). `focus-field` stays, for the gutter beyond the slack.
 - **The Export sheet says the finished file's real size.** "Exported · 46 MB"
   was the estimate made before the render, for a file of 5 MB. It is now the
   size of the written file on disk; a failed or cancelled export, or a file
@@ -1741,8 +1748,8 @@ role); `ui/dialogs/kitty-languages.slint` (`KittySwitch.has-focus`).
   0.6 LU apart at any 0.1 s reading (a per-piece loudnorm was up to 6.5 LU).
   Two cuts still peak at +0.1 dBFS: not this chain, but the export summing
   the two pieces for about 5 to 25 ms after every seam (twice the level
-  there, with no effect on the pieces too), an upstream export matter left
-  for its own fix. The host puts it on
+  there, with no effect on the pieces too), an upstream export matter,
+  fixed since in section 28. The host puts it on
   every piece of a clip's main lane shown straight from the source, with the
   gain it measured once for the whole clip, so a cut (which copies a piece's
   effects) keeps the same treatment on both sides. `concat.loudness` is a
@@ -1860,8 +1867,8 @@ sharpens or colours: the picture is only kept.
   of a pixel it softens it again. Clips Kitty gives its boxes whole pixels at
   the size `fitted_size` makes (`kitty_editor/sections.py` `_whole_pixels`): a
   change to `fitted_size` or to `Geometry::of` must be carried there.
-- **Left as it was.** A whole picture drawn larger by its scale is decoded at
-  the file's own size and enlarged by the graphics card, bilinear.
+- **A whole picture drawn larger** by its scale is decoded at the file's own
+  size and enlarged by the graphics card: section 27.
 - **Tests.** `concat-media decode::tests` and `concat-export
   a_part_of_the_picture`, in the build's list.
 
@@ -1869,6 +1876,57 @@ Files: `concat-media/src/decode.rs` (`EXACT`, `fit`, `plain_tags`, `seen`,
 `DecodeOptions::shown` and `video_filter`'s `source`; its tests quote the
 filter), `concat-export/src/lib.rs` (`shown` where a clip's decoder is opened,
 `only_seen` where its frame is drawn).
+
+## 27. A picture drawn larger keeps its detail
+
+**New** (branch `kitty/picture`, 2026-12-23). A clip is decoded at its file's
+size at most. What is drawn beyond that, an ordinary wide video filling a
+vertical frame, was enlarged by the graphics card's sampler, bilinearly: 0.87 of
+the source's fine detail. A gaming project from before section 26, its box at a
+fraction of a pixel, was read between its pixels the same way: 0.85, and more
+contrast than the source has.
+
+- **A cubic.** `shade` reads the layer through `kitty_layer_at`: where the
+  picture is drawn larger, the sixteen texels about the point (`a` = -0.75, as a
+  browser enlarges) instead of the sampler's four. The preview and the Save draw
+  through the same lines, and so do the picture made for an effect
+  (`make_picture`) and the blurred background.
+- **On the stored values**, not in light: mixed in light, bright lines grow and
+  dark ones shrink.
+- **No rim, no seam.** The result is held between the four nearest texels. A
+  crop reads its neighbours as before, so two halves meet without a line. A
+  texel counts by its alpha, so a see-through picture gets no dark line.
+- **When.** `Geometry::enlarged` (`plan.rs`) says it for each side of the
+  picture, on the CPU: larger than decoded by more than rounding. At its size or
+  smaller, the sampler's own answer is returned, as before. A box a tenth of a
+  pixel larger counts; one a tenth smaller at a fraction of a pixel does not.
+- **Against Concat's own.** `check/plain-fixed` (9529b809) offers Concat a
+  smaller fix: a cubic in light, told from the fragment's derivatives. Should
+  Concat take it, keep ours and drop theirs (`layer_at` in `SHADER`,
+  `sample_bicubic` in `reference.rs`): both would enlarge twice over.
+- **Cost.** Sixteen reads a pixel of an enlarged layer instead of one.
+
+Files: `concat-render/src/kitty_larger.rs` (ours: the shader, the CPU's half),
+`concat-render/src/gpu/kitty_larger_tests.rs` (ours), and hooks in `gpu.rs`
+(`Vertex::enlarged`, its attribute, `sides`, `shade`'s first line, the shader
+source), `plan.rs` (`Geometry::enlarged`), `reference.rs` (`prepare`,
+`blend_transformed`) and `lib.rs`. Tests: `concat-render kitty_`, in the
+build's list, on the runner's software card.
+
+## 28. A cut plays each instant once
+
+**New** (branch `kitty/picture`, 2026-12-23). After every cut the end of the
+first piece played on under the start of the second for up to one audio frame
+(21 ms of AAC), twice as loud. `run_mix` (`concat-media/src/audio.rs`) fed each
+clip whole decoded frames; the last is now cut where the clip ends
+(`MixInput::cut`). A clip's start was also rounded to a millisecond; it is
+counted in samples now. Taken as it is from `check/plain-fixed` (50b44762), what
+Concat was offered, so an update that brings it merges without a fight.
+
+Tests: `a_cut_is_heard_neither_twice_nor_late` (Concat's to take) and
+`kitty_a_cut_is_one_level_whatever_the_pieces_carry` (ours: speed, gain,
+effects, 44.1 kHz, muted pieces, a gap, two lanes), in the build's list as
+`concat-media audio::tests`.
 
 ## The project model (v0.2.14)
 
