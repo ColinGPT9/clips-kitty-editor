@@ -560,8 +560,9 @@ fn deep_output(options: &DecodeOptions, color: Option<&ColorSignal>) -> Option<S
 }
 
 /// Clips Kitty: how a picture is scaled (PATCHES.md, section 26). swscale's
-/// quick YUV to RGB comes out about two steps of 255 darker; with these two
-/// flags it comes out as it went in.
+/// quick way from YUV to RGB rounds down where it also resizes: white came
+/// out as 253 and every colour two or three steps dark (#1137). Asked to be
+/// exact it comes out as it went in.
 const EXACT: &str = "bilinear+accurate_rnd+full_chroma_int";
 
 /// Clips Kitty: the part of a `size` picture to ask for when `rect` of it
@@ -2163,6 +2164,55 @@ mod tests {
             "scale=128:128:flags=lanczos+accurate_rnd+full_chroma_int"
         );
         assert!(!of(&plain, &plain.bt709_args()).contains("yuv420p"));
+    }
+
+    /// White is white and a grey is its grey at every size, not two steps
+    /// darker where the picture is made larger or smaller (#1137).
+    #[test]
+    fn a_resized_picture_is_as_light_as_its_file() {
+        for (width, height) in [(640, 360), (1280, 720), (480, 270)] {
+            for (level, want) in [(235_u8, 255_u8), (126, 128)] {
+                let mut graph = ffmpeg::filter::Graph::new();
+                let find = |name| ffmpeg::filter::find(name).expect("in every build");
+                graph
+                    .add(
+                        &find("buffer"),
+                        "in",
+                        "video_size=640x360:pix_fmt=yuv420p:time_base=1/25:colorspace=bt709:range=tv",
+                    )
+                    .expect("a source");
+                graph.add(&find("buffersink"), "out", "").expect("a sink");
+                let source = Some((Pixel::YUV420P, 640, 360));
+                let spec = video_filter(0, &DecodeOptions::default(), width, height, None, source);
+                graph
+                    .output("in", 0)
+                    .and_then(|graph| graph.input("out", 0))
+                    .and_then(|graph| graph.parse(&spec))
+                    .expect("parses");
+                graph.validate().expect("valid");
+                let mut frame = ffmpeg::frame::Video::new(ffmpeg::format::Pixel::YUV420P, 640, 360);
+                frame.set_color_space(ffmpeg::color::Space::BT709);
+                frame.set_color_range(ffmpeg::color::Range::MPEG);
+                frame.set_pts(Some(0));
+                frame.data_mut(0).fill(level);
+                frame.data_mut(1).fill(128);
+                frame.data_mut(2).fill(128);
+                graph
+                    .get("in")
+                    .expect("the source")
+                    .source()
+                    .add(&frame)
+                    .expect("takes the frame");
+                let mut out = ffmpeg::frame::Video::empty();
+                graph
+                    .get("out")
+                    .expect("the sink")
+                    .sink()
+                    .frame(&mut out)
+                    .expect("gives it back");
+                assert_eq!(&out.data(0)[..3], &[want; 3], "{width}x{height}, {level}");
+            }
+        }
     }
 
     #[test]
