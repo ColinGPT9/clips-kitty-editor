@@ -65,7 +65,8 @@ pub fn fit(
     if let Some(pre) = pre {
         parts.push(pre.to_owned());
     }
-    parts.push(format!("scale={width}:{height}:flags=bilinear"));
+    let scaler = crate::decode::fit_scaler((frame.width(), frame.height()), (width, height));
+    parts.push(format!("scale={width}:{height}:flags={scaler}"));
     if let Some(chain) = chain {
         parts.push(chain.to_owned());
         parts.push(format!("scale={width}:{height}:flags=bilinear"));
