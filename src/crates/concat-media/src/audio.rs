@@ -2136,6 +2136,71 @@ mod tests {
         std::fs::write(path, bytes).expect("writes the wav");
     }
 
+    /// A cut changes nothing of what is heard. A tone cut in two and
+    /// mixed is the tone mixed whole, sample for sample: the piece before
+    /// the cut ends on it, and the piece after starts on it, whether it
+    /// falls on a whole millisecond or, as a cut on a frame mostly does,
+    /// between two.
+    #[test]
+    fn a_cut_is_heard_neither_twice_nor_late() {
+        let source =
+            std::env::temp_dir().join(format!("concat-mix-seam-{}.wav", std::process::id()));
+        tone_wav(&source, 2.0);
+        let piece = |start: f64, duration: f64| AudioClip {
+            path: source.clone(),
+            start,
+            duration,
+            source_start: start,
+            ..clip("")
+        };
+        let mixed = |clips: &[AudioClip]| {
+            let mut samples: Vec<f64> = Vec::new();
+            mix_pcm(clips, &[], 0.0, 2.0, |bytes| {
+                // The left channel is enough: both carry the tone.
+                samples.extend(
+                    bytes
+                        .chunks_exact(4)
+                        .map(|b| f64::from(i16::from_le_bytes([b[0], b[1]]))),
+                );
+                Ok(())
+            })
+            .expect("mixes");
+            samples
+        };
+        let whole = mixed(&[piece(0.0, 2.0)]);
+        let mut wrong = Vec::new();
+        for cut in [1.0, 31.0 / 30.0] {
+            let parts = mixed(&[piece(0.0, cut), piece(cut, 2.0 - cut)]);
+            assert_eq!(parts.len(), whole.len());
+            // The level a millisecond at a time from the cut on, against
+            // the uncut tone's.
+            let at = (cut * f64::from(MIX_RATE)).round() as usize;
+            let level = |samples: &[f64], ms: usize| {
+                let span = &samples[at + ms * 48..at + (ms + 1) * 48];
+                (span.iter().map(|sample| sample * sample).sum::<f64>() / 48.0).sqrt()
+            };
+            for ms in 0..30 {
+                eprintln!(
+                    "cut {cut:.4} s + {ms:2} ms: {:.2} of the uncut level",
+                    level(&parts, ms) / level(&whole, ms)
+                );
+            }
+            let off: Vec<usize> = (0..whole.len())
+                .filter(|&index| (parts[index] - whole[index]).abs() > 2.0)
+                .collect();
+            if let (Some(first), Some(last)) = (off.first(), off.last()) {
+                wrong.push(format!(
+                    "cut at {cut:.4} s: {} samples differ, {:.2} ms to {:.2} ms after it",
+                    off.len(),
+                    (*first as f64 - at as f64) / 48.0,
+                    (*last as f64 - at as f64) / 48.0,
+                ));
+            }
+        }
+        let _ = std::fs::remove_file(&source);
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
     #[test]
     fn saving_audio_as_wav_writes_pcm_that_decodes_with_the_expected_samples() {
         use crate::{AudioDecoder, AudioOptions};

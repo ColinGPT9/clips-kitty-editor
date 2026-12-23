@@ -2338,6 +2338,89 @@ mod tests {
         path
     }
 
+    /// A one-frame YUV4MPEG2 file, 4:2:0, `level` giving each plane's
+    /// samples at a column and row: the stored levels themselves, through
+    /// no encoder, and a file that says nothing of its colour.
+    fn y4m(
+        name: &str,
+        (width, height): (usize, usize),
+        level: impl Fn(usize, usize, usize) -> u8,
+    ) -> PathBuf {
+        let path =
+            std::env::temp_dir().join(format!("concat-decode-{name}-{}.y4m", std::process::id()));
+        let mut bytes =
+            format!("YUV4MPEG2 W{width} H{height} F30:1 Ip A1:1 C420jpeg\nFRAME\n").into_bytes();
+        for plane in 0..3 {
+            let half = if plane == 0 { 1 } else { 2 };
+            for y in 0..height / half {
+                bytes.extend((0..width / half).map(|x| level(plane, x, y)));
+            }
+        }
+        std::fs::write(&path, bytes).expect("writes the picture");
+        path
+    }
+
+    /// The first frame of `path`, decoded on the CPU as `options` ask.
+    fn first_of(path: &Path, options: DecodeOptions) -> Frame {
+        Decoder::open(path, &options.in_software())
+            .expect("opens")
+            .next_frame()
+            .expect("decodes")
+            .expect("a frame")
+    }
+
+    /// A picture made larger keeps its detail: fine stripes, four pixels
+    /// each, come out of the fit with the contrast they went in with.
+    #[test]
+    fn a_picture_made_larger_keeps_its_fine_detail() {
+        let stripes = |plane: usize, x: usize, _: usize| match plane {
+            0 => (126.0 + 60.0 * (std::f64::consts::TAU * (x as f64 + 0.7) / 4.0).sin()) as u8,
+            _ => 128,
+        };
+        let path = y4m("stripes", (320, 180), stripes);
+        // How far a row through the middle swings about its mean.
+        let contrast = |frame: &Frame| {
+            let (width, height) = (frame.width(), frame.height());
+            let row: Vec<f64> = (width / 8..width - width / 8)
+                .map(|x| f64::from(frame.pixel(x, height / 2).expect("inside")[1]))
+                .collect();
+            let mean = row.iter().sum::<f64>() / row.len() as f64;
+            (row.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / row.len() as f64).sqrt()
+        };
+        let own = contrast(&first_of(&path, DecodeOptions::default()));
+        let kept: Vec<f64> = [(426, 240), (640, 360), (720, 406)]
+            .map(|(width, height)| {
+                let larger = first_of(&path, DecodeOptions::default().scaled_to(width, height));
+                contrast(&larger) / own
+            })
+            .to_vec();
+        let _ = std::fs::remove_file(&path);
+        eprintln!("contrast kept, 1.33, 2 and 2.25 times larger: {kept:.3?}");
+        assert!(kept.iter().all(|kept| *kept > 0.92), "{kept:.3?}");
+    }
+
+    /// A file that names no matrix is read as players read it: BT.709 from
+    /// 720 lines up, BT.601 below. The same stored red, both ways.
+    #[test]
+    fn an_untagged_picture_is_read_by_its_size() {
+        let red = |plane: usize, _: usize, _: usize| [90, 110, 170][plane];
+        let mut wrong = Vec::new();
+        for (size, want) in [((1280, 720), [161, 68, 48]), ((640, 480), [153, 58, 49])] {
+            let path = y4m(&format!("untagged-{}", size.1), size, red);
+            // By the file's size, not by the one it is asked for.
+            for asked in [(1280, 720), (320, 180)] {
+                let frame = first_of(&path, DecodeOptions::default().scaled_to(asked.0, asked.1));
+                let got = frame.pixel(100, 100).expect("inside");
+                eprintln!("{size:?} drawn at {asked:?}: {got:?}, a player shows {want:?}");
+                if (0..3).any(|channel| got[channel].abs_diff(want[channel]) > 4) {
+                    wrong.push((size, asked, got));
+                }
+            }
+            let _ = std::fs::remove_file(&path);
+        }
+        assert!(wrong.is_empty(), "{wrong:?}");
+    }
+
     /// Every frame and its instant, to the end.
     fn drain(decoder: &mut Decoder) -> Vec<(Option<Rational>, Frame)> {
         let mut frames = Vec::new();
