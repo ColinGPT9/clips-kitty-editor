@@ -31,6 +31,7 @@ pub const MIX_RATE: u32 = 48_000;
 
 #[cfg(target_os = "android")]
 mod android_aac;
+mod kitty_runs;
 mod lead;
 
 /// The playback rates the engine supports, as source-seconds per
@@ -1150,8 +1151,17 @@ fn run_mix(
     let mut first_frames: Vec<Audio> = Vec::with_capacity(members.len());
     ffi::begin();
     let mut graph = filter::Graph::new();
+    // Clips Kitty (PATCHES.md section 28): pieces at another speed that
+    // carry on from one another are stretched as one, the first's input
+    // carrying them all, and parted ahead of the graph.
+    let runs = kitty_runs::runs(&members, &heard, from);
+    let mut parted = String::new();
     for (index, clip) in members.iter().enumerate() {
         let path = clip.path.as_path();
+        let run = runs.iter().find(|run| run.members.contains(&index));
+        if run.is_some_and(|run| run.members[0] != index) {
+            continue;
+        }
         // Where in the source what is heard of the clip begins.
         let in_point = clip.source_start + clip.source_at(heard[index].from);
         if clip.stretched() {
@@ -1168,6 +1178,22 @@ fn run_mix(
                 stream: clip.stream,
                 stretch: Some(clip.stretching(heard[index].from, length)),
             };
+            let mut clip_samples = (length.max(0.0) * f64::from(MIX_RATE)).round() as i64;
+            let mut label = format!("{index}:a");
+            let options = match run {
+                Some(run) => {
+                    clip_samples = run.samples();
+                    label = format!("run{index}");
+                    parted.push_str(&run.parted(&label));
+                    crate::samples::AudioOptions {
+                        start: Some(run.start),
+                        duration: Some(run.span),
+                        stretch: Some(run.stretching.clone()),
+                        ..options
+                    }
+                }
+                None => options,
+            };
             let mut decoder = crate::samples::AudioDecoder::open(path, &options)?;
             let mut first = decoder.next_frame()?.ok_or_else(|| Error::NoAudioStream {
                 path: path.to_path_buf(),
@@ -1177,10 +1203,10 @@ fn run_mix(
             let mut mix_input = MixInput {
                 path: path.to_path_buf(),
                 source: MixSource::Stretched(Box::new(decoder)),
-                label: format!("{index}:a"),
+                label,
                 done: false,
                 samples_sent: 0,
-                clip_samples: (length.max(0.0) * f64::from(MIX_RATE)).round() as i64,
+                clip_samples,
             };
             mix_input.cut(&mut first);
             mix_input.samples_sent = first.samples() as i64;
@@ -1292,7 +1318,7 @@ fn run_mix(
     // The plan's `[out]` lands on the reader's own format before the sink.
     let graph_spec = mix_graph_from(&members, &heard, from, buses)?;
     let spec = format!(
-        "{graph_spec};[out]aformat=sample_fmts={format}:sample_rates={MIX_RATE}:channel_layouts=stereo[sink]"
+        "{parted}{graph_spec};[out]aformat=sample_fmts={format}:sample_rates={MIX_RATE}:channel_layouts=stereo[sink]"
     );
     let mut parser = graph
         .input("sink", 0)
@@ -2296,11 +2322,14 @@ mod tests {
         let mut wrong = Vec::new();
         for cut in [1.0, 31.0 / 30.0, 1.2345] {
             type Shape = fn(&mut AudioClip, usize);
-            let cases: [(&str, &Path, f64, Shape); 9] = [
+            let cases: [(&str, &Path, f64, Shape); 10] = [
                 ("as it is", &plain, 1.0, |_, _| {}),
                 ("a file at 44.1 kHz", &other, 1.0, |_, _| {}),
                 ("faster, pitch kept", &plain, 1.0, |c, _| c.speed = 1.5),
                 ("slower, pitch kept", &plain, 1.0, |c, _| c.speed = 0.75),
+                ("faster, then faster still", &plain, 1.0, |c, half| {
+                    c.speed = if half == 0 { 1.25 } else { 1.6 }
+                }),
                 ("faster, as tape", &plain, 1.0, |c, _| {
                     (c.speed, c.preserve_pitch) = (1.5, false)
                 }),
@@ -2326,8 +2355,10 @@ mod tests {
                     .fold(0.0, f64::max)
                     / (0.25 * 32767.0 * gain * std::f64::consts::TAU * 480.0 / 48_000.0);
                 eprintln!("cut {cut:.4}, {name}: {low:+.2} to {high:+.2} dB, step {step:.2}");
-                if low < -0.5 || high > 0.5 {
-                    wrong.push(format!("cut {cut:.4}, {name}: {low:+.2} to {high:+.2} dB"));
+                if low < -0.5 || high > 0.5 || step > 2.0 {
+                    wrong.push(format!(
+                        "cut {cut:.4}, {name}: {low:+.2} to {high:+.2} dB, step {step:.2}"
+                    ));
                 }
             }
             // One piece muted: the other is heard to the cut and no further.

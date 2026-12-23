@@ -1923,6 +1923,15 @@ clip whole decoded frames; the last is now cut where the clip ends
 counted in samples now. Taken as it is from `check/plain-fixed` (50b44762), what
 Concat was offered, so an update that brings it merges without a fight.
 
+**Pieces at another speed, pitch kept** (ours). Each piece had a stretcher of its
+own, which hears silence either side of it and starts its waves afresh: at a cut
+the sound dipped by up to 4 dB and clicked. Pieces that carry straight on from
+one another are stretched as one and parted again in the graph
+(`concat-media/src/audio/kitty_runs.rs`, called by `run_mix`). A cut where one
+side plays at its own speed still changes from the one to the other there. The
+preview prepares its sound piece by piece (`concat-host/src/playback.rs`) and
+does not go through this.
+
 Tests: `a_cut_is_heard_neither_twice_nor_late` (Concat's to take) and
 `kitty_a_cut_is_one_level_whatever_the_pieces_carry` (ours: speed, gain,
 effects, 44.1 kHz, muted pieces, a gap, two lanes), in the build's list as
