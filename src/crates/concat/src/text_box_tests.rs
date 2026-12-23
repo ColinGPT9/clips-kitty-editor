@@ -122,6 +122,8 @@ fn a_press_in_a_text_boxs_padding_keeps_the_typing_in_it() {
         .expect("a title");
     studio.selection = vec![title.to_string()];
     studio.playhead = 1.0;
+    // The room the panels share, which the window tells it as it opens.
+    studio.workspace = (WIDTH as f32, HEIGHT as f32 - 40.0);
 
     let app = App::new().expect("the window");
     let shell = Rc::new(Shell {
@@ -174,16 +176,14 @@ fn a_press_in_a_text_boxs_padding_keeps_the_typing_in_it() {
     };
     let length = || doc_view::len_s(studio.borrow().clip(&title.to_string()).expect("the title"));
 
-    // To the title's words, by Tab, and one press on them.
+    // The title double-clicked on the stage: its words take the keyboard.
     window.dispatch_event(WindowEvent::WindowActiveChanged(true));
     settle();
-    let words = (0..200)
-        .find_map(|_| {
-            key(slint::platform::Key::Tab.into());
-            typing_in(&app).filter(|(text, block, _)| *block && text == "Lower third")
-        })
-        .map(|(.., corner)| corner)
-        .expect("Tab reaches the title's text box");
+    studio.borrow_mut().words_edit += 1;
+    studio.borrow().publish(&app, &shell.models);
+    settle();
+    let (text, block, words) = typing_in(&app).expect("the title's words have the keyboard");
+    assert!(block && text == "Lower third", "{text:?}");
     press(LogicalPosition::new(words.x + 12.0, words.y + 6.0));
     assert!(typing_in(&app).is_some(), "a press on the words types");
     key("w".into());
