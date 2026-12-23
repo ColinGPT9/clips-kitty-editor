@@ -51,7 +51,7 @@ Clips Kitty starts the editor with `--embed` when you open the Editor page, open
 
 Clips Kitty's own setup comes with the finished build, so building it is only for people who work on it.
 
-The Windows build is made by GitHub Actions: [.github/workflows/build-windows.yml](workflows/build-windows.yml). Start it by hand from the Actions tab. It uploads the editor, its libraries and its notices as an artifact.
+The Windows build is made by GitHub Actions: [.github/workflows/build-windows.yml](.github/workflows/build-windows.yml). Start it by hand from the Actions tab. It uploads the editor, its libraries and its notices as an artifact.
 
 To build it yourself, you need what Concat needs: Rust (the version in `src/rust-toolchain.toml`), the FFmpeg development libraries, ONNX Runtime, cmake and a C++ compiler. The build workflow shows every step on Windows. Then:
 
@@ -64,7 +64,7 @@ The program is `src/target/release/clips-kitty-editor.exe`. Concat's [CONTRIBUTI
 
 ## Updates from Concat
 
-Concat's new releases are merged into this build, never rebased, with [PATCHES.md](PATCHES.md) as the map (its section "Updating from Concat"). Once a week a GitHub Actions job ([upstream-check.yml](workflows/upstream-check.yml)) tries the newest Concat release against this build and reports whether it merges and builds. It changes nothing itself.
+Concat's new releases are merged into this build, never rebased, with [PATCHES.md](PATCHES.md) as the map (its section "Updating from Concat"). Once a week a GitHub Actions job ([upstream-check.yml](.github/workflows/upstream-check.yml)) tries the newest Concat release against this build and reports whether it merges and builds. It changes nothing itself.
 
 The branch with this build is `kitty/embed`. The `main` branch is an untouched copy of Concat's.
 
