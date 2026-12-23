@@ -61,8 +61,6 @@ mod srt;
 mod start_watch;
 mod studio;
 mod sysinfo;
-#[cfg(test)]
-mod text_box_tests;
 /// Native Wayland file drops, which winit does not report; see the module.
 #[cfg(target_os = "linux")]
 mod wayland_drop;

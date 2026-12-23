@@ -71,8 +71,8 @@ fn host(root: PathBuf) -> Host {
 }
 
 /// The text field holding the keyboard: its words, whether it takes more
-/// than one line, and its top left corner in the window.
-fn typing_in(app: &App) -> Option<(String, bool, LogicalPosition)> {
+/// than one line, its top left corner in the window, and its height.
+fn typing_in(app: &App) -> Option<(String, bool, LogicalPosition, f32)> {
     let item = WindowInner::from_pub(app.window())
         .focus_item
         .borrow()
@@ -84,6 +84,7 @@ fn typing_in(app: &App) -> Option<(String, bool, LogicalPosition)> {
         input.text().to_string(),
         !input.single_line(),
         LogicalPosition::new(corner.x, corner.y),
+        item.geometry().size.height,
     ))
 }
 
@@ -162,8 +163,14 @@ fn a_press_in_a_text_boxs_padding_keeps_the_typing_in_it() {
             });
         }
     };
-    let press = |position: LogicalPosition| {
+    // A press as the window gets it: first the raw event, which takes the
+    // keyboard from a field it misses, and then Slint's own.
+    let press = |x: f32, y: f32| {
+        let position = LogicalPosition::new(x, y);
         let button = PointerEventButton::Left;
+        if super::press_misses_focused_input(app.window(), x, y) {
+            app.invoke_blur();
+        }
         window.dispatch_event(WindowEvent::PointerMoved { position });
         window.dispatch_event(WindowEvent::PointerPressed { position, button });
         window.dispatch_event(WindowEvent::PointerReleased { position, button });
@@ -182,23 +189,30 @@ fn a_press_in_a_text_boxs_padding_keeps_the_typing_in_it() {
     studio.borrow_mut().words_edit += 1;
     studio.borrow().publish(&app, &shell.models);
     settle();
-    let (text, block, words) = typing_in(&app).expect("the title's words have the keyboard");
+    let (text, block, words, height) =
+        typing_in(&app).expect("the title's words have the keyboard");
     assert!(block && text == "Lower third", "{text:?}");
-    press(LogicalPosition::new(words.x + 12.0, words.y + 6.0));
+    press(words.x + 12.0, words.y + 6.0);
     assert!(typing_in(&app).is_some(), "a press on the words types");
     key("w".into());
     assert_eq!(length(), 4.0, "typed in the box, W is a letter");
     let typed = typing_in(&app).expect("still typing").0;
     assert_eq!(typed.len(), "Lower third".len() + 1, "{typed:?}");
 
-    // The same, three pixels above the words: inside the box's border.
-    press(LogicalPosition::new(words.x + 12.0, words.y - 3.0));
-    let kept = typing_in(&app).is_some();
-    key("w".into());
-    let left = length();
+    // The same in the padding, which is six pixels here: three above the
+    // field, and four below it.
+    let mut wrong = Vec::new();
+    for (place, y) in [("above", words.y - 3.0), ("below", words.y + height + 4.0)] {
+        press(words.x + 12.0, y);
+        let kept = typing_in(&app).is_some();
+        key("w".into());
+        let left = length();
+        if !kept || left != 4.0 {
+            wrong.push(format!(
+                "{place}: typing kept {kept}, and after W the 4 s title is {left} s"
+            ));
+        }
+    }
     let _ = std::fs::remove_dir_all(&root);
-    assert!(
-        kept && left == 4.0,
-        "a press in the box's padding: typing kept {kept}, and after W the 4 s title is {left} s"
-    );
+    assert!(wrong.is_empty(), "a press in the box's padding, {wrong:?}");
 }
