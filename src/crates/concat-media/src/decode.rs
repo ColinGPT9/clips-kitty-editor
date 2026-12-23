@@ -438,7 +438,9 @@ pub struct ColorSignal {
     pub primaries: ffmpeg::color::Primaries,
     /// The transfer curve: BT.709 for SDR, PQ or HLG for HDR.
     pub transfer: ffmpeg::color::TransferCharacteristic,
-    /// The YCbCr matrix.
+    /// The YCbCr matrix. Where the file names none, BT.709 from 720 lines
+    /// up, as players read it; below that it stays unspecified, which
+    /// swscale takes for BT.601, as players do too.
     pub matrix: ffmpeg::color::Space,
     /// Video (16-235) or full range.
     pub range: ffmpeg::color::Range,
@@ -581,7 +583,7 @@ fn video_filter(
     // of a tag is named only when it is full: the frames carry no tag for
     // swscale to read, and untagged already means limited to it.
     let deep = deep_output(options, color);
-    let convert = match (color, options.color_range) {
+    let mut convert = match (color, options.color_range) {
         (Some(signal), _) if deep.is_some() => signal.native_args(),
         (Some(signal), _) if signal.is_wide() => signal.bt709_args(),
         (_, Some(range)) => format!(":in_range={}", range.scale_name()),
@@ -590,6 +592,12 @@ fn video_filter(
         }
         _ => String::new(),
     };
+    // Named, because the frames of a file that names no matrix carry none,
+    // and swscale takes that for BT.601 at any size.
+    if color.is_some_and(|signal| !signal.is_wide() && signal.matrix == ffmpeg::color::Space::BT709)
+    {
+        convert.push_str(":in_color_matrix=bt709");
+    }
     parts.push(format!("scale={width}:{height}:flags=bicubic{convert}"));
     if let Some(chain) = &options.filter_chain {
         parts.push(chain.clone());
@@ -884,7 +892,7 @@ impl Decoder {
             )
         };
         let implied = options.color_range.is_none() && tagged == ffmpeg::color::Range::Unspecified;
-        let color = ColorSignal {
+        let mut color = ColorSignal {
             primaries,
             transfer,
             matrix,
@@ -895,6 +903,9 @@ impl Decoder {
             },
             implied,
         };
+        if matrix == ffmpeg::color::Space::Unspecified && coded.1 >= 720 && !color.is_wide() {
+            color.matrix = ffmpeg::color::Space::BT709;
+        }
 
         let (width, height) = match options.size {
             Some(size) => size,
@@ -1898,7 +1909,7 @@ mod tests {
         assert!(!sdr.is_wide());
         assert_eq!(
             video_filter(0, &options, 640, 360, Some(&sdr)),
-            "scale=640:360:flags=bicubic,format=rgba"
+            "scale=640:360:flags=bicubic:in_color_matrix=bt709,format=rgba"
         );
         let hdr = ColorSignal {
             primaries: Primaries::BT2020,
@@ -1986,20 +1997,20 @@ mod tests {
         };
         assert_eq!(
             video_filter(0, &options, 640, 360, Some(&signal(Range::JPEG, true))),
-            "scale=640:360:flags=bicubic:in_range=pc,format=rgba"
+            "scale=640:360:flags=bicubic:in_range=pc:in_color_matrix=bt709,format=rgba"
         );
         assert_eq!(
             video_filter(0, &options, 640, 360, Some(&signal(Range::MPEG, true))),
-            "scale=640:360:flags=bicubic,format=rgba"
+            "scale=640:360:flags=bicubic:in_color_matrix=bt709,format=rgba"
         );
         assert_eq!(
             video_filter(0, &options, 640, 360, Some(&signal(Range::JPEG, false))),
-            "scale=640:360:flags=bicubic,format=rgba"
+            "scale=640:360:flags=bicubic:in_color_matrix=bt709,format=rgba"
         );
         let limited = options.clone().in_range(Some(ColorRange::Limited));
         assert_eq!(
             video_filter(0, &limited, 640, 360, Some(&signal(Range::JPEG, true))),
-            "scale=640:360:flags=bicubic:in_range=tv,format=rgba"
+            "scale=640:360:flags=bicubic:in_range=tv:in_color_matrix=bt709,format=rgba"
         );
     }
 
@@ -2023,19 +2034,19 @@ mod tests {
             .in_range(Some(ColorRange::Full));
         assert_eq!(
             video_filter(0, &full, 640, 360, Some(&sdr)),
-            "scale=640:360:flags=bicubic:in_range=pc,format=rgba"
+            "scale=640:360:flags=bicubic:in_range=pc:in_color_matrix=bt709,format=rgba"
         );
         let limited = DecodeOptions::default()
             .scaled_to(640, 360)
             .in_range(Some(ColorRange::Limited));
         assert_eq!(
             video_filter(0, &limited, 640, 360, Some(&sdr)),
-            "scale=640:360:flags=bicubic:in_range=tv,format=rgba"
+            "scale=640:360:flags=bicubic:in_range=tv:in_color_matrix=bt709,format=rgba"
         );
         let untold = DecodeOptions::default().scaled_to(640, 360);
         assert_eq!(
             video_filter(0, &untold, 640, 360, Some(&sdr)),
-            "scale=640:360:flags=bicubic,format=rgba",
+            "scale=640:360:flags=bicubic:in_color_matrix=bt709,format=rgba",
             "with no override the filter says nothing about range"
         );
         // On a wide picture the override has already replaced the signal's
