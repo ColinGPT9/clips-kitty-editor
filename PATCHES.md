@@ -1003,7 +1003,9 @@ it "open in the window" and refuses it.
     Export sheet, Settings, the project sheet, relink, a confirmation or
     the Captions sheet is up), `drag` (a clip drag or trim, a stage move, a
     divider or a drop from the bin is in flight); then what is still being
-    typed in a field lands (`embed::commit_typing`); then a `job` id seen
+    typed in a field lands (`land_typing`: `embed::commit_typing`, and the
+    commit the inspector holds until its controls rest, which waits on the
+    echo the edit drops); then a `job` id seen
     among the last 32 applied answers as it did and applies nothing (a safe
     resend); `conflict` with the editor's `rev` when `rev` is not the
     editor's revision; `failed` with the edit layer's own sentence when

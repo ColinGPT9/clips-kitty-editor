@@ -176,3 +176,37 @@ fn the_hosts_ways_out_commit_the_typing_first() {
         "the host going commits the typing before the save"
     );
 }
+
+/// The host's edit of the project on screen, its undo and an AI app's edit
+/// drop the echo, where the words of the inspector's Content box wait: each
+/// lands what is typed first, before it looks at the project's revision. A
+/// layout picked in Clips Kitty right after typing a title put "New title"
+/// back.
+#[test]
+fn an_edit_from_outside_keeps_what_was_just_typed() {
+    let live = source("kitty_live.rs");
+    let body_of = |head: &str| {
+        let body = &live[live.find(head).unwrap_or_else(|| panic!("no {head}"))..];
+        body[..body.find("\n}\n").expect("the function ends")].to_owned()
+    };
+    let at = |body: &str, what: &str| {
+        body.find(what)
+            .unwrap_or_else(|| panic!("no {what} in {body}"))
+    };
+    let lands = body_of("fn land_typing()");
+    assert!(
+        at(&lands, "embed::commit_typing();") < at(&lands, "flush_commit();"),
+        "a field's commit is held from its change handler on"
+    );
+    for (road, edit) in [
+        ("fn apply(params", "land(&mut studio"),
+        ("fn undo(params", "step_back(&mut studio"),
+        ("fn write_on_window(", "body(&mut studio"),
+    ] {
+        let body = body_of(road);
+        assert!(
+            at(&body, "land_typing();") < at(&body, edit),
+            "{road} lands what is typed before its edit"
+        );
+    }
+}

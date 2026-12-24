@@ -32,7 +32,7 @@
 //!    moves no part of the project, and upstream keeps its press after the
 //!    release, so it would refuse every edit after one divider drag);
 //!
-//! then whatever is still being typed in a field lands (`commit_typing`),
+//! then whatever is still being typed in a field lands (`land_typing`),
 //! and then:
 //!
 //! 5. a `job` id already applied (one of the last [`JOBS_KEPT`]) answers as
@@ -452,6 +452,30 @@ fn micros(since: Instant) -> u64 {
     u64::try_from(since.elapsed().as_micros()).unwrap_or(u64::MAX)
 }
 
+/// Words still in a field land before the edit, as before the host's close
+/// (`commit_typing`), and with them the commit the inspector holds until
+/// its controls rest (`Studio::clip_commit`): it waits on the echo, which
+/// the edit drops, so a title typed just before a layout was picked in
+/// Clips Kitty said "New title" again. The words are a step of their own
+/// and move the revision on, so an edit made for the project without them
+/// is refused (`conflict`) and made again with them; published here, since
+/// the refused edit publishes nothing. With the studio not borrowed: the
+/// fields' commits borrow it.
+fn land_typing() {
+    crate::embed::commit_typing();
+    Shell::with(|shell, app| {
+        let landed = {
+            let mut studio = shell.studio.borrow_mut();
+            let before = observe(&studio);
+            studio.flush_commit();
+            observe(&studio) != before
+        };
+        if landed {
+            shell.studio.borrow().publish(&app, &shell.models);
+        }
+    });
+}
+
 fn apply(params: &Value) -> Result<Value, Refusal> {
     let Apply {
         path,
@@ -467,9 +491,7 @@ fn apply(params: &Value) -> Result<Value, Refusal> {
             checked = guard(window_of(&shell.studio.borrow(), &path), &path, true);
         });
         checked?;
-        // Words still in a field land first, as before the host's close;
-        // with the studio not borrowed, since the fields' commits borrow it.
-        crate::embed::commit_typing();
+        land_typing();
         let mut outcome = Err(closing());
         Shell::with(|shell, app| {
             let landed = {
@@ -569,7 +591,7 @@ fn undo(params: &Value) -> Result<Value, Refusal> {
             checked = guard(window_of(&shell.studio.borrow(), &path), &path, true);
         });
         checked?;
-        crate::embed::commit_typing();
+        land_typing();
         let mut outcome = Err(closing());
         Shell::with(|shell, app| {
             let undone = {
@@ -632,7 +654,7 @@ fn write_on_window(
             checked = guard(window_of(&shell.studio.borrow(), &path), &path, true);
         });
         checked?;
-        crate::embed::commit_typing();
+        land_typing();
         let mut outcome = Err(closing());
         Shell::with(|shell, app| {
             let done = {
