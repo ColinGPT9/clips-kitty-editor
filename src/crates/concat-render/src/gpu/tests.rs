@@ -2753,6 +2753,86 @@ fn the_largest_frame_is_what_the_device_holds() {
     );
 }
 
+// ── a picture drawn larger ──
+
+/// How far the green of a row of `frame` through its middle swings about
+/// its mean, in light, the outer eighths left out.
+fn swing(frame: &Frame) -> f64 {
+    let (width, height) = (frame.width(), frame.height());
+    let row: Vec<f64> = (width / 8..width - width / 8)
+        .map(|x| light(frame.pixel(x, height / 2).expect("inside")[1]))
+        .collect();
+    let mean = row.iter().sum::<f64>() / row.len() as f64;
+    (row.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / row.len() as f64).sqrt()
+}
+
+/// Grey stripes four pixels each, a sine in light: the finest detail a
+/// picture holds with some room to spare.
+fn stripes(width: u32, height: u32) -> Frame {
+    let mut frame = Frame::transparent(width, height);
+    for x in 0..width {
+        let wave = (std::f64::consts::TAU * (f64::from(x) + 0.7) / 4.0).sin();
+        let level = ((0.3 + 0.25 * wave).powf(1.0 / 2.4) * 255.0).round() as u8;
+        for y in 0..height {
+            frame.set_pixel(x, y, [level, level, level, 255]);
+        }
+    }
+    frame
+}
+
+/// `source` made `width` pixels wide by a bicubic (Catmull-Rom), in light:
+/// the swing of its middle row, which is what an editor's enlargement is
+/// held against.
+fn swing_of_bicubic(source: &Frame, width: u32) -> f64 {
+    let cubic = |t: f64| match t.abs() {
+        t if t < 1.0 => 1.5 * t.powi(3) - 2.5 * t * t + 1.0,
+        t if t < 2.0 => -0.5 * t.powi(3) + 2.5 * t * t - 4.0 * t + 2.0,
+        _ => 0.0,
+    };
+    let row: Vec<f64> = (width / 8..width - width / 8)
+        .map(|x| {
+            let at = (f64::from(x) + 0.5) * f64::from(source.width()) / f64::from(width) - 0.5;
+            (-1..3)
+                .map(|step| {
+                    let texel = at.floor() + f64::from(step);
+                    let held = texel.clamp(0.0, f64::from(source.width() - 1)) as u32;
+                    let level = source.pixel(held, source.height() / 2).expect("inside")[1];
+                    light(level) * cubic(at - texel)
+                })
+                .sum()
+        })
+        .collect();
+    let mean = row.iter().sum::<f64>() / row.len() as f64;
+    (row.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / row.len() as f64).sqrt()
+}
+
+/// A picture drawn larger than it is keeps its fine detail: as a small
+/// file fitted into the frame, and as a clip scaled up past its file's
+/// size, it has the detail a bicubic enlargement of it has.
+#[test]
+fn a_picture_drawn_larger_keeps_its_fine_detail() {
+    let Some(mut gpu) = gpu() else { return };
+    eprintln!("drawn on {:?}", gpu.adapter_info().name);
+    let source = stripes(192, 108);
+    let mut kept = Vec::new();
+    for (width, height, scale) in [(384, 216, 1.0), (192, 108, 1.78), (256, 144, 1.0)] {
+        let mut larger = layer(source.clone());
+        larger.transform = Transform {
+            scale,
+            ..Transform::default()
+        };
+        let drawn = swing(&gpu.render(&plan(width, height, vec![larger])));
+        let bicubic = swing_of_bicubic(&source, (f64::from(width) * scale) as u32);
+        eprintln!(
+            "{width} wide at {scale}: {:.3} of its own detail, {:.3} of a bicubic's",
+            drawn / swing(&source),
+            drawn / bicubic
+        );
+        kept.push(drawn / bicubic);
+    }
+    assert!(kept.iter().all(|kept| *kept > 0.93), "{kept:.3?}");
+}
+
 // ── backgrounds ──
 
 /// A wide picture, red on its left half and blue on its right, the way a

@@ -2077,6 +2077,63 @@ mod tests {
         let _ = std::fs::remove_file(&source);
     }
 
+    /// A tone in an AAC file, cut in two and joined again, is as loud
+    /// through the cut as the same tone uncut.
+    #[test]
+    fn a_cut_in_a_compressed_file_has_no_dip() {
+        let name = |ending: &str| {
+            std::env::temp_dir().join(format!("concat-dip-{}.{ending}", std::process::id()))
+        };
+        let (plain, coded) = (name("wav"), name("m4a"));
+        tone_wav(&plain, 3.0);
+        let piece = |path: &Path, start: f64, duration: f64| AudioClip {
+            path: path.to_path_buf(),
+            start,
+            duration,
+            source_start: start,
+            ..clip("")
+        };
+        mix_to_file(&[piece(&plain, 0.0, 3.0)], 3.0, &coded).expect("codes the tone");
+        let mixed = |clips: &[AudioClip]| {
+            let mut samples: Vec<f64> = Vec::new();
+            mix_pcm(clips, &[], 0.0, 2.0, |bytes| {
+                // The left channel is enough: both carry the tone.
+                samples.extend(
+                    bytes
+                        .chunks_exact(4)
+                        .map(|b| f64::from(i16::from_le_bytes([b[0], b[1]]))),
+                );
+                Ok(())
+            })
+            .expect("mixes");
+            samples
+        };
+        let whole = mixed(&[piece(&coded, 0.0, 2.0)]);
+        let mut wrong = Vec::new();
+        for cut in [1.0, 31.0 / 30.0, 1.2345] {
+            let parts = mixed(&[piece(&coded, 0.0, cut), piece(&coded, cut, 2.0 - cut)]);
+            let at = (cut * f64::from(MIX_RATE)).round() as usize;
+            // Five milliseconds at a time, against the uncut tone's.
+            let level = |samples: &[f64], from: usize| {
+                let span = &samples[from..from + 240];
+                (span.iter().map(|sample| sample * sample).sum::<f64>() / 240.0).sqrt()
+            };
+            let through: Vec<f64> = (0..50)
+                .map(|ms| at - 480 + ms * 48)
+                .map(|from| 20.0 * (level(&parts, from).max(1.0) / level(&whole, from)).log10())
+                .collect();
+            let lowest = through.iter().copied().fold(f64::MAX, f64::min);
+            let low = through.iter().filter(|level| **level < -1.0).count();
+            eprintln!("cut at {cut:.4} s: {lowest:+.1} dB at the lowest, {low} ms under -1 dB");
+            if lowest < -1.0 {
+                wrong.push(format!("cut at {cut:.4} s: {lowest:+.1} dB, {low} ms"));
+            }
+        }
+        let _ = std::fs::remove_file(&plain);
+        let _ = std::fs::remove_file(&coded);
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
     /// A trimmed clip's mix ends when the timeline does. Two pieces of one
     /// file, the second cut in at two seconds, mixed to sixteen: the mix
     /// must come out, and be sixteen seconds long.
