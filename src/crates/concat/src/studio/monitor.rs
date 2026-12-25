@@ -190,6 +190,9 @@ impl Studio {
         }
         if self.playing {
             self.pause();
+            // Clips Kitty: the picture it stopped on, exactly. Playing takes
+            // the short ways: a proxy, and the quick way to RGB.
+            self.request_preview();
             return;
         }
         if self.session.is_none() {

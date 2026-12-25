@@ -121,6 +121,10 @@ pub struct FrameRequest {
     /// go straight to the GPU. Only with `any_size`, since a fit here is
     /// FFmpeg on eight bits. See [`DecodeOptions::deep`].
     pub deep: bool,
+    /// Clips Kitty: one picture of a moving run, taken the quick way where
+    /// the file is read at its own size and nothing treats it here. See
+    /// [`DecodeOptions::quick`].
+    pub quick: bool,
 }
 
 impl FrameRequest {
@@ -139,6 +143,7 @@ impl FrameRequest {
             range: None,
             any_size: false,
             deep: false,
+            quick: false,
         }
     }
 
@@ -191,6 +196,12 @@ impl FrameRequest {
         self
     }
 
+    /// One of a moving run. See [`FrameRequest::quick`].
+    pub fn while_moving(mut self, moving: bool) -> Self {
+        self.quick = moving;
+        self
+    }
+
     /// Reads the proxy where there is one. See [`FrameRequest::proxy`].
     pub fn from_proxy(mut self, proxy: bool) -> Self {
         self.proxy = proxy;
@@ -224,6 +235,8 @@ struct SourceKey {
     /// (see [`DecodeOptions::deep`]) - a different picture from the
     /// tone-mapped eight bits.
     deep: bool,
+    /// Taken the quick way, a step darker than the exact picture.
+    quick: bool,
 }
 
 /// A treated frame's identity: the source frame and what was done to it.
@@ -414,6 +427,9 @@ struct Reader {
     /// A frame decoded past a target that had no frame of its own, and its
     /// index: handed out next, before anything more is decoded.
     ahead: Option<(i64, Arc<Frame>)>,
+    /// Clips Kitty: `last` was taken the other way, quick or exact; see
+    /// [`Reader::take`].
+    other: bool,
 }
 
 impl Reader {
@@ -467,6 +483,7 @@ impl Reader {
             next_index: i64::MIN,
             last: None,
             ahead: None,
+            other: false,
         })
     }
 
@@ -491,6 +508,19 @@ impl Reader {
         Ok(Some((index, Arc::new(frame), true)))
     }
 
+    /// Clips Kitty: takes the pictures from here on the quick way or the
+    /// exact one, where the reader is: playing and pausing go on with the
+    /// one decoder, neither opening a second nor seeking it. What is kept of
+    /// the other way is not handed out as this one.
+    fn take(&mut self, quick: bool) {
+        if self.decoder.set_quick(quick) {
+            self.other = true;
+            if self.ahead.is_some() {
+                self.next_index = i64::MIN;
+            }
+        }
+    }
+
     fn seek(&mut self, rate: FrameRate, index: i64) -> Result<()> {
         self.seek_at(rate.time_of_frame(index))
     }
@@ -500,6 +530,7 @@ impl Reader {
         self.next_index = i64::MIN;
         self.last = None;
         self.ahead = None;
+        self.other = false;
         Ok(())
     }
 
@@ -1063,7 +1094,16 @@ impl ReaderPool {
     }
 
     fn cached_source(&self, key: &SourceKey) -> Option<Arc<Frame>> {
-        self.sources.lock().ok()?.get(key)
+        let mut sources = self.sources.lock().ok()?;
+        // An exact picture will do for a moving one, never the other way
+        // about.
+        sources.get(key).or_else(|| {
+            let exact = SourceKey {
+                quick: false,
+                ..key.clone()
+            };
+            key.quick.then(|| sources.get(&exact)).flatten()
+        })
     }
 
     fn remember_source(&self, key: SourceKey, frame: Arc<Frame>) {
@@ -1146,6 +1186,13 @@ impl ReaderPool {
         // here is FFmpeg, which takes eight bits.
         let deep =
             request.deep && request.any_size && request.pre.is_none() && request.chain.is_none();
+        // Quick only at the file's own size: resized, the quick way is
+        // three steps out, and is not used.
+        let quick = request.quick
+            && !facts.still
+            && facts.size == Some((width, height))
+            && request.pre.is_none()
+            && request.chain.is_none();
         Ok((
             facts,
             SourceKey {
@@ -1155,6 +1202,7 @@ impl ReaderPool {
                 index,
                 range,
                 deep,
+                quick,
             },
         ))
     }
@@ -1447,6 +1495,7 @@ impl ReaderPool {
             index,
             range,
             deep: deep && chain.is_none() && pre.is_none(),
+            quick: false,
         };
         if chain.is_none() && pre.is_none() {
             return self.source_frame(&facts, &source_key);
@@ -1525,6 +1574,7 @@ impl ReaderPool {
             Self::count(&self.counters.source_hits);
             return Ok(frame);
         }
+        reader.take(key.quick);
         let passed = std::cell::Cell::new(0_u32);
         let remember = |at: i64, frame: Arc<Frame>| {
             passed.set(passed.get() + 1);
@@ -1590,12 +1640,19 @@ impl ReaderPool {
                 && let Some((before, held)) = reader.last.clone()
                 && before < target
             {
+                if reader.other {
+                    // The one before is of the other way: read again from
+                    // there (Clips Kitty; see `Reader::take`).
+                    reader.seek(rate, target)?;
+                    continue;
+                }
                 reader.ahead = Some((index, frame));
                 reader.next_index = target + 1;
                 remember(target, Arc::clone(&held));
                 return Ok(Some(held));
             }
             reader.last = Some((index, Arc::clone(&frame)));
+            reader.other = false;
             latest = Some(frame);
             reached = index;
             if index >= target {
@@ -1926,6 +1983,7 @@ pub(crate) mod tests {
             index,
             range: None,
             deep: false,
+            quick: false,
         };
         cache.insert(key(0), Arc::new(Frame::black(2, 2)));
         cache.insert(key(1), Arc::new(Frame::black(2, 2)));
@@ -2032,6 +2090,7 @@ pub(crate) mod tests {
                 index: 0,
                 range: None,
                 deep: false,
+                quick: false,
             },
             Arc::new(Frame::black(2, 2)),
         );
@@ -2161,6 +2220,65 @@ pub(crate) mod tests {
         pool.frame(&at(7)).expect("decodes again");
         assert_eq!(warm(&pool), 1);
         let _ = std::fs::remove_file(&path);
+    }
+
+    /// Clips Kitty: playing and pausing share one decoder. A picture taken
+    /// the quick way while playing is never handed out as the exact one, an
+    /// exact one at hand serves playing too, and a picture that is resized
+    /// is exact in both.
+    #[test]
+    fn a_paused_picture_is_never_the_quick_one() {
+        let path = counting_video("quick-and-exact", 32, 20);
+        let pool = ReaderPool::new(64 * 1024 * 1024, 4);
+        let at =
+            |frame: i64| FrameRequest::new(&path, FrameRate::THIRTY.time_of_frame(frame), 32, 32);
+        let playing = |frame: i64| at(frame).while_moving(true);
+        // Paused, played from there, paused again.
+        let stopped = pool.frame(&at(3)).expect("decodes");
+        let same = pool.frame(&playing(3)).expect("at hand");
+        assert!(Arc::ptr_eq(&stopped, &same), "the exact one will do");
+        let decoded = |pool: &ReaderPool| {
+            pool.counters
+                .decoded
+                .load(std::sync::atomic::Ordering::Relaxed)
+        };
+        let before = decoded(&pool);
+        let played = pool.frame(&playing(4)).expect("decodes");
+        assert_eq!(decoded(&pool), before + 1, "from where the reader was");
+        let exact = pool.frame(&at(4)).expect("decodes");
+        assert!(!Arc::ptr_eq(&played, &exact), "taken again, exactly");
+        assert_eq!(pool.readers.lock().expect("lock").warm.len(), 1);
+        let (.., half) = pool
+            .locate(&FrameRequest::new(&path, Rational::ZERO, 16, 16).while_moving(true))
+            .map(|(facts, key)| (facts, key.quick))
+            .expect("known");
+        assert!(!half, "made smaller, it is exact while playing too");
+        let _ = std::fs::remove_file(&path);
+    }
+
+    /// Clips Kitty: a still stretch of a recording that was playing gives
+    /// its own picture when paused in, taken exactly - not the one after.
+    #[test]
+    fn a_pause_in_a_still_stretch_holds_its_picture() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/vfr-still-screen.mp4");
+        let pool = ReaderPool::new(64 * 1024 * 1024, 4);
+        let (facts, _) = pool
+            .locate(&FrameRequest::new(path, Rational::ZERO, 32, 32))
+            .expect("known");
+        let (width, height) = facts.size.expect("a picture");
+        let at = |time: Rational| FrameRequest::new(path, time, width, height);
+        // White to 0.3 s, held until black starts at 2 s.
+        let red = |frame: &Frame| frame.pixel(width / 2, height / 2).expect("in bounds")[0];
+        for tenth in [1, 2, 4, 10] {
+            let played = pool
+                .frame(&at(Rational::new(tenth, 10)).while_moving(true))
+                .expect("plays");
+            assert!(red(&played) > 200, "{tenth}: {}", red(&played));
+        }
+        for tenth in [11, 15] {
+            let paused = pool.frame(&at(Rational::new(tenth, 10))).expect("shows");
+            assert!(red(&paused) > 200, "{tenth}: {}", red(&paused));
+        }
     }
 
     /// A transition between two cuts of one file reads two places in step.

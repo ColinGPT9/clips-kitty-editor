@@ -3473,7 +3473,14 @@ pub fn preview_sources(
     pool: &concat_media::ReaderPool,
     request: &PreviewFrameRequest,
 ) -> Result<PreviewSources, String> {
-    preview_sources_of(pool, &preview_timeline(request), request.time, false, false)
+    preview_sources_of(
+        pool,
+        &preview_timeline(request),
+        request.time,
+        false,
+        false,
+        false,
+    )
 }
 
 /// The pool's request for one planned layer: the source frame at the
@@ -3504,13 +3511,15 @@ fn frame_request(
 /// scrub - a picture that would take long to reach is shown by the nearest
 /// one at hand instead (see `ReaderPool::frame_nearest`), and the sources
 /// say whether that happened; the caller asks again without it once the
-/// scrub rests.
+/// scrub rests. With `moving` - playback - a picture may be taken the quick
+/// way (Clips Kitty; see `concat_media::DecodeOptions::quick`).
 pub fn preview_sources_of(
     pool: &concat_media::ReaderPool,
     plan: &PreviewPlan,
     seconds: f64,
     proxy: bool,
     nearest: bool,
+    moving: bool,
 ) -> Result<PreviewSources, String> {
     let rate = plan.rate;
     let BuiltTimeline {
@@ -3548,7 +3557,8 @@ pub fn preview_sources_of(
             (decode_width, decode_height),
             stills.contains(&layer.clip),
             proxy,
-        );
+        )
+        .while_moving(moving);
         let found = if nearest {
             pool.frame_nearest(&request).map(|found| {
                 exact &= found.exact;

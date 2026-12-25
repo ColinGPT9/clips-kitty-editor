@@ -199,6 +199,11 @@ pub struct DecodeOptions {
     /// any other comes out whole, so the caller looks at a frame's size.
     /// See [`seen`] and `fit`.
     pub shown: Option<[u32; 4]>,
+    /// Clips Kitty: the picture is one of a moving run, on screen for a
+    /// sixtieth of a second. A plain one at its own size then goes to RGB
+    /// swscale's quick way: a step of 255 darker than the file and a
+    /// quarter of the processor. Never for a still or an export. See `fit`.
+    pub quick: bool,
 }
 
 impl DecodeOptions {
@@ -565,6 +570,35 @@ fn deep_output(options: &DecodeOptions, color: Option<&ColorSignal>) -> Option<S
 /// exact it comes out as it went in.
 const EXACT: &str = "bilinear+accurate_rnd+full_chroma_int";
 
+/// Clips Kitty: whether a picture is the plain eight-bit 4:2:0 nearly every
+/// video is, which has the short ways in [`fit`].
+fn plain(format: Pixel) -> bool {
+    matches!(format, Pixel::YUV420P | Pixel::NV12)
+}
+
+/// Clips Kitty: the `scale` for a `source` picture that keeps its size,
+/// while it plays (see [`DecodeOptions::quick`]); `None` for one that is
+/// resized or not plain, which goes the exact way. The quick way out of
+/// NV12, what a graphics device hands back, is a step darker again than out
+/// of YUV420P, and dearer: it is laid out as that first.
+fn quick(
+    source: Option<(Pixel, u32, u32)>,
+    size: (u32, u32),
+    convert: &str,
+    color: Option<&ColorSignal>,
+) -> Option<String> {
+    let (format, w, h) = source?;
+    if !plain(format) || (w, h) != size {
+        return None;
+    }
+    let [first, second] = plain_tags(color, convert)?;
+    let laid = match format {
+        Pixel::NV12 => format!("scale=flags=bilinear{first},format=yuv420p,"),
+        _ => String::new(),
+    };
+    Some(format!("{laid}scale={w}:{h}:flags=bilinear{second}"))
+}
+
 /// Clips Kitty: the part of a `size` picture to ask for when `rect` of it
 /// (x, y, width, height) is what is drawn: a little more, for whoever reads
 /// beside the edge, and even, because the colour has half the pixels each
@@ -627,8 +661,7 @@ fn fit(
     let Some((format, ..)) = larger else {
         return format!("scale={width}:{height}:flags={EXACT}{convert}");
     };
-    let plain = matches!(format, Pixel::YUV420P | Pixel::NV12);
-    let Some([first, second]) = plain.then(|| plain_tags(color, convert)).flatten() else {
+    let Some([first, second]) = plain(format).then(|| plain_tags(color, convert)).flatten() else {
         let exact = EXACT.replace("bilinear", "lanczos");
         return format!("scale={width}:{height}:flags={exact}{convert}");
     };
@@ -688,7 +721,13 @@ fn video_filter(
     });
     // A chain of effects may reach anywhere in the picture.
     let shown = options.shown.filter(|_| options.filter_chain.is_none());
-    parts.push(fit(source, width, height, &convert, color, shown));
+    let moving = options.quick && options.filter_chain.is_none() && options.pre_chain.is_none();
+    parts.push(
+        moving
+            .then(|| quick(source, (width, height), &convert, color))
+            .flatten()
+            .unwrap_or_else(|| fit(source, width, height, &convert, color, shown)),
+    );
     if let Some(chain) = &options.filter_chain {
         parts.push(chain.clone());
         parts.push(format!("scale={width}:{height}:flags={EXACT}"));
@@ -1569,6 +1608,18 @@ impl Decoder {
         })
     }
 
+    /// Clips Kitty: takes the pictures after this one the quick way, or the
+    /// exact way again; see [`DecodeOptions::quick`]. Says whether that is a
+    /// change. The reader stays where it is in the file.
+    pub fn set_quick(&mut self, quick: bool) -> bool {
+        let changed = self.options.quick != quick;
+        if changed {
+            self.options.quick = quick;
+            self.graph = None;
+        }
+        changed
+    }
+
     fn build_graph(&self, format: Pixel, width: u32, height: u32) -> Result<filter::Graph> {
         ffi::begin();
         let mut graph = filter::Graph::new();
@@ -2029,11 +2080,17 @@ mod tests {
     ) -> (u32, u32, Vec<u8>) {
         let source = Some((Pixel::YUV420P, 64, 64));
         let spec = fit(source, width, height, "", Some(&plain_signal()), shown);
+        through(picture, &spec)
+    }
+
+    /// `picture`, a 64 by 64 one tagged as [`plain_signal`], through `spec`:
+    /// its size and packed RGBA.
+    fn through(picture: &Video, spec: &str) -> (u32, u32, Vec<u8>) {
         let mut graph = filter::Graph::new();
         ffi::begin();
         let args = format!(
             "video_size=64x64:pix_fmt={}:time_base=1/30:pixel_aspect=1/1",
-            Into::<ffmpeg::sys::AVPixelFormat>::into(Pixel::YUV420P).0
+            Into::<ffmpeg::sys::AVPixelFormat>::into(picture.format()).0
         );
         graph
             .add(&filter::find("buffer").expect("a filter"), "in", &args)
@@ -2105,6 +2162,52 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// While it plays, a plain picture at its own size goes the quick way,
+    /// a step or so darker than the file; resized, treated or not playing it
+    /// is exact.
+    #[test]
+    fn only_a_moving_picture_at_its_own_size_goes_the_quick_way() {
+        let moving = DecodeOptions {
+            quick: true,
+            ..Default::default()
+        };
+        let signal = plain_signal();
+        let spec = |options: &DecodeOptions, format, side| {
+            let source = Some((format, 64, 64));
+            video_filter(0, options, side, side, Some(&signal), source)
+        };
+        for format in [Pixel::YUV420P, Pixel::NV12] {
+            assert!(!spec(&moving, format, 64).contains("accurate_rnd"));
+            assert!(spec(&moving, format, 32).contains("accurate_rnd"));
+            assert!(spec(&moving, format, 150).contains("accurate_rnd"));
+            assert!(spec(&DecodeOptions::default(), format, 64).contains("accurate_rnd"));
+            let treated = moving.clone().filtered("hflip");
+            assert!(spec(&treated, format, 64).contains("accurate_rnd"));
+            // The green the two matrices read far apart: its colour is kept
+            // through both steps.
+            let mut picture = Video::new(format, 64, 64);
+            picture.data_mut(0).fill(120);
+            if format == Pixel::NV12 {
+                for pair in picture.data_mut(1).chunks_exact_mut(2) {
+                    pair.copy_from_slice(&[90, 80]);
+                }
+            } else {
+                picture.data_mut(1).fill(90);
+                picture.data_mut(2).fill(80);
+            }
+            let (.., pixels) = through(&picture, &spec(&moving, format, 64));
+            assert!(
+                pixels[..3]
+                    .iter()
+                    .zip([35_u8, 155, 41])
+                    .all(|(&got, want)| got.abs_diff(want) <= 3),
+                "{format:?}: {:?}",
+                &pixels[..3]
+            );
+        }
+        assert!(spec(&moving, Pixel::YUV420P10LE, 64).contains("accurate_rnd"));
     }
 
     /// The part that is seen is the same picture as when all of it is made.

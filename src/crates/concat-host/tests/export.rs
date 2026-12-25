@@ -2223,6 +2223,7 @@ fn cuts_between_frames_leave_no_black_frame() {
                         index as f64 / fps,
                         false,
                         false,
+                        false,
                     )
                     .unwrap_or_else(|error| panic!("{label}: frame {index}: {error}"));
                     let pixels = sources.pixels(true).expect("the monitor draws the frame");
@@ -2336,6 +2337,7 @@ fn shots_whose_sound_outlasts_their_picture_leave_no_black_frame() {
                     &pool,
                     &plan,
                     index as f64 / fps,
+                    false,
                     false,
                     false,
                 )

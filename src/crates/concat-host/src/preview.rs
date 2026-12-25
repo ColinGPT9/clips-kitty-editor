@@ -229,7 +229,14 @@ impl Monitor {
         spec: FrameSpec,
     ) -> Result<concat_export::PreviewSources, String> {
         let plan = self.plan_for(clips, settings, spec);
-        concat_export::preview_sources_of(&self.pool, &plan, spec.time, spec.proxy, spec.nearest)
+        concat_export::preview_sources_of(
+            &self.pool,
+            &plan,
+            spec.time,
+            spec.proxy,
+            spec.nearest,
+            spec.moving,
+        )
     }
 
     /// Draws [`Monitor::frame_sources`] into a texture on the device this
@@ -381,6 +388,7 @@ impl Monitor {
             spec.time,
             spec.proxy,
             spec.nearest,
+            spec.moving,
         )?;
         let exact = sources.exact();
         sources.pixels(strict).map(|pixels| (pixels, exact))
@@ -400,12 +408,24 @@ impl Monitor {
         frames: u32,
     ) {
         let plan = self.plan_for(clips, settings, spec);
-        let moments = concat_export::preview_moments(
+        // Asked for the way the frames themselves will be, so what is
+        // decoded ahead is what is shown (Clips Kitty; see
+        // `concat_media::FrameRequest::quick`).
+        let asked = |mut moment: concat_media::Moment| {
+            for request in &mut moment.frames {
+                request.quick = spec.moving;
+            }
+            moment
+        };
+        let moments: Vec<_> = concat_export::preview_moments(
             &plan,
             spec.time,
             frames.min(concat_media::prefetch::AHEAD),
             spec.proxy,
-        );
+        )
+        .into_iter()
+        .map(asked)
+        .collect();
         let fps = (f64::from(settings.rate.num()) / f64::from(settings.rate.den().max(1))).max(1.0);
         // The file a cut leads into, read a second early: opening a reader
         // and seeking it costs more than the quarter second the frames
@@ -424,7 +444,7 @@ impl Monitor {
         } else {
             let far = concat_export::preview_moments(&plan, spec.time + NEXT_CUT, 1, spec.proxy)
                 .pop()
-                .map(|far| far.frames)
+                .map(|far| asked(far).frames)
                 .unwrap_or_default();
             let near = |path: &PathBuf| {
                 moments
