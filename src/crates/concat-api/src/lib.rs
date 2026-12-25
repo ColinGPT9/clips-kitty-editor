@@ -1675,8 +1675,9 @@ impl Api {
                     let (job, path, events) = (job.clone(), project.clone(), Arc::clone(&events));
                     move |stage: concat_speech::JobStage| {
                         let (stage, fraction) = match stage {
-                            concat_speech::JobStage::Reading
-                            | concat_speech::JobStage::Loading => ("loading", 0.0),
+                            concat_speech::JobStage::Reading | concat_speech::JobStage::Loading => {
+                                ("loading", 0.0)
+                            }
                             concat_speech::JobStage::Working { done, .. } => ("reading", done),
                         };
                         events(Event::SpeechProgress {
