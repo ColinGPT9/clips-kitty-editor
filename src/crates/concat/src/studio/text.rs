@@ -344,6 +344,16 @@ impl Studio {
         );
     }
 
+    /// Clips Kitty: the clips whose change waits for [`Self::flush_commit`];
+    /// see `land_typing` in kitty_live.rs.
+    pub(crate) fn held_for(&self) -> &[String] {
+        if self.commit_pending {
+            &self.commit_targets
+        } else {
+            &[]
+        }
+    }
+
     /// Lands the held commit now, if there is one. Called before anything
     /// that would drop the echo it lives on - a command from elsewhere, an
     /// undo, a gesture on the lanes or the stage.

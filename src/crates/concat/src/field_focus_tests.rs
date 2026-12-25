@@ -232,7 +232,7 @@ fn an_edit_from_outside_gives_the_words_the_keyboard_back() {
         "the field knows why it lets go"
     );
     // Held over the edit and its publish, so given back after both.
-    assert_eq!(live.matches("let _typing = land_typing();").count(), 3);
+    assert_eq!(live.matches("typing = land_typing();").count(), 3);
     let dropped = after(&live, "impl Drop for Landing");
     assert!(at(&dropped, "Self::set(false);") < at(&dropped, "update_timers_and_animations();"));
 

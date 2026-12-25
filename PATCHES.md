@@ -381,8 +381,13 @@ edits take the keyboard from the field the same way (section 16,
 title's Content box now takes it back once the edit is in, for the same title
 only, the caret where it was: `KittyTyping.landing` (`ui/util.slint`) is on
 while the edit lands, and `ui/inspector/text-panel.slint` answers it. The
-other fields let go as before. Test: `field_focus_tests`
-`an_edit_from_outside_gives_the_words_the_keyboard_back`.
+other fields let go as before. With the keyboard back, somebody who types on
+moves the revision at every try, and the edit would be refused each time. So
+an edit made for the document before the typing goes in after it when it names
+none of the clips typed on (`Typed::holds`; `Studio::held_for`); one that names
+them is a conflict as before. Tests: `field_focus_tests`
+`an_edit_from_outside_gives_the_words_the_keyboard_back`, `kitty_live`
+`kitty_live_typing_does_not_refuse_an_edit_elsewhere`.
 
 ### The host's own default shortcuts
 

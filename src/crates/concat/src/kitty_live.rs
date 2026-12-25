@@ -38,7 +38,8 @@
 //! 5. a `job` id already applied (one of the last [`JOBS_KEPT`]) answers as
 //!    it did then and applies nothing, so a resend is safe;
 //! 6. `conflict`, with the editor's `rev`, when `rev` is not the editor's
-//!    revision;
+//!    revision; words that landed just now are no conflict for an edit made
+//!    for the revision before them that names none of their clips;
 //! 7. `failed`, in the edit layer's own sentence, when the editor refuses
 //!    the command.
 //!
@@ -469,27 +470,57 @@ fn micros(since: Instant) -> u64 {
 #[must_use]
 fn land_typing() -> Landing {
     Landing::set(true);
+    let mut typed = Typed::default();
+    Shell::with(|shell, _| typed.from = observe(&shell.studio.borrow()));
     crate::embed::commit_typing();
     Shell::with(|shell, app| {
         let landed = {
             let mut studio = shell.studio.borrow_mut();
             let before = observe(&studio);
+            // Anything another field wrote on its way out is a change like
+            // any other: only the held words are known by their clips.
+            if before == typed.from {
+                typed.clips = studio.held_for().to_vec();
+            }
             studio.flush_commit();
-            observe(&studio) != before
+            typed.now = observe(&studio);
+            typed.now != before
         };
         if landed {
             shell.studio.borrow().publish(&app, &shell.models);
         }
     });
-    Landing
+    Landing(typed)
 }
 
 /// An edit from outside is landing; see [`land_typing`].
-struct Landing;
+struct Landing(Typed);
 
 impl Landing {
     fn set(on: bool) {
         Shell::with(|_, app| app.global::<crate::ui::KittyTyping>().set_landing(on));
+    }
+}
+
+/// What was typed moved the revision `from` one `now`, on `clips` alone.
+#[derive(Default)]
+struct Typed {
+    from: u64,
+    now: u64,
+    clips: Vec<String>,
+}
+
+impl Typed {
+    /// The revision an edit made for `rev` is held to. One made for the
+    /// document before the typing, that names none of the clips typed on,
+    /// goes in after it: refused for the letters, it met new ones at every
+    /// further try while somebody typed on.
+    fn holds(&self, rev: Option<u64>, command: &str) -> Option<u64> {
+        let named = |id: &String| command.contains(&format!("\"{id}\""));
+        if rev == Some(self.from) && !self.clips.is_empty() && !self.clips.iter().any(named) {
+            return Some(self.now);
+        }
+        rev
     }
 }
 
@@ -508,6 +539,7 @@ fn apply(params: &Value) -> Result<Value, Refusal> {
         job,
         command,
     } = parse_apply(params, probe_file)?;
+    let named = params["command"].to_string();
     on_window(move || {
         let began = Instant::now();
         // The guards first, with nothing changed.
@@ -516,7 +548,8 @@ fn apply(params: &Value) -> Result<Value, Refusal> {
             checked = guard(window_of(&shell.studio.borrow(), &path), &path, true);
         });
         checked?;
-        let _typing = land_typing();
+        let typing = land_typing();
+        let rev = typing.0.holds(rev, &named);
         let mut outcome = Err(closing());
         Shell::with(|shell, app| {
             let landed = {
@@ -888,6 +921,32 @@ mod tests {
         assert_eq!(conflict.rev, Some(7));
         assert_eq!(conflict.answer()["rev"], 7);
         assert!(conflict.message.contains("rev 7"));
+    }
+
+    /// Somebody types a title while Clips Kitty puts a voice-over in: the
+    /// words land first and the edit, made for the document before them,
+    /// goes in after. One that names the title is still a conflict, and so
+    /// is one made for any other revision.
+    #[test]
+    fn kitty_live_typing_does_not_refuse_an_edit_elsewhere() {
+        let typed = Typed {
+            from: 7,
+            now: 8,
+            clips: vec!["c13".to_owned()],
+        };
+        let elsewhere = r#"{"op":"kittyPatch","patch":{"items":{"c131":{}}}}"#;
+        let title = r#"{"op":"kittyPatch","patch":{"items":{"c13":{}}}}"#;
+        assert_eq!(typed.holds(Some(7), elsewhere), Some(8));
+        assert_eq!(typed.holds(Some(7), title), Some(7));
+        assert_eq!(typed.holds(Some(6), elsewhere), Some(6));
+        assert_eq!(typed.holds(None, elsewhere), None);
+        // Another field's own commit: nothing is known of what it changed.
+        let other = Typed {
+            from: 7,
+            now: 8,
+            clips: Vec::new(),
+        };
+        assert_eq!(other.holds(Some(7), elsewhere), Some(7));
     }
 
     #[test]
