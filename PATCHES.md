@@ -375,6 +375,15 @@ Embedded only, and only with a project open. Files: `embed.rs`
 (`the_hosts_ways_out_commit_the_typing_first`). Not covered: text still
 being composed in a Windows input method (IME) and not yet confirmed.
 
+**An edit of the host's lands while a title is typed (2026-12-24).** Those
+edits take the keyboard from the field the same way (section 16,
+`land_typing`), and the letters typed next ran the one-key shortcuts. The
+title's Content box now takes it back once the edit is in, for the same title
+only, the caret where it was: `KittyTyping.landing` (`ui/util.slint`) is on
+while the edit lands, and `ui/inspector/text-panel.slint` answers it. The
+other fields let go as before. Test: `field_focus_tests`
+`an_edit_from_outside_gives_the_words_the_keyboard_back`.
+
 ### The host's own default shortcuts
 
 Clips Kitty puts every bare-letter shortcut on a Ctrl chord (Mute on
@@ -713,7 +722,11 @@ editor. The work stays in the app: the editor only asks.
     language, so the line says that (`kitty.languages.exportNote`,
     `panes/export.rs` `destination`). A tab is a language tab when the
     host's `tabs` names it; from an app that sends no `tabs`, when its name
-    is the label or the English name of a language that has a tab.
+      is the label or the English name of a language that has a tab.
+    The app says them with its offer, so they are known from the start of an
+    open project, before the page has asked for anything (2026-12-24: until
+    then a language tab said Save); when they change, `host_message` publishes
+    the top bar and the sheet too.
   - `HOST_API` is 3, and `host.state` says `"features": ["languages"]`.
 - **Words.** The page's lines are this fork's own, keys `kitty.languages.*`,
   in `locales-kitty/<code>.json`, one file per shipped language (the same 26
@@ -1757,6 +1770,10 @@ role); `ui/dialogs/kitty-languages.slint` (`KittySwitch.has-focus`).
   showing one, so turning to a language tab (which never copies a
   voice-over) no longer reads as Ctrl+Z.
 
+- **A tooltip that is up follows its button** (2026-12-24). Resting on Make
+  while a voice-over was made, it went on saying "is being made" after.
+  `VoiceAction` in `ui/dialogs/kitty-voice.slint`.
+
 Not in this round: recording or cloning a voice (upstream's own Voice-over
 recording, `panes/voiceover.rs`, is unchanged), Cancel while the app speaks
 (the app has none yet), and starting from a selected title's start (the
@@ -1845,7 +1862,24 @@ sharpens or colours: the picture is only kept.
 
 - **Brightness and colour.** The decoder's `scale` turned YUV into RGB with
   swscale's quick path, which loses about two steps. It now has
-  `accurate_rnd+full_chroma_int` (`EXACT`), for every picture, preview included.
+  `accurate_rnd+full_chroma_int` (`EXACT`), for every picture but one that is
+  playing (below).
+- **While it plays** (branch `kitty/last`, 2026-12-24). The exact way costs
+  about four times the processor of the quick one: 0.64 of a core against 0.15
+  for a 1080p picture at 60 a second. Concat's own repair (#1137, taken over
+  early) keeps the quick way for a picture at its own size, calling it right
+  there; measured, it is not: a grey comes out half a step to a step dark and
+  colours one to one and a half, and out of NV12, what a graphics device hands
+  back, two. So a plain 4:2:0 picture at its own size goes the quick way only
+  while it plays (`DecodeOptions::quick`, `quick` in `decode.rs`), NV12 laid
+  out as YUV420P first, which is cheaper too. No part of a real picture moves by
+  more than 4 of 255, so stopping shows no jump. A resized picture, a paused,
+  stepped or scrubbed one, and every export stay exact.
+  `FrameRequest::quick` and `SourceKey::quick` keep the two apart in the
+  pool: an exact picture at hand serves playing, never the other way about.
+  One decoder does both (`Decoder::set_quick`, `Reader::take`), so neither
+  play nor pause opens a second. Pausing asks for the picture again
+  (`Studio::play_toggle`), which also swaps a proxy's picture for the file's.
 - **Softness.** A cropped box is made larger by the decoder (`concat-export`
   `fitted_size`). A picture made larger now goes through lanczos; one made
   smaller, or kept, keeps bilinear.
@@ -1864,13 +1898,48 @@ sharpens or colours: the picture is only kept.
   change to `fitted_size` or to `Geometry::of` must be carried there.
 - **Left as it was.** A whole picture drawn larger by its scale is decoded at
   the file's own size and enlarged by the graphics card, bilinear.
-- **Tests.** `concat-media decode::tests` and `concat-export
-  a_part_of_the_picture`, in the build's list.
+- **Tests.** `concat-media decode::tests` and `pool::tests`, and
+  `concat-export a_part_of_the_picture`, in the build's list.
 
-Files: `concat-media/src/decode.rs` (`EXACT`, `fit`, `plain_tags`, `seen`,
-`DecodeOptions::shown` and `video_filter`'s `source`; its tests quote the
-filter), `concat-export/src/lib.rs` (`shown` where a clip's decoder is opened,
-`only_seen` where its frame is drawn).
+Files: `concat-media/src/decode.rs` (`EXACT`, `fit`, `quick`, `plain_tags`,
+`seen`, `DecodeOptions::shown`, `DecodeOptions::quick` and `video_filter`'s
+`source`; its tests quote the filter), `concat-media/src/pool.rs` (`quick`,
+`Reader::take`), `concat-export/src/lib.rs` (`shown` where a clip's decoder is
+opened, `only_seen` where its frame is drawn, `preview_sources_of`'s
+`moving`), `concat-host/src/preview.rs` (`moving` handed on, and to what is
+decoded ahead), `concat/src/studio/monitor.rs` (`play_toggle`).
+
+## 27. Taken early from Concat (2026-12-24)
+
+Repairs Concat made after v0.2.14, taken over from its `main` one by one
+(`git cherry-pick -x`, its authors kept) for the release before the next
+update. **At the next update they come in by themselves: take Concat's side
+wherever one of these clashes, and delete this section.**
+
+In: 2753e27f, 9208c30b, 07ba3344, 01e38cd3, b8949e61, 4022a37b, acba5a0d,
+e89c408f, 55400622, fcb9e871, 2d5dc304, d34084d2, f02ef0a4, 25924574,
+dc81cdbd, ce3af05e, 3188d86c. Four of them met something of ours or something
+this version has not got:
+
+- d34084d2: only `clips::SHORTFALL` is made public; `heard::plays` and `shows`
+  are not in this version.
+- dc81cdbd (#1137): our `fit` (section 26) already scaled every resized
+  picture exactly; its test and its reason are taken.
+- ce3af05e: our `pub(crate)` on the function stays.
+- 3188d86c: without `JobStage::Fetching`, which this version has not got.
+
+Left out:
+
+- 42b7f9f0 (#967), taken and taken back: Duplicate settles twice under one
+  name, the copies and then their names, and with it the second settle undoes
+  the copies.
+- 5c46fc6c and 4fdaf9cc on top of it: section 10 already does this for linked
+  captions, in the same lines.
+- db96e9c7: rewrites the closing of a project where our `--embed` close is.
+- e43f45b6: needs 9674a228, which brings a copy of wgpu-core.
+- 57f2a8b9: changes what a word is, which our caption lists go by; needs a
+  crate this version has not got.
+- bc412e28: the fault is not in this version.
 
 ## The project model (v0.2.14)
 

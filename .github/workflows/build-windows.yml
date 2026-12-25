@@ -204,6 +204,7 @@ jobs:
           run -p concat-export --lib kitty_blend
           run -p concat-export --lib a_part_of_the_picture
           run -p concat-media --lib decode::tests
+          run -p concat-media --lib pool::tests
           run -p concat-host --lib session::
           if [ ${#failed[@]} -gt 0 ]; then
             { echo "### Failed tests"; printf -- '- cargo test %s\n' "${failed[@]}"; } | tee -a "$GITHUB_STEP_SUMMARY"
