@@ -1379,7 +1379,15 @@ impl Ed<'_> {
                 edge,
                 delta,
                 ripple,
-            } => self.trim(*item, *edge, *delta, *ripple),
+            } => {
+                // Clips Kitty: the lanes of a linked clip's partners move
+                // by the partners' own trims (kitty_links.rs).
+                let held = kitty_links::held_by_trim(self.d, *item);
+                let before = std::mem::replace(&mut self.held, held);
+                let trimmed = self.trim(*item, *edge, *delta, *ripple);
+                self.held = before;
+                trimmed
+            }
             C::SplitClips { items, at } => self.split_clips(items, *at),
             C::DuplicateClips { items } => self.duplicate(items),
             C::ReplaceClipMedia {

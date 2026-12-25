@@ -19,6 +19,9 @@
 //! - A ripple on the sequence's main lane moves the other lanes after it
 //!   (the sequence's linkage); a lane holding a piece of the column moves
 //!   by its own piece's edit instead, so nothing moves twice ([`Ed::held`]).
+//! - An edge dragged with several clips selected is one batch of trims:
+//!   each trim in a batch reaches its own column, and a piece the batch
+//!   trims itself is trimmed once, by its own trim.
 //! - A split's tails get a new link of their own, so later edits on either
 //!   side still pair up.
 //! - A copy (Duplicate, and Paste, which duplicates) loses the link, so it
@@ -35,11 +38,11 @@
 //! project's captions are heard in the main piece under them when it is
 //! converted ([`crate::kitty::hear_captions`]).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::Value;
 
-use super::{ClipMove, Command, CommandError, Ed};
+use super::{ClipMove, Command, CommandError, Ed, Edge};
 use crate::kitty;
 use crate::model::{Content, ItemId, LaneId, Model, Title};
 
@@ -120,6 +123,72 @@ fn held_lanes(m: &Model, items: &[ItemId]) -> BTreeSet<LaneId> {
     held
 }
 
+/// The lanes a trim of `item` leaves to the trims of its partners; none
+/// without a link. Worked out per trim, since one batch can hold trims of
+/// several columns and of clips with no link.
+pub(crate) fn held_by_trim(m: &Model, item: ItemId) -> BTreeSet<LaneId> {
+    let members = column(m, item);
+    if members.len() < 2 {
+        return BTreeSet::new();
+    }
+    held_lanes(m, &members)
+}
+
+/// The edges trimmed by the trims of a batch, the batches in it included.
+fn trimmed_edges(commands: &[Command], out: &mut BTreeSet<(ItemId, bool)>) {
+    for command in commands {
+        match command {
+            Command::TrimClip { item, edge, .. } => {
+                out.insert((*item, *edge == Edge::Head));
+            }
+            Command::Batch { commands } => trimmed_edges(commands, out),
+            _ => {}
+        }
+    }
+}
+
+/// A batch's commands with each trim followed by the same trim of the
+/// column partners the batch does not trim itself. `reached` says for
+/// which clip a partner was added, so two selected pieces of one column
+/// do not both trim a third.
+fn trims_with_partners(
+    m: &Model,
+    commands: &[Command],
+    named: &BTreeSet<(ItemId, bool)>,
+    reached: &mut BTreeMap<(ItemId, bool), ItemId>,
+) -> Vec<Command> {
+    let mut out = Vec::with_capacity(commands.len());
+    for command in commands {
+        match command {
+            Command::Batch { commands } => out.push(Command::Batch {
+                commands: trims_with_partners(m, commands, named, reached),
+            }),
+            Command::TrimClip {
+                item,
+                edge,
+                delta,
+                ripple,
+            } => {
+                out.push(command.clone());
+                for partner in column(m, *item).into_iter().skip(1) {
+                    let key = (partner, *edge == Edge::Head);
+                    if named.contains(&key) || *reached.entry(key).or_insert(*item) != *item {
+                        continue;
+                    }
+                    out.push(Command::TrimClip {
+                        item: partner,
+                        edge: *edge,
+                        delta: *delta,
+                        ripple: *ripple,
+                    });
+                }
+            }
+            _ => out.push(command.clone()),
+        }
+    }
+    out
+}
+
 /// The same command for each piece of `item`'s column.
 fn per_piece(m: &Model, item: ItemId, make: impl Fn(ItemId) -> Command) -> Option<Plan> {
     let members = column(m, item);
@@ -171,6 +240,16 @@ pub(crate) fn expand(m: &Model, command: &Command) -> Option<Plan> {
             delta: *delta,
             ripple: *ripple,
         }),
+        C::Batch { commands } => {
+            let mut named = BTreeSet::new();
+            trimmed_edges(commands, &mut named);
+            let mut reached = BTreeMap::new();
+            let commands = trims_with_partners(m, commands, &named, &mut reached);
+            (!reached.is_empty()).then_some(Plan {
+                command: C::Batch { commands },
+                held: BTreeSet::new(),
+            })
+        }
         C::SetClipSpeed {
             item,
             speed,

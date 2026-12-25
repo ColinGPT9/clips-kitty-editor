@@ -139,6 +139,87 @@ fn a_ripple_trim_reaches_every_section_once() {
     assert_eq!(bench.at("k2"), (5.0, 1.0));
 }
 
+/// The batch the window sends for an edge dragged with `pieces` selected.
+fn trims(bench: &Bench, pieces: &[&str], edge: Edge, seconds: i64, ripple: bool) -> Command {
+    Command::Batch {
+        commands: pieces
+            .iter()
+            .map(|old| Command::TrimClip {
+                item: bench.id(old),
+                edge,
+                delta: TickDur::new(seconds * S),
+                ripple,
+            })
+            .collect(),
+    }
+}
+
+#[test]
+fn a_trim_of_several_selected_pieces_reaches_every_section_once() {
+    // The gameplay alone, the sections mixed, the webcam alone, and the
+    // columns selected whole: the same clip each time.
+    let selections: [&[&str]; 4] = [
+        &["b1", "a1"],
+        &["a1", "b2"],
+        &["a2", "b2"],
+        &["a1", "a2", "b1", "b2"],
+    ];
+    for pieces in selections {
+        let mut bench = Bench::new();
+        bench.run(trims(&bench, pieces, Edge::Tail, -2, false));
+        for (piece, at) in [("a1", 0.0), ("a2", 0.0), ("b1", 5.0), ("b2", 5.0)] {
+            assert_eq!(bench.at(piece), (at, 3.0), "{piece}, {pieces:?}");
+        }
+
+        let mut bench = Bench::new();
+        bench.run(trims(&bench, pieces, Edge::Tail, -2, true));
+        for (piece, at) in [("a1", 0.0), ("a2", 0.0), ("b1", 3.0), ("b2", 3.0)] {
+            assert_eq!(bench.at(piece), (at, 3.0), "magnetic, {piece}, {pieces:?}");
+        }
+        assert_eq!(bench.at("k2"), (4.0, 1.0), "the caption follows once");
+
+        let mut bench = Bench::new();
+        bench.run(trims(&bench, pieces, Edge::Head, 2, false));
+        for (piece, at) in [("a1", 2.0), ("a2", 2.0), ("b1", 7.0), ("b2", 7.0)] {
+            assert_eq!(bench.at(piece), (at, 3.0), "head, {piece}, {pieces:?}");
+        }
+    }
+}
+
+#[test]
+fn a_trim_with_a_caption_selected_reaches_every_section_in_a_batch_in_a_batch() {
+    // A trim that strands a transition is sent with the removal, one
+    // batch inside another.
+    let mut bench = Bench::new();
+    let inner = trims(&bench, &["a1", "k2"], Edge::Tail, -1, false);
+    bench.run(Command::Batch {
+        commands: vec![
+            inner,
+            Command::RemoveClips {
+                items: Vec::new(),
+                ripple: false,
+            },
+        ],
+    });
+    assert_eq!(bench.at("a1"), (0.0, 4.0));
+    assert_eq!(bench.at("a2"), (0.0, 4.0));
+    assert_eq!(bench.at("b1"), (5.0, 5.0), "not selected, not trimmed");
+    assert_eq!(bench.at("b2"), (5.0, 5.0));
+}
+
+#[test]
+fn both_edges_of_one_piece_in_a_batch_reach_every_section() {
+    let mut bench = Bench::new();
+    let commands = vec![
+        trims(&bench, &["a1"], Edge::Head, 1, false),
+        trims(&bench, &["a1"], Edge::Tail, -1, false),
+        trims(&bench, &["a1"], Edge::Tail, -1, false),
+    ];
+    bench.run(Command::Batch { commands });
+    assert_eq!(bench.at("a1"), (1.0, 2.0));
+    assert_eq!(bench.at("a2"), (1.0, 2.0));
+}
+
 #[test]
 fn a_speed_change_reaches_every_section() {
     let mut bench = Bench::new();
