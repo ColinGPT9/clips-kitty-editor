@@ -746,6 +746,23 @@ fn every_word_on_the_form_is_a_kitty_line() {
     assert!(!page.contains("http"));
 }
 
+/// A tooltip that is up follows what its button says: the pointer resting
+/// on Make while a voice-over was made read "is being made" for as long as
+/// it stayed there, finished or not.
+#[test]
+fn a_tooltip_that_is_up_says_what_is_true_now() {
+    let page = ui("dialogs/kitty-voice.slint");
+    let action = &page[page.find("component VoiceAction ").expect("VoiceAction")..];
+    let action = &action[..action.find("\n}\n").expect("it ends")];
+    let changed = &action[action.find("changed said =>").expect("followed")..];
+    assert!(changed.contains("if (touch.has-hover && Tips.shown) {"));
+    assert!(changed.contains("Tips.text = root.said;"));
+    assert!(
+        changed.contains("text: root.said;"),
+        "the same words come up"
+    );
+}
+
 #[test]
 fn the_pane_and_the_sheet_show_the_form_only_while_offered() {
     // The pane: our form scrolls its own fields with the button pinned

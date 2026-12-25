@@ -7,7 +7,7 @@ import { Theme } from "../theme/theme.slint";
 import { Glyph, Icon } from "../icons.slint";
 import { DialogRow, DialogSection, Progress } from "../primitives/modal.slint";
 import { Select } from "../primitives/select.slint";
-import { Tip } from "../primitives/tooltip.slint";
+import { Tip, Tips } from "../primitives/tooltip.slint";
 import { Rail } from "../inspector/controls.slint";
 import { ThinScrollbar } from "../primitives/scrollbar.slint";
 import { Fmt } from "../util.slint";
@@ -168,8 +168,17 @@ component VoiceAction inherits Rectangle {
         clicked => { if (root.enabled) { root.clicked(); } }
     }
 
+    // A bubble that is up says what is true now: resting on Make while a
+    // voice-over was made, it went on saying "is being made" after.
+    property <string> said: root.enabled || root.why == "" ? root.tip : root.why;
+    changed said => {
+        if (touch.has-hover && Tips.shown) {
+            Tips.text = root.said;
+        }
+    }
+
     Tip {
-        text: root.enabled || root.why == "" ? root.tip : root.why;
+        text: root.said;
         active: touch.has-hover;
     }
 }
