@@ -822,6 +822,92 @@ mod tests {
         assert!(session.undo().is_none());
     }
 
+    /// A session with one clip on its timeline.
+    fn with_a_clip(scratch: &Path) -> (Session, ItemId) {
+        use concat_doc::model::{Media, MediaKind};
+
+        let mut session = Session::open_info(&made(scratch)).expect("opens");
+        session
+            .apply(&Command::AddMedia {
+                media: Media {
+                    path: "/voice.wav".to_owned(),
+                    name: "voice.wav".to_owned(),
+                    kind: MediaKind::Audio,
+                    length: concat_doc::TickLen::new(705_600_000),
+                    has_sound: true,
+                    ..Media::default()
+                },
+            })
+            .expect("a file in the bin");
+        let document = session.document();
+        let media = document.media.iter().next().expect("the file").0;
+        session
+            .apply(&Command::AddClipAtFirstFree {
+                media,
+                start: concat_doc::Tick::ZERO,
+            })
+            .expect("a clip");
+        let document = session.document();
+        let clip = document.items.iter().next().expect("the clip").0;
+        (session, clip)
+    }
+
+    fn duplicate(session: &mut Session, gesture: &str, clip: ItemId) {
+        let items = vec![clip];
+        session
+            .apply_within(Some(gesture), &Command::DuplicateClips { items })
+            .expect("a copy");
+    }
+
+    /// Duplicate makes its copies and then gives them their names, both
+    /// within one gesture, so the two are one undo step (the window's
+    /// `duplicate_selected`).
+    #[test]
+    fn a_copy_takes_its_name_within_the_gesture_that_made_it() {
+        let scratch = tempfile::tempdir().expect("scratch");
+        let (mut session, clip) = with_a_clip(scratch.path());
+        duplicate(&mut session, "duplicate", clip);
+        let document = session.document();
+        let copy = document
+            .items
+            .iter()
+            .map(|(id, _)| id)
+            .find(|id| *id != clip);
+        let copy = copy.expect("the copy");
+        session
+            .apply_within(
+                Some("duplicate"),
+                &Command::UpdateClip {
+                    item: copy,
+                    patch: concat_doc::commands::ItemPatch {
+                        name: Some("voice.wav copy".to_owned()),
+                        ..Default::default()
+                    },
+                },
+            )
+            .expect("names the copy");
+        let document = session.document();
+        assert_eq!(
+            document.items.get(copy).expect("the copy").name,
+            "voice.wav copy"
+        );
+        assert!(session.undo().is_some());
+        assert_eq!(session.document().items.iter().count(), 1, "one step");
+    }
+
+    /// Paste lays the clips it holds one after another within one gesture
+    /// (the window's `paste_clips` and `place_copy`).
+    #[test]
+    fn copies_made_one_after_another_within_a_gesture_are_all_there() {
+        let scratch = tempfile::tempdir().expect("scratch");
+        let (mut session, clip) = with_a_clip(scratch.path());
+        duplicate(&mut session, "paste", clip);
+        duplicate(&mut session, "paste", clip);
+        assert_eq!(session.document().items.iter().count(), 3);
+        assert!(session.undo().is_some());
+        assert_eq!(session.document().items.iter().count(), 1, "one step");
+    }
+
     #[test]
     fn a_command_that_changes_nothing_is_no_step() {
         let scratch = tempfile::tempdir().expect("scratch");
