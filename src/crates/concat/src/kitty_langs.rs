@@ -1408,8 +1408,9 @@ pub(crate) fn receive(
 #[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) fn host_message(params: &Value) -> Result<Value, String> {
     let project = crate::embed::open_folder();
-    let (answer, changed, notice) = {
+    let (answer, changed, retold, notice) = {
         let mut langs = langs();
+        let tabs = langs.page.tabs.clone();
         let (answer, changed) = receive(
             &mut langs,
             params,
@@ -1424,7 +1425,7 @@ pub(crate) fn host_message(params: &Value) -> Result<Value, String> {
                 &[&langs.page.names(&ui, &added).join(", ")],
             )
         });
-        (answer, changed, notice)
+        (answer, changed, langs.page.tabs != tabs, notice)
     };
     if changed || notice.is_some() {
         let _ = slint::invoke_from_event_loop(move || {
@@ -1434,6 +1435,10 @@ pub(crate) fn host_message(params: &Value) -> Result<Value, String> {
                 // on whatever page the reopened editor shows.
                 if let Some(notice) = &notice {
                     shell.studio.borrow_mut().notify(notice, false);
+                }
+                // Which tabs are languages is also what the top bar and the
+                // Export sheet say Save or Export by.
+                if retold || notice.is_some() {
                     shell.studio.borrow().publish(&app, &shell.models);
                 }
             });

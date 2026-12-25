@@ -850,6 +850,45 @@ fn a_language_tab_is_known_by_the_hosts_list_else_by_its_name() {
     );
 }
 
+/// A project closed and opened again: nothing is asked until the Translate
+/// page is looked at, so what the host offers has to name the language tabs
+/// by itself. Without them a language tab said Save and "Replaces this clip
+/// in the Library", though its file is a video of its own. The offer is told
+/// again with the tabs of a make that just ended, and the window's words
+/// follow it.
+#[test]
+fn the_first_offer_after_an_open_names_the_language_tabs() {
+    let _english = english();
+    let now = Instant::now();
+    let mut langs = Langs::default();
+    let offer = |tabs: Value| json!({ "project": PROJECT, "kind": "offer", "available": true, "tabs": tabs });
+    assert_eq!(tab_language_in(&langs.page, "tl2", "French"), None);
+    assert!(send(&mut langs, offer(json!({ "tl2": "fr" })), now));
+    assert!(langs.asks().next().is_none(), "nothing had to be asked");
+    assert_eq!(
+        tab_language_in(&langs.page, "tl2", "French").as_deref(),
+        Some("fr")
+    );
+    assert_eq!(tab_language_in(&langs.page, "TL1", "Timeline 1"), None);
+    assert!(send(
+        &mut langs,
+        offer(json!({ "tl2": "fr", "tl3": "de" })),
+        now
+    ));
+    assert_eq!(
+        tab_language_in(&langs.page, "tl3", "").as_deref(),
+        Some("de")
+    );
+
+    let source = include_str!("kitty_langs.rs").replace("\r\n", "\n");
+    let told = &source[source.find("fn host_message(").expect("host_message")..];
+    let told = &told[..told.find("\n}\n").expect("it ends")];
+    assert!(
+        told.contains("if retold || notice.is_some() {"),
+        "the top bar and the Export sheet are published when the tabs change"
+    );
+}
+
 /// Settings' Language box follows the saved language after a pick: the list
 /// is re-sorted in the new language, so a Select that wrote its own `current`
 /// kept showing whatever landed at the old row (Spanish showed Portuguese).
