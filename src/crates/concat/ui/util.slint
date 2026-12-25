@@ -168,3 +168,11 @@ export global Focus {
 export global Gesture {
     callback held(on: bool);
 }
+
+/// Clips Kitty: an edit from the host is landing. The field typed in lets
+/// go of the keyboard first, so that its words are written; one that says
+/// so takes it back, its caret where it was, when `landing` ends. See
+/// `land_typing` in src/kitty_live.rs.
+export global KittyTyping {
+    in property <bool> landing;
+}

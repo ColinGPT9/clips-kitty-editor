@@ -210,3 +210,42 @@ fn an_edit_from_outside_keeps_what_was_just_typed() {
         );
     }
 }
+
+/// An edit from outside takes the keyboard from the title's Content box to
+/// land its words, and gives it back once the edit is in: the next letters
+/// went to the one-key shortcuts instead (m muted the clip being titled).
+/// The same title only, with the caret where it was, whether the edit was
+/// taken or refused.
+#[test]
+fn an_edit_from_outside_gives_the_words_the_keyboard_back() {
+    let live = source("kitty_live.rs");
+    let after = |text: &str, head: &str| {
+        text[text.find(head).unwrap_or_else(|| panic!("no {head}"))..].to_owned()
+    };
+    let at = |body: &str, what: &str| {
+        body.find(what)
+            .unwrap_or_else(|| panic!("no {what} in {body}"))
+    };
+    let lands = after(&live, "fn land_typing()");
+    assert!(
+        at(&lands, "Landing::set(true);") < at(&lands, "embed::commit_typing();"),
+        "the field knows why it lets go"
+    );
+    // Held over the edit and its publish, so given back after both.
+    assert_eq!(live.matches("let _typing = land_typing();").count(), 3);
+    let dropped = after(&live, "impl Drop for Landing");
+    assert!(at(&dropped, "Self::set(false);") < at(&dropped, "update_timers_and_animations();"));
+
+    let panel = read("inspector/text-panel.slint").replace("\r\n", "\n");
+    let body = after(&panel, "body := TextInput {");
+    assert!(body.contains("self.let-go-for = self.landing ? root.selected.id : \"\";"));
+    let back = after(&body, "changed landing =>");
+    let same = at(&back, "if (self.let-go-for == root.selected.id)");
+    let words = at(&back, "self.text = root.selected.content;");
+    let focus = at(&back, "self.focus();");
+    let caret = at(
+        &back,
+        "self.set-selection-offsets(self.held-anchor, self.held-cursor);",
+    );
+    assert!(same < words && words < focus && focus < caret);
+}

@@ -74,6 +74,7 @@ use std::time::{Duration, Instant};
 use concat_api::wire;
 use concat_doc::commands::Command as DocCommand;
 use serde_json::{Map, Value, json};
+use slint::ComponentHandle;
 
 use crate::host::Shell;
 use crate::studio::{Gesture, Studio, same_folder};
@@ -461,7 +462,13 @@ fn micros(since: Instant) -> u64 {
 /// is refused (`conflict`) and made again with them; published here, since
 /// the refused edit publishes nothing. With the studio not borrowed: the
 /// fields' commits borrow it.
-fn land_typing() {
+///
+/// While the answer is held the field is let go for the edit; dropped, once
+/// the edit is in and published, the field that asks for it has the keyboard
+/// back (`KittyTyping` in ui/util.slint).
+#[must_use]
+fn land_typing() -> Landing {
+    Landing::set(true);
     crate::embed::commit_typing();
     Shell::with(|shell, app| {
         let landed = {
@@ -474,6 +481,24 @@ fn land_typing() {
             shell.studio.borrow().publish(&app, &shell.models);
         }
     });
+    Landing
+}
+
+/// An edit from outside is landing; see [`land_typing`].
+struct Landing;
+
+impl Landing {
+    fn set(on: bool) {
+        Shell::with(|_, app| app.global::<crate::ui::KittyTyping>().set_landing(on));
+    }
+}
+
+impl Drop for Landing {
+    fn drop(&mut self) {
+        Self::set(false);
+        // The fields' change handlers, at once: a key pressed next is theirs.
+        slint::platform::update_timers_and_animations();
+    }
 }
 
 fn apply(params: &Value) -> Result<Value, Refusal> {
@@ -491,7 +516,7 @@ fn apply(params: &Value) -> Result<Value, Refusal> {
             checked = guard(window_of(&shell.studio.borrow(), &path), &path, true);
         });
         checked?;
-        land_typing();
+        let _typing = land_typing();
         let mut outcome = Err(closing());
         Shell::with(|shell, app| {
             let landed = {
@@ -591,7 +616,7 @@ fn undo(params: &Value) -> Result<Value, Refusal> {
             checked = guard(window_of(&shell.studio.borrow(), &path), &path, true);
         });
         checked?;
-        land_typing();
+        let _typing = land_typing();
         let mut outcome = Err(closing());
         Shell::with(|shell, app| {
             let undone = {
@@ -654,7 +679,7 @@ fn write_on_window(
             checked = guard(window_of(&shell.studio.borrow(), &path), &path, true);
         });
         checked?;
-        land_typing();
+        let _typing = land_typing();
         let mut outcome = Err(closing());
         Shell::with(|shell, app| {
             let done = {

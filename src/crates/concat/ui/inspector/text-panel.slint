@@ -11,6 +11,7 @@ import { Select } from "../primitives/select.slint";
 import { FontPicker } from "font-picker.slint";
 import { NumberField } from "../primitives/number-field.slint";
 import { Button } from "../primitives/modal.slint";
+import { KittyTyping } from "../util.slint";
 import {
     ColourField, HelpButton, InspectorFmt, Param, ParamFormat, SwitchRow,
 } from "controls.slint";
@@ -312,8 +313,24 @@ export component TextPanel inherits VerticalLayout {
                         self.typed-for = root.selected.id;
                         root.set-words(self.text, self.cursor-position-byte-offset);
                     }
+                    // Clips Kitty: an edit from the host took the keyboard
+                    // to land these words; the same title's field has it
+                    // back after, or the next letters would be shortcuts.
+                    property <bool> landing: KittyTyping.landing;
+                    property <string> let-go-for;
+                    changed landing => {
+                        if (!self.landing && self.let-go-for != "") {
+                            if (self.let-go-for == root.selected.id) {
+                                self.text = root.selected.content;
+                                self.focus();
+                                self.set-selection-offsets(self.held-anchor, self.held-cursor);
+                            }
+                            self.let-go-for = "";
+                        }
+                    }
                     changed has-focus => {
                         if (!self.has-focus) {
+                            self.let-go-for = self.landing ? root.selected.id : "";
                             // The words are on the echo already, for the
                             // title they were typed for; written again only
                             // while that title is still the one selected.
